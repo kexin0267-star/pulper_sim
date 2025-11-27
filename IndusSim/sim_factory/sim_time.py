@@ -24,13 +24,13 @@ class SimTime:
         Subtract another SimTime object from this one to get the difference in minutes.
 
         :param other: SimTime
-        :return: int, difference in minutes
+        :return: int, difference in seconds
         """
         if not isinstance(other, SimTime):
             raise TypeError("Subtraction only supported between SimTime instances.")
         delta = self.time_value - other.time_value
         # INSERT_YOUR_CODE
-        return delta.total_seconds() / 60
+        return delta.total_seconds()
         # INSERT_YOUR_CODE
     def __str__(self):
         return f"SimTime({self.time_value})"
