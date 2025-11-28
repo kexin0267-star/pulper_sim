@@ -10,6 +10,7 @@ class PulperConfig:
     process_time: int # in seconds
     capacity: float # in m³ 
     power: float # in kW
+    cool_down_time: int # in seconds
 
 @dataclass
 class TankConfig:

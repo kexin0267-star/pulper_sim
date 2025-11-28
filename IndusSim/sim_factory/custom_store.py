@@ -158,7 +158,7 @@ def default_get_fifo():
 
     env.process(producer())
     env.process(consumer())
-    env.run(until=20)
+    env.run(until=20 * 60)
 
 
 if __name__ == "__main__":

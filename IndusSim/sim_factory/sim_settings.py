@@ -1,6 +1,6 @@
 
 # Now you can import IndusSim correctly
-from pulper import Pulper
+# from pulper import Pulper
 from commons import PulperConfig, TankConfig
 from sim_time import SimTime
 import datetime
@@ -60,7 +60,8 @@ class SimSetting:
             dry_weights=[2], # tons
             process_time=sample_process_time, # in seconds
             capacity=31, # m³
-            power=10 # kW
+            power=10, # kW
+            cool_down_time=150 # in seconds 2 and half mins
         )
         sample_tank_id = "CQMQ1" # 长碎摩前罐
         sample_tank_capacity = 82 # m³
