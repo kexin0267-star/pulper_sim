@@ -1,0 +1,34 @@
+[
+    {
+      "deviceID": "NB1",
+      "attributes": ["liquidlevel"]
+    },
+    {
+      "deviceID": "CQSJ1",
+      "attributes": ["liquidlevel", "status"]
+    },
+    {
+      "deviceID": "CQMQ1",
+      "attributes": ["liquidlevel"]
+    },
+    {
+      "deviceID": "1CQMJ",
+      "attributes": ["power","status"] 
+    },
+    {
+      "deviceID": "2CQMJ",
+      "attributes": ["power","status"]
+    },
+    {
+      "deviceID": "CQMH1",
+      "attributes": ["liquidlevel"] 
+    },
+    {
+      "deviceID": "DQM1",
+      "attributes": ["liquidlevel"]  
+    },
+    {
+      "deviceID": "DQM2",
+      "attributes": ["liquidlevel"] 
+    }
+  ]

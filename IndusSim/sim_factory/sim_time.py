@@ -33,10 +33,10 @@ class SimTime:
         return delta.total_seconds()
         # INSERT_YOUR_CODE
     def __str__(self):
-        return f"SimTime({self.time_value})"
+        return f"({self.time_value})"
 
     def __repr__(self):
-        return f"SimTime(time_value={repr(self.time_value)})"
+        return f"({repr(self.time_value)})"
         s
     
 

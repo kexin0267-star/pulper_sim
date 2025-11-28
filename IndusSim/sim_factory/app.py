@@ -5,7 +5,7 @@ import pandas as pd
 
 try:
     from sim_settings import SimSetting
-    from data_loader import time_loader
+    from data_loader import time_loader, ConfigLoader
 except ImportError as e:
     st.error(f"Failed to import simulation modules: {e}")
     st.stop()
@@ -25,6 +25,18 @@ def main():
         st.error(f"Error loading configuration: {e}")
         st.stop()
 
+    # Load Device Mapping (Chinese Names)
+    try:
+        # device_mapping_new.json format: "ChineseName": "ID"
+        mapping_loader = ConfigLoader('config', 'device_mapping_new.json')
+        raw_mapping = mapping_loader.load()
+        # Create ID -> Name lookup
+        id_to_name = {v: k for k, v in raw_mapping.items()}
+    except Exception as e:
+        st.warning(f"Could not load device mapping: {e}")
+        id_to_name = {}
+        raw_mapping = {}
+
     # Display General Info
     st.header("Simulation Overview")
     col1, col2, col3 = st.columns(3)
@@ -33,7 +45,17 @@ def main():
     with col2:
         st.metric("End Time", str(setting.sim_end_time))
     with col3:
-        st.metric("Duration (min)", f"{setting.sim_duration:.2f}")
+        st.metric("Duration (sec)", f"{setting.sim_duration:.0f}")
+
+    st.markdown("---")
+    
+    # Display Device Mapping Table
+    with st.expander("View Device ID Mapping (Chinese Names)"):
+        if id_to_name:
+            df_mapping = pd.DataFrame(list(id_to_name.items()), columns=["Device ID", "Chinese Name"])
+            st.dataframe(df_mapping, use_container_width=True)
+        else:
+            st.info("No mapping data available.")
 
     st.markdown("---")
 
@@ -56,11 +78,24 @@ def main():
                     # attributes: id, type, params
                     device_list = []
                     for d in devices:
-                        # Flatten params into the dict if desired, or keep as column
-                        row = {"ID": d.id, **d.params}
+                        # Flatten params into the dict if desired
+                        # Add Translated Name column
+                        cn_name = id_to_name.get(d.id, "N/A")
+                        row = {"ID": d.id, "Name (CN)": cn_name, **d.params}
                         device_list.append(row)
                     
                     df_devices = pd.DataFrame(device_list)
+                    
+                    # Rename columns with units
+                    df_devices.rename(columns={
+                        "Capacity": "Capacity (m³)",
+                        "dryweight": "Dry Weight (ton)"
+                    }, inplace=True)
+                    
+                    # Move Name (CN) to the second column (after ID)
+                    cols = ['ID', 'Name (CN)'] + [c for c in df_devices.columns if c not in ['ID', 'Name (CN)']]
+                    df_devices = df_devices[cols]
+                    
                     st.dataframe(df_devices, use_container_width=True)
                 else:
                     st.info("No devices of this type.")

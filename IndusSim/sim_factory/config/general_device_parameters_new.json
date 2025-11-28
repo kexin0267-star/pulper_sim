@@ -1,0 +1,526 @@
+{
+  "devices": {
+    "NB1": {
+      "id": "NB1",
+      "type": "Tank",
+      "params": {
+        "Capacity": 50000
+      }
+    },
+
+    "NB1-CQSJ": {
+      "id": "NB1-CQSJ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+
+    "CQSJ": {
+      "id": "CQSJ",
+      "type": "Pulper",
+      "params": {
+        "Capacity": 31,
+        "volumefluidrequired": 31,
+        "power": 10,
+        "dryweight": 2
+      }
+    },
+
+    "CQSJ-CQMQ1": {
+      "id": "CQSJ-CQMQ1",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+
+    "CQMQ1": {
+      "id": "CQMQ1",
+      "type": "Tank",
+      "params": {
+        "Capacity": 82
+      }
+    },
+
+    "CQMQ1-1CQMJ": {
+      "id": "CQMQ1-1CQMJ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100,
+        "flowrate": 0.17
+      }
+    },
+
+    "1CQMJ": {
+      "id": "1CQMJ",
+      "type": "GeneralFluidProcessor",
+      "params": {
+        "Capacity": 0.5,
+        "processedtime": 1,
+        "power": 100,
+        "target_consistency": 0.041
+      }
+    },
+
+    "1CQMJ-2CQMJ": {
+      "id": "1CQMJ-2CQMJ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100,
+        "flowrate": 0.167
+      }
+    },
+
+    "2CQMJ": {
+      "id": "2CQMJ",
+      "type": "GeneralFluidProcessor",
+      "params": {
+        "Capacity": 0.5,
+        "processedtime": 1,
+        "power": 100,
+        "target_consistency": 0.041
+      }
+    },
+
+    "2CQMJ-12CQMH": {
+      "id": "2CQMJ-12CQMH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100,
+        "flowrate": 0.167
+      }
+    },
+
+    "12CQMH": {
+      "id": "12CQMH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 476
+      }
+    },
+
+    "12CQMH-12HGHH": {
+      "id": "12CQMH-12HGHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100,
+        "flowrate": 10
+      }
+    },
+
+    "12CQMH-12QZHH": {
+      "id": "12CQMH-12QZHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100,
+        "flowrate": 10
+      }
+    },
+
+    "12HGHH": {
+      "id": "12HGHH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 1
+      }
+    },
+
+    "12QZHH": {
+      "id": "12QZHH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 1
+      }
+    },
+
+    "CQSJ-CQMQ2": {
+      "id": "CQSJ-CQMQ2",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+
+    "CQMQ2": {
+      "id": "CQMQ2",
+      "type": "Tank",
+      "params": {
+        "Capacity": 82
+      }
+    },
+
+    "CQMQ2-3CQMJ": {
+      "id": "CQMQ2-3CQMJ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100,
+        "flowrate": 0.35
+      }
+    },
+
+    "3CQMJ": {
+      "id": "3CQMJ",
+      "type": "GeneralFluidProcessor",
+      "params": {
+        "Capacity": 0.5,
+        "processedtime": 1,
+        "target_consistency": 0.04
+      }
+    },
+
+    "3CQMJ-11CQMH": {
+      "id": "3CQMJ-11CQMH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100,
+        "flowrate": 0.4
+      }
+    },
+
+    "11CQMH": {
+      "id": "11CQMH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 476
+      }
+    },
+
+    "11CQMH-11HGHH": {
+      "id": "11CQMH-11HGHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "11CQMH-11QZHH": {
+      "id": "11CQMH-11QZHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "11HGHH": {
+      "id": "11HGHH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 1
+      }
+    },
+
+    "11QZHH": {
+      "id": "11QZHH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 1
+      }
+    },
+
+
+    "NB1-CDQSJ": {
+      "id": "NB1-CDQSJ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+
+    "CDQSJ": {
+      "id": "CDQSJ",
+      "type": "Pulper",
+      "params": {
+        "Capacity": 31,
+        "volumefluidrequired": 31,
+        "power": 10,
+        "dryweight": 2
+      }
+    },
+
+    "CDQSJ-CQMQ1": {
+      "id": "CDQSJ-CQMQ1",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+
+    "CDQSJ-CQMQ2": {
+      "id": "CDQSJ-CQMQ2",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+
+    "CDQSJ-DQMQ": {
+      "id": "CDQSJ-DQMQ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 18
+      }
+    },
+
+    "NB1-DSSJ": {
+      "id": "NB1-DSSJ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+
+    "DSSJ": {
+      "id": "DSSJ",
+      "type": "Pulper",
+      "params": {
+        "Capacity": 31,
+        "volumefluidrequired": 31,
+        "power": 10,
+        "dryweight": 2
+      }
+    },
+
+    "DSSJ-DQMQ": {
+      "id": "DSSJ-DQMQ",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 18
+      }
+    },
+
+    "DQMQ": {
+      "id": "DQMQ",
+      "type": "Tank",
+      "params": {
+        "Capacity": 82
+      }
+    },
+
+    "DQMQ-GNMJ1": {
+      "id": "DQMQ-GNMJ1",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 0.2
+      }
+    },
+
+    "GNMJ1": {
+      "id": "GNMJ1",
+      "type": "GeneralFluidProcessor",
+      "params": {
+        "Capacity": 0.5,
+        "processedtime": 1,
+        "target_consistency": 0.045
+      }
+    },
+
+    "GNMJ1-11DQMH": {
+      "id": "GNMJ1-11DQMH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 0.2
+      }
+    },
+
+    "11DQMH": {
+      "id": "11DQMH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 476
+      }
+    },
+
+    "GNMJ1-12DQMH": {
+      "id": "GNMJ1-12DQMH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 0.2
+      }
+    },
+
+    "12DQMH": {
+      "id": "12DQMH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 476
+      }
+    },
+   "DSSJ-SZSH": {
+      "id": "DSSJ-SZSH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 15
+      }
+    },
+    "SZSH": {
+      "id": "SZSH",
+      "type": "Tank",
+      "params": {
+        "Capacity": 82
+      }
+    },
+
+    "SZSH-11HGHH": {
+      "id": "SZSH-11HGHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "SZSH-11QZHH": {
+      "id": "SZSH-11QZHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "SZSH-12HGHH": {
+      "id": "SZSH-12HGHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "SZSH-12QZHH": {
+      "id": "SZSH-12QZHH",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "11HGHH-11HGJG": {
+      "id": "11HGHH-11HGJG",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "11HGJG": {
+      "id": "11HGJG",
+      "type": "Tank",
+      "params": {
+        "Capacity": 90
+      }
+    },
+
+    "11QZHH-11QZSG": {
+      "id": "11QZHH-11QZSG",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "11QZSG": {
+      "id": "11QZSG",
+      "type": "Tank",
+      "params": {
+        "Capacity": 90
+      }
+    },
+
+    "12HGHH-12HGJG": {
+      "id": "12HGHH-12HGJG",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "12HGJG": {
+      "id": "12HGJG",
+      "type": "Tank",
+      "params": {
+        "Capacity": 90
+      }
+    },
+
+    "12QZHH-12QZSG": {
+      "id": "12QZHH-12QZSG",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "flowrate": 10
+      }
+    },
+
+    "12QZSG": {
+      "id": "12QZSG",
+      "type": "Tank",
+      "params": {
+        "Capacity": 90
+      }
+    },
+
+    "11HGCSB": {
+      "id": "11HGCSB",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100
+      }
+    },
+
+    "11QZCB": {
+      "id": "11QZCB",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100
+      }
+    },
+
+    "12HGCSB": {
+      "id": "12HGCSB",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100
+      }
+    },
+
+    "12QZCB": {
+      "id": "12QZCB",
+      "type": "Pipe",
+      "params": {
+        "valveopening": 1,
+        "power": 100
+      }
+    }
+  }
+}

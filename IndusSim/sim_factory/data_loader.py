@@ -24,7 +24,7 @@ class ConfigLoader:
 
     def load(self) -> dict:
         try:
-            with open(self.config_path, 'r') as file:
+            with open(self.config_path, 'r', encoding='utf-8') as file:
                 return json.load(file)
         except (FileNotFoundError, json.JSONDecodeError) as e:
             raise RuntimeError(f"Error loading config {self.config_path}: {str(e)}")

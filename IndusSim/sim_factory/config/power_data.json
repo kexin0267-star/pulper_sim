@@ -1,0 +1,14 @@
+
+
+  {
+    "periodId": 3,
+    "schemeName": "sssss",
+    "effectiveType": 0,
+    "effectiveMonths": "04",
+    "peakPeriod": "00:00-08:00",
+    "highPeriod": "08:00-12:00",
+    "normalPeriod": "12:00-14:00",
+    "lowPeriod": "14:00-20:00",
+    "deepLowPeriod": "20:00-00:00"
+  }
+

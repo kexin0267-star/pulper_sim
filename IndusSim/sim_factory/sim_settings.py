@@ -28,7 +28,7 @@ class SimSetting:
         """
         self.sim_start_time = SimTime(sim_start_time)
         self.sim_end_time = SimTime(sim_end_time)
-        device_loader = ConfigLoader('config','general_device_parameters.json')
+        device_loader = ConfigLoader('config','general_device_parameters_new.json')
         self.device_info = device_loader.load()
         connection_loader = ConfigLoader('config','device_connections.json')
         self.connection_info = connection_loader.load()

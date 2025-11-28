@@ -1,0 +1,19 @@
+[
+  {
+    "deviceID": "NB1",
+    "attributes": ["outletflowrate"]
+  },
+  {
+    "deviceID": "NB1-CQSJ1",
+    "attributes": ["outletflowrate","power"]
+  },
+  {
+    "deviceID": "CQCB1",
+    "attributes": [ "power"]
+  },
+  {
+    "deviceID": "CQSJ1",
+    "attributes": ["outletflowrate", "power"]
+  }
+
+]
