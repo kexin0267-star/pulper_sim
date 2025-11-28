@@ -49,6 +49,105 @@ def main():
 
     st.markdown("---")
     
+    # --- NEW SECTION: Machine Operation Schedule ---
+    st.header("Machine Operation Schedule")
+    
+    try:
+        op_time_loader = ConfigLoader('config', 'machine_operation_time.json')
+        op_data = op_time_loader.load()
+        
+        # Process events to find start/end pairs
+        schedule_records = []
+        active_sessions = {} # {deviceID: start_time}
+        
+        # Sort by time just in case, though file seems sorted
+        op_data_sorted = sorted(op_data, key=lambda x: x['time'])
+        
+        for time_step in op_data_sorted:
+            current_time = time_step['time']
+            events = time_step.get('events', [])
+            
+            for event in events:
+                dev_id = event.get('deviceID')
+                evt_type = event.get('event_type')
+                
+                if not dev_id:
+                    continue
+                
+                if evt_type == 'start':
+                    # Record start time.
+                    active_sessions[dev_id] = current_time
+                    
+                elif evt_type == 'end':
+                    if dev_id in active_sessions:
+                        start_t = active_sessions.pop(dev_id)
+                        
+                        # Calculate Duration in Minutes (1 time unit = 10 seconds)
+                        duration_mins = (current_time - start_t) * 10 / 60.0
+                        
+                        schedule_records.append({
+                            "Device ID": dev_id,
+                            "Start Time": start_t,
+                            "End Time": current_time,
+                            "Duration (min)": duration_mins
+                        })
+        
+        # Handle devices still running (no duration calculated or estimated)
+        for dev_id, start_t in active_sessions.items():
+             schedule_records.append({
+                "Device ID": dev_id,
+                "Start Time": start_t,
+                "End Time": "Running",
+                "Duration (min)": None
+            })
+            
+        if schedule_records:
+            df_schedule = pd.DataFrame(schedule_records)
+            
+            # Add Chinese Name column
+            df_schedule["Name (CN)"] = df_schedule["Device ID"].map(lambda x: id_to_name.get(x, "N/A"))
+            
+            # Reorder columns
+            df_schedule = df_schedule[["Device ID", "Name (CN)", "Start Time", "End Time", "Duration (min)"]]
+            
+            st.dataframe(df_schedule, use_container_width=True)
+            
+            st.subheader("Duration Distribution by Device")
+            # Filter out running sessions for the chart
+            df_chart = df_schedule.dropna(subset=["Duration (min)"])
+            
+            if not df_chart.empty:
+                unique_devices = df_chart["Device ID"].unique()
+                
+                # Create tabs for each device to keep it clean, or just list them
+                # Tabs might be too many if many devices, but let's try tabs if < 10, else list
+                if len(unique_devices) <= 10:
+                    tabs = st.tabs([f"{d} ({id_to_name.get(d, '')})" for d in unique_devices])
+                    for i, dev_id in enumerate(unique_devices):
+                        with tabs[i]:
+                            device_data = df_chart[df_chart["Device ID"] == dev_id]
+                            # Reset index to show sequential Run 1, Run 2...
+                            chart_data = device_data["Duration (min)"].reset_index(drop=True)
+                            st.bar_chart(chart_data)
+                            st.caption("X-axis: Run Sequence, Y-axis: Duration (min)")
+                else:
+                    # Fallback to sequential expanders if many devices
+                    for dev_id in unique_devices:
+                        cn_name = id_to_name.get(dev_id, "N/A")
+                        with st.expander(f"Device: {dev_id} ({cn_name})"):
+                            device_data = df_chart[df_chart["Device ID"] == dev_id]
+                            chart_data = device_data["Duration (min)"].reset_index(drop=True)
+                            st.bar_chart(chart_data)
+                            st.caption("X-axis: Run Sequence, Y-axis: Duration (min)")
+
+        else:
+            st.info("No operation events found in configuration.")
+            
+    except Exception as e:
+        st.warning(f"Could not load or process machine operation times: {e}")
+
+    st.markdown("---")
+
     # Display Device Mapping Table
     with st.expander("View Device ID Mapping (Chinese Names)"):
         if id_to_name:
