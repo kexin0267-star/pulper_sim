@@ -1,6 +1,6 @@
 import simpy
 from sim_settings import *
-
+from custom_store import *
 
 class SimManager:
     def __init__(self, sim_setting):
@@ -13,6 +13,10 @@ class SimManager:
         self.env = simpy.Environment()
         self.pulper_instances = [Pulper(config=self.sim_setting.sample_pulper_config, env=self.env)]
         self.tank_instances = [Tank(config=self.sim_setting.sample_tank_config, env=self.env)]
+
+        self.pulper_store = CustomStore(self.env, capacity=len(self.pulper_instances))
+        for pulper in self.pulper_instances:
+            self.pulper_store.put(pulper)
 
     def show_info(self):
                  # show pulper instances

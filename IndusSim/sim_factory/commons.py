@@ -19,3 +19,8 @@ class TankConfig:
     init_volume: float
 
 
+from enum import Enum
+
+class PulperStatus(Enum):
+    ON = "On"
+    OFF = "Off"

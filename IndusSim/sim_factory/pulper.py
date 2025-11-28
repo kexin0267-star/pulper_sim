@@ -1,6 +1,9 @@
 
+from types import SimpleNamespace
 from typing import List
-from commons import PulperConfig
+
+from simpy.core import SimTime
+from commons import PulperConfig, PulperStatus
 import simpy
 from tank import Tank
 class Pulper:
@@ -16,6 +19,30 @@ class Pulper:
         self.power = config.power       # in kW
         self.env = env
         self.linked_tanks = linked_tanks
+        self.last_start_time = None
+        self.last_end_time = None
+        self.status = PulperStatus.OFF
+
+
+    def set_last_start_time(self, last_start_time: SimTime):
+        self.last_start_time = last_start_time
+        self.status = PulperStatus.ON
+    
+    def set_last_end_time(self, last_end_time: SimTime):
+        self.last_end_time = last_end_time
+        self.status = PulperStatus.OFF
+    
+    def get_status(self):
+        return self.status
+    
+    def get_last_start_time(self):
+        return self.last_start_time
+    
+    def get_last_end_time(self):
+        return self.last_end_time
+    
+    def get_process_time(self):
+        return self.process_time
 
     def __str__(self):
         return (
