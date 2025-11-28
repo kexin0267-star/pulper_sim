@@ -16,6 +16,12 @@ def main():
     st.title("IndusSim Data Visualization")
     st.markdown("---")
 
+    # Display Workflow Diagram
+    image_path = os.path.join(os.path.dirname(__file__), 'config', 'new_pulp_workflow.png')
+    if os.path.exists(image_path):
+        with st.expander("System Workflow Diagram", expanded=True):
+            st.image(image_path, caption="Pulp Production Workflow", use_container_width=True)
+
     # Initialize Simulation Settings
     try:
         sim_start, sim_end = time_loader()
@@ -139,7 +145,6 @@ def main():
                             chart_data = device_data["Duration (min)"].reset_index(drop=True)
                             st.bar_chart(chart_data)
                             st.caption("X-axis: Run Sequence, Y-axis: Duration (min)")
-
         else:
             st.info("No operation events found in configuration.")
             
