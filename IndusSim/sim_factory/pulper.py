@@ -1,7 +1,12 @@
-from commons import PulperConfig
 
+from typing import List
+from commons import PulperConfig
+import simpy
+from tank import Tank
 class Pulper:
-    def __init__(self, config: PulperConfig):
+    def __init__(self, config: PulperConfig, 
+    env: simpy.Environment = None,
+    linked_tanks: List[Tank] = None):
         self.config = config
         self.id = config.device_id
         self.shifts = config.shifts
@@ -9,7 +14,8 @@ class Pulper:
         self.process_time = config.process_time
         self.capacity = config.capacity
         self.power = config.power       # in kW
-
+        self.env = env
+        self.linked_tanks = linked_tanks
 
     def __str__(self):
         return (

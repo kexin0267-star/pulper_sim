@@ -54,7 +54,7 @@ class SimSetting:
         sample_start = (self.sim_start_time.get_time_by_offset(offset=12*10))
         sample_end = (sample_start.get_time_by_offset(offset=sample_process_time))
         sample_pulper_id = "CQSJ" # 长纤碎浆机
-        sample_pulper_config = PulperConfig(
+        self.sample_pulper_config = PulperConfig(
             device_id=sample_pulper_id,
             shifts=[(sample_start, sample_end)],
             dry_weights=[2], # tons
@@ -64,12 +64,14 @@ class SimSetting:
         )
         sample_tank_id = "CQMQ1" # 长碎摩前罐
         sample_tank_capacity = 82 # m³
-        sample_tank_config = TankConfig(
+        sample_tank_init_volume = 36.441 # m³
+        self.sample_tank_config = TankConfig(
             device_id=sample_tank_id,
-            capacity=sample_tank_capacity # m³
+            capacity=sample_tank_capacity, # m³
+            float_rate=1.5, # m³/s
+            init_volume=sample_tank_init_volume # m³
         )
-        self.pulper_instances = [Pulper(config=sample_pulper_config)]
-        self.tank_instances = [Tank(config=sample_tank_config)]
+
 
     def show_info(self):
             """
@@ -85,15 +87,6 @@ class SimSetting:
                         print(f"    ID: {device.id}, Type: {device.type}, Params: {device.params}")
                 print("-" * 40)  # Separator for better readability
             
-            # show pulper instances
-            print("Pulper Instances:")
-            for pulper in self.pulper_instances:
-                print(pulper)
-            
-            # show tank instances
-            print("Tank Instances:")
-            for tank in self.tank_instances:
-                print(tank)
         
     @property
     def sim_duration(self):

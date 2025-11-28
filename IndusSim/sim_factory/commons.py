@@ -15,5 +15,7 @@ class PulperConfig:
 class TankConfig:
     device_id: str
     capacity: float  # in m³
+    float_rate: float
+    init_volume: float
 
 
