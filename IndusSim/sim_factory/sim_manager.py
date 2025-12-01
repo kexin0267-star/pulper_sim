@@ -3,7 +3,7 @@ from tank import Tank, TankManager
 from sim_settings import *
 from pulper import *
 from logger import log
-
+from commons import Scenario
 class SimManager:
     def __init__(self, sim_setting):
         """
@@ -55,7 +55,7 @@ if __name__ == "__main__":
 
     sim_start, sim_end = time_loader()
 
-    setting = SimSetting(sim_start, sim_end)
+    setting = SimSetting(sim_start, sim_end, Scenario.OnePulperOneTank)
 
     log(f"Simulation Start Time: {setting.sim_start_time}")
     log(f"Simulatoion End Time: {setting.sim_end_time}")

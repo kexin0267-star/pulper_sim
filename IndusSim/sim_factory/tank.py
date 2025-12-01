@@ -47,7 +47,7 @@ class Tank:
         self.env.process(self.get_process())
 
     def __str__(self):
-        return f"Tank(id={self.id}, capacity={self.container.capacity} m³, init_volume={self.container.level} m³)"
+        return f"Tank(id={self.id}, capacity={self.capacity} m³, upper_level_volume={self.maximum_level_volume} m³, lower_level_volume={self.minimum_level_volume} m³, init_volume={self.container.level} m³)"
 
     def __repr__(self):
         return self.__str__()

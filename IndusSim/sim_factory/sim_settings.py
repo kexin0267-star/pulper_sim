@@ -1,7 +1,7 @@
 
 # Now you can import IndusSim correctly
 # from pulper import Pulper
-from commons import PulperConfig, TankConfig
+from commons import PulperConfig, TankConfig, Scenario
 from sim_time import SimTime
 import datetime
 from data_loader import *
@@ -22,7 +22,7 @@ class EntityType(Enum):
     FLUID_PROCESSOR = 'GeneralFluidProcessor'
 
 class SimSetting:
-    def __init__(self, sim_start_time, sim_end_time):
+    def __init__(self, sim_start_time, sim_end_time, scenario: Scenario):
         """
         Initialize SimSetting with the simulation start time.
 
@@ -55,8 +55,10 @@ class SimSetting:
 
         self.pulper_configs = []
         self.tank_configs = []
-
-        self.single_pulper_single_tank_scenario()
+        if scenario == Scenario.OnePulperOneTank:
+            self.single_pulper_single_tank_scenario()
+        else:
+            raise ValueError(f"Scenario {scenario} not supported")
 
     def single_pulper_single_tank_scenario(self):
         # Define one sample pulper config
@@ -128,7 +130,7 @@ if __name__ == "__main__":
 
     sim_start, sim_end = time_loader()
 
-    setting = SimSetting(sim_start, sim_end)
+    setting = SimSetting(sim_start, sim_end, Scenario.OnePulperOneTank)
 
     log(f"Simulation Start Time: {setting.sim_start_time}")
     log(f"Simulatoion End Time: {setting.sim_end_time}")

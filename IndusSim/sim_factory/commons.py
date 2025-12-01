@@ -16,6 +16,9 @@ class PulperConfig:
 
 from enum import Enum
 
+class Scenario(Enum):
+    OnePulperOneTank = "OnePulperOneTank"
+
 class PulperStatus(Enum):
     ON = "On"
     OFF = "Off"
