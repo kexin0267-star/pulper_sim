@@ -8,8 +8,10 @@ from commons import PulperConfig, PulperStatus
 from custom_store import CustomStore
 import simpy
 from tank import Tank
+from logger import log
 class Pulper:
     def __init__(self, config: PulperConfig, 
+    sim_settings: SimSetting,
     env: simpy.Environment = None,
     linked_tanks: List[Tank] = None):
         self.config = config
@@ -19,12 +21,57 @@ class Pulper:
         self.process_time = config.process_time
         self.capacity = config.capacity
         self.power = config.power       # in kW
+        self.sim_settings = sim_settings
         self.env = env
         self.linked_tanks = linked_tanks
         self.last_start_time = None
         self.last_end_time = None
         self.status = PulperStatus.OFF
         self.cool_down_time = config.cool_down_time
+
+
+    def pulp_making(self, pulper_store: CustomStore):
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Pulper {self.id} is running")
+        yield self.env.timeout(self.process_time)
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Pulper {self.id} making is finished")
+
+        # transfer made pulp to linked tanks
+        yield self.env.process(self.discharge_to_tanks(total_volume=self.capacity))
+        self.set_last_end_time(self.env.now)
+        yield self.env.timeout(self.cool_down_time)
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Pulper {self.id} is cooled down")
+
+        pulper_store.put(self)
+
+
+    def discharge_to_tanks(self, total_volume: float) :
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Pulper {self.id} start discharging total {total_volume:.3f} m³.")
+        remaining = total_volume
+        while remaining > 1e-6:
+            proc = []
+            for tank in self.linked_tanks:
+                expected_volume = tank.in_flow_rate * self.sim_settings.pipe_flow_dt
+                # activate tank put process
+                tank_process = self.env.process(tank.put_process(expected_volume))
+                proc.append(tank_process)
+                remaining -= expected_volume
+
+            if not proc:
+                # all tanks are full..what happens?
+                current_time = self.sim_settings.get_current_time(self.env.now)
+                log(f"[{current_time}] WARNING: all linked tanks are full, pulper {self.id} waiting ...")
+            else:
+                yield self.env.all_of(proc)
+
+            if remaining <= 1e-6:
+                break  # 本次排浆结束
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Pulper {self.id} finished discharging total {total_volume:.3f} m³.")
+        return
 
 
     def set_last_start_time(self, last_start_time: SimTime):
@@ -80,15 +127,8 @@ class PulperStationManager:
         self.env.process(self.run())
 
     def run(self):
+        # start pulping
         while True:
             pulper = yield self.pulper_store.get()
-            current_time = self.sim_settings.get_current_time(self.env.now)
-            print(f"[{current_time}] Pulper {pulper.id} is running")
-            yield self.env.timeout(pulper.process_time)
-            current_time = self.sim_settings.get_current_time(self.env.now)
-            print(f"[{current_time}] Pulper {pulper.id} is finished")
-            pulper.set_last_end_time(self.env.now)
-            yield self.env.timeout(pulper.cool_down_time)
-            current_time = self.sim_settings.get_current_time(self.env.now)
-            print(f"[{current_time}] Pulper {pulper.id} is cooled down")
-            self.pulper_store.put(pulper)
+            self.env.process(pulper.pulp_making(self.pulper_store))
+ 

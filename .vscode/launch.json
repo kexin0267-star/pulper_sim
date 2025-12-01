@@ -1,0 +1,31 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug Sim Manager",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/IndusSim/sim_factory/sim_manager.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}/IndusSim/sim_factory",
+            "justMyCode": true,
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}/IndusSim/sim_factory"
+            }
+        },
+        {
+            "name": "Run Sim Manager",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/IndusSim/sim_factory/sim_manager.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}/IndusSim/sim_factory",
+            "justMyCode": true,
+            "noDebug": true,
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}/IndusSim/sim_factory"
+            }
+        }
+    ]
+}
+

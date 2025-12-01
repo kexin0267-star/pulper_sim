@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from typing import List, Tuple
 from sim_time import SimTime
-
 @dataclass
 class PulperConfig:
     device_id: str
@@ -12,12 +11,7 @@ class PulperConfig:
     power: float # in kW
     cool_down_time: int # in seconds
 
-@dataclass
-class TankConfig:
-    device_id: str
-    capacity: float  # in m³
-    float_rate: float
-    init_volume: float
+
 
 
 from enum import Enum
@@ -25,3 +19,54 @@ from enum import Enum
 class PulperStatus(Enum):
     ON = "On"
     OFF = "Off"
+
+
+
+class MachineCount(Enum):
+    ONE = 1     # 一台纸机
+    TWO = 2     # 两台纸机
+
+class TankPosition(Enum):
+    MO_QIAN = "mo_qian"     # 磨前池
+    MO_HOU = "mo_hou"       # 磨后池
+
+from typing import Optional, Tuple
+class LevelRange:
+    def __init__(self, lower: float, upper: float):
+        self.lower = lower
+        self.upper = upper
+
+    def __iter__(self):
+        return iter((self.lower, self.upper))
+
+    def __repr__(self):
+        return f"LevelRange(lower={self.lower}, upper={self.upper})"
+
+class LevelThreshold(Enum):
+    # value: (machine_count, position, lower, upper)
+    MO_QIAN_ONE_MACHINE = (MachineCount.ONE, TankPosition.MO_QIAN, LevelRange(0.0, 0.8))
+    MO_QIAN_TWO_MACHINE = (MachineCount.TWO, TankPosition.MO_QIAN, LevelRange(0.0, 0.8))
+
+    MO_HOU_ONE_MACHINE  = (MachineCount.ONE, TankPosition.MO_HOU, LevelRange(0.20, 0.8))
+    MO_HOU_TWO_MACHINE  = (MachineCount.TWO, TankPosition.MO_HOU, LevelRange(0.35, 0.8))
+
+    @staticmethod
+    def get_range(
+        machine_count: MachineCount,
+        position: TankPosition
+    ) -> LevelRange:
+        for item in LevelThreshold:
+            mc, pos, level_range = item.value
+            if mc == machine_count and pos == position:
+                return level_range
+        return None
+
+@dataclass
+class TankConfig:
+    device_id: str
+    capacity: float  # in m³
+    in_float_rate: float
+    out_float_rate: float
+    init_volume: float
+    tank_position: TankPosition
+    machine_count: MachineCount

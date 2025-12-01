@@ -1,12 +1,50 @@
-from commons import TankConfig
+from commons import TankConfig, LevelThreshold
+from sim_settings import SimSetting
 import simpy
+from logger import log
 class Tank:
-    def __init__(self, config: TankConfig, env: simpy.Environment = None):
+    def __init__(self, sim_settings: SimSetting, config: TankConfig, env: simpy.Environment = None):
         self.config = config
         self.id = config.device_id
         self.capacity = config.capacity
         self.env = env
-        self.container = simpy.Container(env, capacity=self.capacity, init=config.init_volume)
+
+        self.in_flow_rate = config.in_float_rate
+        self.out_flow_rate = config.out_float_rate
+        self.sim_settings = sim_settings
+        self.dt = 1 # 1sec
+        self.tank_position = config.tank_position
+        self.machine_count = config.machine_count
+        self.level_range = LevelThreshold.get_range(self.machine_count, self.tank_position)
+
+        self.minimum_level_volume = self.level_range.lower * self.capacity
+        self.maximum_level_volume = self.level_range.upper * self.capacity
+        self.container = simpy.Container(env, capacity=self.maximum_level_volume, init=config.init_volume)
+    def put_process(self, volume: float):
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ in {self.dt}s.')
+        yield self.env.timeout(self.sim_settings.pipe_flow_dt)
+        yield self.container.put(volume)
+
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Tank {self.id} success to put {volume}  m³ with level {self.container.level}.")
+        return
+
+    def get_process(self):
+        while True:
+            expected_volume = self.out_flow_rate * self.sim_settings.pipe_flow_dt
+
+            current_time = self.sim_settings.get_current_time(self.env.now)
+            log(f"[{current_time}] Tank {self.id} request {expected_volume}  m³ with level {self.container.level}.")
+            yield self.env.timeout(self.sim_settings.pipe_flow_dt)
+
+
+            yield self.container.get(expected_volume)
+            current_time = self.sim_settings.get_current_time(self.env.now)
+            log(f"[{current_time}] Tank {self.id}  finish get  {expected_volume}  m³ with level {self.container.level}.")
+
+    def init_process(self):
+        self.env.process(self.get_process())
 
     def __str__(self):
         return f"Tank(id={self.id}, capacity={self.container.capacity} m³, init_volume={self.container.level} m³)"
@@ -14,3 +52,37 @@ class Tank:
     def __repr__(self):
         return self.__str__()
 
+class TankManager:
+    def __init__(self, tanks):
+        """
+        Manage a group of Tank instances.
+
+        :param tanks: List of Tank objects
+        """
+        self.tanks = tanks
+
+    def init_process(self):
+        """
+        Start the get process for all managed tanks.
+        """
+        for tank in self.tanks:
+            tank.init_process()
+
+    def get_tank_by_id(self, tank_id):
+        """
+        Retrieve a tank by its device ID.
+
+        :param tank_id: str, the device ID of the tank
+        :return: Tank object or None
+        """
+        for tank in self.tanks:
+            if tank.id == tank_id:
+                return tank
+        return None
+
+    def __str__(self):
+        tank_list = "\n".join([str(tank) for tank in self.tanks])
+        return f"TankManager managing tanks:\n{tank_list}"
+
+    def __repr__(self):
+        return self.__str__()

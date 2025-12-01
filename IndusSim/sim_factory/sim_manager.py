@@ -1,6 +1,8 @@
 import simpy
+from tank import Tank, TankManager
 from sim_settings import *
 from pulper import *
+from logger import log
 
 class SimManager:
     def __init__(self, sim_setting):
@@ -11,9 +13,9 @@ class SimManager:
         """
         self.sim_setting = sim_setting
         self.env = simpy.Environment()
-        self.pulper_instances = [Pulper(config=self.sim_setting.sample_pulper_config, env=self.env)]
-        self.tank_instances = [Tank(config=self.sim_setting.sample_tank_config, env=self.env)]
 
+        self.tank_instances = [Tank(sim_settings=self.sim_setting, config=self.sim_setting.sample_tank_config, env=self.env)]
+        self.pulper_instances = [Pulper(sim_settings=self.sim_setting, config=self.sim_setting.sample_pulper_config, env=self.env, linked_tanks=self.tank_instances)]
         self.pulper_store = CustomStore(self.env, capacity=len(self.pulper_instances))
         for pulper in self.pulper_instances:
             self.pulper_store.put(pulper)
@@ -23,23 +25,27 @@ class SimManager:
         pulper_store=self.pulper_store,
         sim_settings=self.sim_setting)
 
+        self.tank_manager = TankManager(self.tank_instances)
+
         self.init_process()
+
     def init_process(self):
         self.pulper_station_manager.init_process()
+        self.tank_manager.init_process()
 
     def run(self):
         self.env.run(until=20*60)
 
     def show_info(self):
                  # show pulper instances
-            print("Pulper Instances:")
+            log("Pulper Instances:")
             for pulper in self.pulper_instances:
-                print(pulper)
+                log(pulper)
             
             # show tank instances
-            print("Tank Instances:")
+            log("Tank Instances:")
             for tank in self.tank_instances:
-                print(tank)
+                log(tank)
 if __name__ == "__main__":
 
 
@@ -47,10 +53,11 @@ if __name__ == "__main__":
 
     setting = SimSetting(sim_start, sim_end)
 
-    print("Simulation Start Time:", setting.sim_start_time)
-    print("Simulatoion End Time:", setting.sim_end_time)
-    print("Simulation Duration in sec:", setting.sim_duration)
-    print("Sim Info:", setting.show_info())
+    log(f"Simulation Start Time: {setting.sim_start_time}")
+    log(f"Simulatoion End Time: {setting.sim_end_time}")
+    log(f"Simulation Duration in sec: {setting.sim_duration}")
+    log("Sim Info:")
+    setting.show_info()
     sim_manager = SimManager(setting)
     sim_manager.show_info()
     sim_manager.run()

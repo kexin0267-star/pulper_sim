@@ -5,10 +5,10 @@ from commons import PulperConfig, TankConfig
 from sim_time import SimTime
 import datetime
 from data_loader import *
-from tank import Tank
 from enum import Enum
 from collections import namedtuple
-
+from logger import log
+from commons import MachineCount, TankPosition
 # Define the named tuple for device data
 DeviceData = namedtuple('DeviceData', ['id', 'type', 'params'])
 
@@ -59,19 +59,25 @@ class SimSetting:
             shifts=[(sample_start, sample_end)],
             dry_weights=[2], # tons
             process_time=sample_process_time, # in seconds
-            capacity=31, # m³
+            capacity=3, # m³
             power=10, # kW
             cool_down_time=150 # in seconds 2 and half mins
         )
         sample_tank_id = "CQMQ1" # 长碎摩前罐
         sample_tank_capacity = 82 # m³
         sample_tank_init_volume = 36.441 # m³
+        sample_tank_init_volume = 0  # m³
         self.sample_tank_config = TankConfig(
             device_id=sample_tank_id,
             capacity=sample_tank_capacity, # m³
-            float_rate=1.5, # m³/s
-            init_volume=sample_tank_init_volume # m³
+            in_float_rate=1.5, # m³/s
+            out_float_rate=1.3, #m³/s
+            init_volume=sample_tank_init_volume, # m³
+            tank_position=TankPosition.MO_QIAN,
+            machine_count=MachineCount.ONE
         )
+
+        self.pipe_flow_dt = 1 # 1sec
 
 
     def show_info(self):
@@ -80,13 +86,13 @@ class SimSetting:
             Displays the total count of devices for each entity type and optionally more detailed stats.
             """
             for entity_type, devices in self.entity_type_map.items():
-                print(f"Entity Type: {entity_type.value}")
-                print(f"  Total Count: {len(devices)} devices")
+                log(f"Entity Type: {entity_type.value}")
+                log(f"  Total Count: {len(devices)} devices")
                 if len(devices) > 0 and False:
-                    print("  Sample Devices:")
+                    log("  Sample Devices:")
                     for device in devices[:3]:  # Print details of the first 5 devices as a sample
-                        print(f"    ID: {device.id}, Type: {device.type}, Params: {device.params}")
-                print("-" * 40)  # Separator for better readability
+                        log(f"    ID: {device.id}, Type: {device.type}, Params: {device.params}")
+                log("-" * 40)  # Separator for better readability
             
         
     @property
@@ -107,8 +113,9 @@ if __name__ == "__main__":
 
     setting = SimSetting(sim_start, sim_end)
 
-    print("Simulation Start Time:", setting.sim_start_time)
-    print("Simulatoion End Time:", setting.sim_end_time)
-    print("Simulation Duration in sec:", setting.sim_duration)
-    print("Sim Info:", setting.show_info())
+    log(f"Simulation Start Time: {setting.sim_start_time}")
+    log(f"Simulatoion End Time: {setting.sim_end_time}")
+    log(f"Simulation Duration in sec: {setting.sim_duration}")
+    log("Sim Info:")
+    setting.show_info()
 
