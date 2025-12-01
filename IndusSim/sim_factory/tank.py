@@ -12,7 +12,6 @@ class Tank:
         self.in_flow_rate = config.in_float_rate
         self.out_flow_rate = config.out_float_rate
         self.sim_settings = sim_settings
-        self.dt = 1 # 1sec
         self.tank_position = config.tank_position
         self.machine_count = config.machine_count
         self.level_range = LevelThreshold.get_range(self.machine_count, self.tank_position)
@@ -20,9 +19,10 @@ class Tank:
         self.minimum_level_volume = self.level_range.lower * self.capacity
         self.maximum_level_volume = self.level_range.upper * self.capacity
         self.container = simpy.Container(env, capacity=self.maximum_level_volume, init=config.init_volume)
+    
     def put_process(self, volume: float):
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ in {self.dt}s.')
+        log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ in {self.sim_settings.pipe_flow_dt}s.')
         yield self.env.timeout(self.sim_settings.pipe_flow_dt)
         yield self.container.put(volume)
 

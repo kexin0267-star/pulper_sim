@@ -49,36 +49,53 @@ class SimSetting:
                 # If the device type matches the current entity type, store it in the map
                 if device_type == entity_type.value:
                     self.entity_type_map[entity_type].append(DeviceData(id=device_id, type=device_type, params=device_params))
+
+        self.nb_moqian_tanks = 1
+        self.nb_changxian_puler = 1
+
+        self.pulper_configs = []
+        self.tank_configs = []
+
+        self.single_pulper_single_tank_scenario()
+
+    def single_pulper_single_tank_scenario(self):
         # Define one sample pulper config
-        sample_process_time = 15 *60 # in seconds
-        sample_start = (self.sim_start_time.get_time_by_offset(offset=12*10))
+        sample_process_time = 15 * 60  # in seconds
+        sample_start = (self.sim_start_time.get_time_by_offset(offset=12 * 10))
         sample_end = (sample_start.get_time_by_offset(offset=sample_process_time))
-        sample_pulper_id = "CQSJ" # 长纤碎浆机
-        self.sample_pulper_config = PulperConfig(
-            device_id=sample_pulper_id,
-            shifts=[(sample_start, sample_end)],
-            dry_weights=[2], # tons
-            process_time=sample_process_time, # in seconds
-            capacity=3, # m³
-            power=10, # kW
-            cool_down_time=150 # in seconds 2 and half mins
-        )
-        sample_tank_id = "CQMQ1" # 长碎摩前罐
-        sample_tank_capacity = 82 # m³
-        sample_tank_init_volume = 36.441 # m³
-        sample_tank_init_volume = 0  # m³
-        self.sample_tank_config = TankConfig(
-            device_id=sample_tank_id,
-            capacity=sample_tank_capacity, # m³
-            in_float_rate=1.5, # m³/s
-            out_float_rate=1.3, #m³/s
-            init_volume=sample_tank_init_volume, # m³
-            tank_position=TankPosition.MO_QIAN,
-            machine_count=MachineCount.ONE
-        )
+        sample_pulper_id_prefix = "CQSJ"  # 长纤碎浆机
+        for i in range(self.nb_changxian_puler):
+            sample_pulper_id = sample_pulper_id_prefix + str(i)
+            sample_pulper_config = PulperConfig(
+                device_id=sample_pulper_id,
+                shifts=[(sample_start, sample_end)],
+                dry_weights=[2],  # tons
+                process_time=sample_process_time,  # in seconds
+                capacity=3,  # m³
+                power=10,  # kW
+                cool_down_time=150  # in seconds 2 and half mins
+            )
+            self.pulper_configs.append(sample_pulper_config)
 
-        self.pipe_flow_dt = 1 # 1sec
+        sample_tank_id_prefix = "CQSJ"
+        for i in range(self.nb_changxian_puler):
+            sample_tank_id = sample_tank_id_prefix + str(i)
 
+            sample_tank_capacity = 82  # m³
+            sample_tank_init_volume = 36.441  # m³
+            sample_tank_init_volume = 0  # m³
+            sample_tank_config = TankConfig(
+                device_id=sample_tank_id,
+                capacity=sample_tank_capacity,  # m³
+                in_float_rate=1.5,  # m³/s
+                out_float_rate=1.3,  # m³/s
+                init_volume=sample_tank_init_volume,  # m³
+                tank_position=TankPosition.MO_QIAN,
+                machine_count=MachineCount.ONE
+            )
+            self.tank_configs.append(sample_tank_config)
+
+        self.pipe_flow_dt = 1  # 1sec per flow simulation
 
     def show_info(self):
             """

@@ -23,8 +23,8 @@ class SimLogger:
             os.makedirs(output_dir, exist_ok=True)
             
             # Create log file with timestamp
-            #log_filename = f"simulation_log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-            log_filename = "simulation_log.txt"
+            log_filename = f"simulation_log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+            #log_filename = "simulation_log.txt"
             log_filepath = os.path.join(output_dir, log_filename)
             
             # Configure logger

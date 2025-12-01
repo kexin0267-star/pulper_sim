@@ -13,9 +13,13 @@ class SimManager:
         """
         self.sim_setting = sim_setting
         self.env = simpy.Environment()
-
-        self.tank_instances = [Tank(sim_settings=self.sim_setting, config=self.sim_setting.sample_tank_config, env=self.env)]
-        self.pulper_instances = [Pulper(sim_settings=self.sim_setting, config=self.sim_setting.sample_pulper_config, env=self.env, linked_tanks=self.tank_instances)]
+        self.tank_instances = []
+        for sample_tank_config in self.sim_setting.tank_configs:
+            self.tank_instances.append(Tank(sim_settings=self.sim_setting, config=sample_tank_config, env=self.env))
+        self.pulper_instances = []
+        for sample_pulper_config in self.sim_setting.pulper_configs:
+            self.pulper_instances.append(Pulper(sim_settings=self.sim_setting, config=sample_pulper_config,
+                                                env=self.env, linked_tanks=self.tank_instances))
         self.pulper_store = CustomStore(self.env, capacity=len(self.pulper_instances))
         for pulper in self.pulper_instances:
             self.pulper_store.put(pulper)
