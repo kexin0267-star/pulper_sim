@@ -50,12 +50,19 @@ class SimManager:
             log("Tank Instances:")
             for tank in self.tank_instances:
                 log(tank)
+            
+            tank_recorder = self.tank_manager.tank_recorder
+            log("Tank Recorder:")
+            log(tank_recorder.to_dataframe())
+            tank_recorder.save("tank_recorder.csv")
+
+
 if __name__ == "__main__":
 
 
     sim_start, sim_end = time_loader()
 
-    setting = SimSetting(sim_start, sim_end, Scenario.OnePulperOneTank)
+    setting = SimSetting(sim_start, sim_end)
     get_logger(filename=setting.scenario_name)
     log(f"Simulation Start Time: {setting.sim_start_time}")
     log(f"Simulatoion End Time: {setting.sim_end_time}")
@@ -63,5 +70,6 @@ if __name__ == "__main__":
     log("Sim Info:")
     setting.show_info()
     sim_manager = SimManager(setting)
-    sim_manager.show_info()
+
     sim_manager.run()
+    sim_manager.show_info()

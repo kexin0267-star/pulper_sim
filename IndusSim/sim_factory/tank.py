@@ -1,7 +1,41 @@
+from typing import List
 from commons import TankConfig, LevelThreshold
 from sim_settings import SimSetting
 import simpy
+import pandas as pd
 from logger import log
+
+class TankRecorder:
+    def __init__(self):
+        # Columns: tank_id, action, volume, timestamp
+        self.records = []
+
+    def record(self, tank_id, action, volume, timestamp, max_volume, min_volume, current_level):
+        self.records.append({
+            'tank_id': tank_id,
+            'action': action,
+            'volume': volume,
+            'timestamp': timestamp,
+            'max_volume': max_volume,
+            'min_volume': min_volume,
+            'current_level': current_level
+        })
+
+    def to_dataframe(self):
+        return pd.DataFrame(self.records)
+
+    def save(self, filename):
+        """
+        Save the recorded tank data to a CSV file in the input/ directory.
+
+        :param filename: Name of the CSV file to save (string)
+        """
+        df = self.to_dataframe()
+        if not filename.endswith('.csv'):
+            filename += '.csv'
+        path = f'output/{filename}'
+        df.to_csv(path, index=False)
+
 class Tank:
     def __init__(self, sim_settings: SimSetting, config: TankConfig, env: simpy.Environment = None):
         self.config = config
@@ -29,13 +63,17 @@ class Tank:
 
     def _put_process(self, volume: float):
         dt = self.sim_settings.pipe_flow_dt
-        current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ in {self.sim_settings.pipe_flow_dt}s.')
+
         yield self.env.timeout(dt)
+        current_time = self.sim_settings.get_current_time(self.env.now)
+
+        log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ with level {self.container.level}.')
         yield self.container.put(volume)
 
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Tank {self.id} success to put {volume}  m³ with level {self.container.level}.")
+        log(f"[{current_time}] Tank {self.id} success to put {volume}  m³, current level {self.container.level}.")
+        # add tank recorder
+        self.tank_recorder.record(self.id, 'put', volume, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)
         return
 
     def get_process(self):
@@ -59,13 +97,12 @@ class Tank:
                 yield self.env.timeout(dt)
                 continue
             current_time = self.sim_settings.get_current_time(self.env.now)
-            log(f"[{current_time}] Tank {self.id} request {expected_volume}  m³ with level {self.container.level}.")
-
-
+            log(f"[{current_time}] Tank {self.id} before get {actual_get}  m³ with level {self.container.level}.")
 
             yield self.container.get(actual_get)
             current_time = self.sim_settings.get_current_time(self.env.now)
-            log(f"[{current_time}] Tank {self.id}  get  {actual_get}  m³ with level {self.container.level}.")
+            log(f"[{current_time}] Tank {self.id}  succeed to get  {actual_get}  m³ with level {self.container.level}.")
+            self.tank_recorder.record(self.id, 'get', actual_get, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)
             yield self.env.timeout(dt)
 
     def init_process(self):
@@ -78,14 +115,21 @@ class Tank:
     def __repr__(self):
         return self.__str__()
 
+    def set_recorder(self, tank_recorder: TankRecorder):
+        self.tank_recorder = tank_recorder
+
 class TankManager:
-    def __init__(self, tanks):
+    def __init__(self, tanks: List[Tank]):
         """
         Manage a group of Tank instances.
 
         :param tanks: List of Tank objects
         """
         self.tanks = tanks
+        # add tank recorder
+        self.tank_recorder = TankRecorder()
+        for tank in tanks:
+            tank.set_recorder(self.tank_recorder)
 
     def init_process(self):
         """

@@ -22,7 +22,7 @@ class EntityType(Enum):
     FLUID_PROCESSOR = 'GeneralFluidProcessor'
 
 class SimSetting:
-    def __init__(self, sim_start_time, sim_end_time, scenario: Scenario):
+    def __init__(self, sim_start_time, sim_end_time):
         """
         Initialize SimSetting with the simulation start time.
 
@@ -54,14 +54,34 @@ class SimSetting:
 
         self.pulper_configs = []
         self.tank_configs = []
-        if scenario == Scenario.OnePulperOneTank:
+        scenario_file = ConfigLoader('input', 'scenario_config.json').load()
+        scenario_value = scenario_file['scenario_name']
+        # map sceanrio value to sceanrio enum
+        self.scenario = self.map_scenario_value_to_enum(scenario_value)
+
+        if  self.scenario == Scenario.OnePulperOneTank:
             self.nb_moqian_tanks = 1
             self.nb_changxian_pulper = 1
-            scenario_file = ConfigLoader('input', 'scenario_config.json').load()
+
             self.scenario_name = scenario_file['scenario_name']
             self.single_pulper_single_tank_scenario()
         else:
             raise ValueError(f"Scenario {scenario} not supported")
+    
+    def map_scenario_value_to_enum(self, scenario_value):
+        """
+        Maps the scenario name value to the Scenario enum.
+
+        :param scenario_value: str, scenario value from config file
+        :return: Scenario Enum value
+        """
+        # Assuming scenario_value directly matches the name of the Scenario Enum member
+        # Or, if values are different, map them accordingly here
+        for scenario in Scenario:
+            if scenario.name == scenario_value or scenario.value == scenario_value:
+                return scenario
+        raise ValueError(f"Unknown scenario value: {scenario_value}")
+
 
     def single_pulper_single_tank_scenario(self):
         # Define one sample pulper config
@@ -82,9 +102,9 @@ class SimSetting:
             )
             self.pulper_configs.append(sample_pulper_config)
 
-        sample_tank_id_prefix = "CQSJ"
+        sample_tank_id_prefix = "CQMQ"
         for i in range(self.nb_changxian_pulper):
-            sample_tank_id = sample_tank_id_prefix + str(i)
+            sample_tank_id = sample_tank_id_prefix + str(i+1)
 
             sample_tank_capacity = 2.6  # m³
             sample_tank_init_volume = 36.441  # m³

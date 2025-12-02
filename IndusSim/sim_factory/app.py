@@ -2,7 +2,8 @@ import streamlit as st
 import sys
 import os
 import pandas as pd
-
+import altair as alt
+import plotly.express as px  # Add this line
 try:
     from sim_settings import SimSetting
     from data_loader import time_loader, ConfigLoader
@@ -12,7 +13,7 @@ except ImportError as e:
 
 def main():
     st.set_page_config(page_title="IndusSim Dashboard", layout="wide")
-    
+
     st.title("IndusSim Data Visualization")
     st.markdown("---")
 
@@ -25,6 +26,7 @@ def main():
     # Initialize Simulation Settings
     try:
         sim_start, sim_end = time_loader()
+
         setting = SimSetting(sim_start, sim_end)
         st.sidebar.success("Simulation Configuration Loaded")
     except Exception as e:
@@ -54,50 +56,50 @@ def main():
         st.metric("Duration (sec)", f"{setting.sim_duration:.0f}")
 
     st.markdown("---")
-    
+
     # --- NEW SECTION: Machine Operation Schedule ---
     st.header("Machine Operation Schedule")
-    
+
     try:
         op_time_loader = ConfigLoader('config', 'machine_operation_time.json')
         op_data = op_time_loader.load()
-        
+
         # Process events to find start/end pairs
         schedule_records = []
         active_sessions = {} # {deviceID: start_time}
-        
+
         # Sort by time just in case, though file seems sorted
         op_data_sorted = sorted(op_data, key=lambda x: x['time'])
-        
+
         for time_step in op_data_sorted:
             current_time = time_step['time']
             events = time_step.get('events', [])
-            
+
             for event in events:
                 dev_id = event.get('deviceID')
                 evt_type = event.get('event_type')
-                
+
                 if not dev_id:
                     continue
-                
+
                 if evt_type == 'start':
                     # Record start time.
                     active_sessions[dev_id] = current_time
-                    
+
                 elif evt_type == 'end':
                     if dev_id in active_sessions:
                         start_t = active_sessions.pop(dev_id)
-                        
+
                         # Calculate Duration in Minutes (1 time unit = 10 seconds)
                         duration_mins = (current_time - start_t) * 10 / 60.0
-                        
+
                         schedule_records.append({
                             "Device ID": dev_id,
                             "Start Time": start_t,
                             "End Time": current_time,
                             "Duration (min)": duration_mins
                         })
-        
+
         # Handle devices still running (no duration calculated or estimated)
         for dev_id, start_t in active_sessions.items():
              schedule_records.append({
@@ -106,25 +108,25 @@ def main():
                 "End Time": "Running",
                 "Duration (min)": None
             })
-            
+
         if schedule_records:
             df_schedule = pd.DataFrame(schedule_records)
-            
+
             # Add Chinese Name column
             df_schedule["Name (CN)"] = df_schedule["Device ID"].map(lambda x: id_to_name.get(x, "N/A"))
-            
+
             # Reorder columns
             df_schedule = df_schedule[["Device ID", "Name (CN)", "Start Time", "End Time", "Duration (min)"]]
-            
+
             st.dataframe(df_schedule, use_container_width=True)
-            
+
             st.subheader("Duration Distribution by Device")
             # Filter out running sessions for the chart
             df_chart = df_schedule.dropna(subset=["Duration (min)"])
-            
+
             if not df_chart.empty:
                 unique_devices = df_chart["Device ID"].unique()
-                
+
                 # Create tabs for each device to keep it clean, or just list them
                 # Tabs might be too many if many devices, but let's try tabs if < 10, else list
                 if len(unique_devices) <= 10:
@@ -147,7 +149,7 @@ def main():
                             st.caption("X-axis: Run Sequence, Y-axis: Duration (min)")
         else:
             st.info("No operation events found in configuration.")
-            
+
     except Exception as e:
         st.warning(f"Could not load or process machine operation times: {e}")
 
@@ -165,7 +167,7 @@ def main():
 
     # Display Device Map Summary
     st.header("Device Map Summary")
-    
+
     if not setting.entity_type_map:
         st.warning("No devices found in configuration.")
     else:
@@ -174,7 +176,7 @@ def main():
         for entity_type, devices in setting.entity_type_map.items():
             count = len(devices)
             summary_data.append({"Entity Type": entity_type.value, "Count": count})
-            
+
             # Display individual sections for each type
             with st.expander(f"{entity_type.value} ({count} devices)"):
                 if count > 0:
@@ -187,19 +189,19 @@ def main():
                         cn_name = id_to_name.get(d.id, "N/A")
                         row = {"ID": d.id, "Name (CN)": cn_name, **d.params}
                         device_list.append(row)
-                    
+
                     df_devices = pd.DataFrame(device_list)
-                    
+
                     # Rename columns with units
                     df_devices.rename(columns={
                         "Capacity": "Capacity (m³)",
                         "dryweight": "Dry Weight (ton)"
                     }, inplace=True)
-                    
+
                     # Move Name (CN) to the second column (after ID)
                     cols = ['ID', 'Name (CN)'] + [c for c in df_devices.columns if c not in ['ID', 'Name (CN)']]
                     df_devices = df_devices[cols]
-                    
+
                     st.dataframe(df_devices, use_container_width=True)
                 else:
                     st.info("No devices of this type.")
@@ -209,6 +211,52 @@ def main():
         df_summary = pd.DataFrame(summary_data)
         if not df_summary.empty:
             st.bar_chart(df_summary.set_index("Entity Type"))
+
+    st.markdown("---")
+    st.header("Tank Recorder Data")
+    tank_recorder_path = os.path.join(os.path.dirname(__file__), 'output', 'tank_recorder.csv')
+    if os.path.exists(tank_recorder_path):
+        try:
+            df_tank = pd.read_csv(tank_recorder_path)
+            if {'current_level', 'min_volume', 'max_volume'}.issubset(df_tank.columns):
+                df_tank['level_in_range'] = (
+                    (df_tank['current_level'] >= df_tank['min_volume']) &
+                    (df_tank['current_level'] <= df_tank['max_volume'])
+                )
+            st.dataframe(df_tank, use_container_width=True)
+
+            # Visualization: Tank Level over Time
+            if 'timestamp' in df_tank.columns and 'current_level' in df_tank.columns and 'tank_id' in df_tank.columns:
+                df_tank['timestamp'] = pd.to_datetime(df_tank['timestamp'])
+
+                st.subheader("Tank Level Variation")
+                tank_ids = df_tank['tank_id'].unique()
+
+                # Optional: Multiselect for tanks
+                selected_tanks = st.multiselect("Select Tanks to View", tank_ids, default=tank_ids)
+
+                if selected_tanks:
+                    df_filtered = df_tank[df_tank['tank_id'].isin(selected_tanks)]
+
+                    fig = px.line(
+                        df_filtered,
+                        x='timestamp',
+                        y='current_level',
+                        color='tank_id',
+                        title='Tank Level Over Time',
+                        labels={
+                            'timestamp': 'Timestamp',
+                            'current_level': 'Tank Level (m³)',
+                            'tank_id': 'Tank ID'
+                        }
+                    )
+                    fig.update_layout(hovermode='x unified')
+
+                    st.plotly_chart(fig, use_container_width=True)
+        except Exception as e:
+            st.error(f"Error loading tank recorder data: {e}")
+    else:
+        st.info("No tank recorder data found (output/tank_recorder.csv). Run the simulation to generate data.")
 
 if __name__ == "__main__":
     main()
