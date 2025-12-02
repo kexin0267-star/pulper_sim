@@ -46,33 +46,68 @@ class Pulper:
 
         pulper_store.put(self)
 
-
-    def discharge_to_tanks(self, total_volume: float) :
+    def discharge_to_tanks(self, total_volume: float):
+        """
+        Discharge pulp to linked tanks:
+        - Never push more into a tank than its free capacity.
+        - Never push more than 'remaining' total pulp.
+        - If all tanks are full, WAIT until some capacity is freed,
+          then continue; do NOT break until remaining ~ 0.
+        """
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} start discharging total {total_volume:.3f} m³.")
+
         remaining = total_volume
-        while remaining > 1e-6:
-            proc = []
+        dt = self.sim_settings.pipe_flow_dt
+        eps = 1e-6
+
+        while remaining > eps:
+            procs = []
+
+            # 计算每个 tank 当前剩余空间
             for tank in self.linked_tanks:
-                expected_volume = tank.in_flow_rate * self.sim_settings.pipe_flow_dt
-                # activate tank put process
-                tank_process = self.env.process(tank.put_process(expected_volume))
-                proc.append(tank_process)
-                remaining -= expected_volume
+                if remaining <= eps:
+                    break
 
-            if not proc:
-                # all tanks are full..what happens?
+                free_capacity = tank.container.capacity - tank.container.level
+                if free_capacity <= eps:
+                    continue  # 这个 tank 现在没空间
+
+                planned = tank.in_flow_rate * dt
+                volume_to_put = min(planned, free_capacity, remaining)
+
+                if volume_to_put <= eps:
+                    continue
+
                 current_time = self.sim_settings.get_current_time(self.env.now)
-                log(f"[{current_time}] WARNING: all linked tanks are full, pulper {self.id} waiting ...")
+                log(
+                    f"[{current_time}] Pulper {self.id} plan PUT {volume_to_put:.3f} m³ "
+                    f"to tank {tank.id} (free={free_capacity:.3f} m³, remaining={remaining:.3f} m³)."
+                )
+
+                tank_process = tank.put(volume_to_put)
+                procs.append(tank_process)
+                remaining -= volume_to_put
+
+            if procs:
+                # 有实际排浆动作 → 等这一“轮”所有 put 完成
+                yield self.env.all_of(procs)
             else:
-                yield self.env.all_of(proc)
+                # 关键点：这里 **不 break**，只等待 tank 抽走一点再重试
+                current_time = self.sim_settings.get_current_time(self.env.now)
+                log(
+                    f"[{current_time}] WARNING: all linked tanks are FULL, "
+                    f"pulper {self.id} waiting for free capacity..."
+                )
+                # 给下游 get_process 一点时间释放空间
+                yield self.env.timeout(dt)
+                # 然后 while 继续下一轮检查容量
 
-            if remaining <= 1e-6:
-                break  # 本次排浆结束
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Pulper {self.id} finished discharging total {total_volume:.3f} m³.")
-        return
-
+        log(
+            f"[{current_time}] Pulper {self.id} finished discharging total={total_volume:.3f} m³, "
+            f"remaining={remaining:.3f} m³."
+        )
 
     def set_last_start_time(self, last_start_time: SimTime):
         self.last_start_time = last_start_time

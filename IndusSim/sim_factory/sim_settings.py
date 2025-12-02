@@ -86,7 +86,7 @@ class SimSetting:
         for i in range(self.nb_changxian_pulper):
             sample_tank_id = sample_tank_id_prefix + str(i)
 
-            sample_tank_capacity = 82  # m³
+            sample_tank_capacity = 2.6  # m³
             sample_tank_init_volume = 36.441  # m³
             sample_tank_init_volume = 0  # m³
             sample_tank_config = TankConfig(

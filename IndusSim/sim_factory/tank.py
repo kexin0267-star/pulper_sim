@@ -19,11 +19,19 @@ class Tank:
         self.minimum_level_volume = self.level_range.lower * self.capacity
         self.maximum_level_volume = self.level_range.upper * self.capacity
         self.container = simpy.Container(env, capacity=self.maximum_level_volume, init=config.init_volume)
-    
-    def put_process(self, volume: float):
+
+    def put(self, volume: float):
+        """
+        Public API: start a process to put `volume` m³ into the tank.
+        Caller typically: yield tank.put(volume)
+        """
+        return self.env.process(self._put_process(volume))
+
+    def _put_process(self, volume: float):
+        dt = self.sim_settings.pipe_flow_dt
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ in {self.sim_settings.pipe_flow_dt}s.')
-        yield self.env.timeout(self.sim_settings.pipe_flow_dt)
+        yield self.env.timeout(dt)
         yield self.container.put(volume)
 
         current_time = self.sim_settings.get_current_time(self.env.now)
@@ -31,19 +39,37 @@ class Tank:
         return
 
     def get_process(self):
+        dt = self.sim_settings.pipe_flow_dt
         while True:
-            expected_volume = self.out_flow_rate * self.sim_settings.pipe_flow_dt
+            requested = self.out_flow_rate * dt
+            if requested <= 0:
+                # No outflow configured, just wait dt to avoid busy loop
+                yield self.env.timeout(dt)
+                continue
 
+            expected_volume = self.out_flow_rate * dt
+            # 计算当前真实可抽量（考虑最低液位）
+            level_now = self.container.level
+            available_for_out = max(0.0, level_now - self.minimum_level_volume)
+            actual_get = min(requested, available_for_out)
+            if actual_get <= 1e-9:
+                # 已经到或低于最低液位，这一步不出流
+                current_time = self.sim_settings.get_current_time(self.env.now)
+
+                yield self.env.timeout(dt)
+                continue
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id} request {expected_volume}  m³ with level {self.container.level}.")
-            yield self.env.timeout(self.sim_settings.pipe_flow_dt)
 
 
-            yield self.container.get(expected_volume)
+
+            yield self.container.get(actual_get)
             current_time = self.sim_settings.get_current_time(self.env.now)
-            log(f"[{current_time}] Tank {self.id}  finish get  {expected_volume}  m³ with level {self.container.level}.")
+            log(f"[{current_time}] Tank {self.id}  get  {actual_get}  m³ with level {self.container.level}.")
+            yield self.env.timeout(dt)
 
     def init_process(self):
+        pass
         self.env.process(self.get_process())
 
     def __str__(self):
