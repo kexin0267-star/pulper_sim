@@ -18,6 +18,7 @@ from enum import Enum
 
 class Scenario(Enum):
     OnePulperOneTank = "OnePulperOneTank"
+    OnePulperTwoTanks = "OnePulperTwoTanks"
 
 class PulperStatus(Enum):
     ON = "On"

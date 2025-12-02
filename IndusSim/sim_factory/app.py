@@ -223,7 +223,56 @@ def main():
                     (df_tank['current_level'] >= df_tank['min_volume']) &
                     (df_tank['current_level'] <= df_tank['max_volume'])
                 )
-            st.dataframe(df_tank, use_container_width=True)
+
+            # Filter by action
+            if 'action' in df_tank.columns:
+                action_options = ['All'] + df_tank['action'].unique().tolist()
+                selected_action = st.selectbox("Filter by Action", action_options)
+
+                if selected_action != 'All':
+                    df_tank_display = df_tank[df_tank['action'] == selected_action]
+                else:
+                    df_tank_display = df_tank
+            else:
+                df_tank_display = df_tank
+
+            st.dataframe(df_tank_display, use_container_width=True)
+
+            # Summary: Total put/get per tank and overall
+            if 'action' in df_tank.columns and 'volume' in df_tank.columns and 'tank_id' in df_tank.columns:
+                st.subheader("Tank Volume Summary")
+
+                # Per-tank summary
+                summary_per_tank = df_tank.groupby(['tank_id', 'action'])['volume'].sum().unstack(fill_value=0)
+                summary_per_tank.columns.name = None
+                summary_per_tank = summary_per_tank.reset_index()
+
+                # Ensure 'put' and 'get' columns exist
+                if 'put' not in summary_per_tank.columns:
+                    summary_per_tank['put'] = 0.0
+                if 'get' not in summary_per_tank.columns:
+                    summary_per_tank['get'] = 0.0
+
+                summary_per_tank = summary_per_tank.rename(columns={
+                    'tank_id': 'Tank ID',
+                    'put': 'Total Put (m³)',
+                    'get': 'Total Get (m³)'
+                })
+                summary_per_tank = summary_per_tank[['Tank ID', 'Total Put (m³)', 'Total Get (m³)']]
+
+                st.write("**Per Tank:**")
+                st.dataframe(summary_per_tank, use_container_width=True)
+
+                # Overall summary
+                total_put = df_tank[df_tank['action'] == 'put']['volume'].sum()
+                total_get = df_tank[df_tank['action'] == 'get']['volume'].sum()
+
+                st.write("**Overall (All Tanks):**")
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.metric("Total Put (m³)", f"{total_put:.2f}")
+                with col2:
+                    st.metric("Total Get (m³)", f"{total_get:.2f}")
 
             # Visualization: Tank Level over Time
             if 'timestamp' in df_tank.columns and 'current_level' in df_tank.columns and 'tank_id' in df_tank.columns:
