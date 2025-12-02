@@ -50,12 +50,15 @@ class SimSetting:
                 if device_type == entity_type.value:
                     self.entity_type_map[entity_type].append(DeviceData(id=device_id, type=device_type, params=device_params))
 
-        self.nb_moqian_tanks = 1
-        self.nb_changxian_puler = 1
+
 
         self.pulper_configs = []
         self.tank_configs = []
         if scenario == Scenario.OnePulperOneTank:
+            self.nb_moqian_tanks = 1
+            self.nb_changxian_pulper = 1
+            scenario_file = ConfigLoader('input', 'scenario_config.json').load()
+            self.scenario_name = scenario_file['scenario_name']
             self.single_pulper_single_tank_scenario()
         else:
             raise ValueError(f"Scenario {scenario} not supported")
@@ -66,7 +69,7 @@ class SimSetting:
         sample_start = (self.sim_start_time.get_time_by_offset(offset=12 * 10))
         sample_end = (sample_start.get_time_by_offset(offset=sample_process_time))
         sample_pulper_id_prefix = "CQSJ"  # 长纤碎浆机
-        for i in range(self.nb_changxian_puler):
+        for i in range(self.nb_changxian_pulper):
             sample_pulper_id = sample_pulper_id_prefix + str(i)
             sample_pulper_config = PulperConfig(
                 device_id=sample_pulper_id,
@@ -80,7 +83,7 @@ class SimSetting:
             self.pulper_configs.append(sample_pulper_config)
 
         sample_tank_id_prefix = "CQSJ"
-        for i in range(self.nb_changxian_puler):
+        for i in range(self.nb_changxian_pulper):
             sample_tank_id = sample_tank_id_prefix + str(i)
 
             sample_tank_capacity = 82  # m³
