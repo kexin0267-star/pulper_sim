@@ -54,6 +54,11 @@ class Tank:
         self.maximum_level_volume = self.level_range.upper * self.capacity
         self.container = simpy.Container(env, capacity=self.maximum_level_volume, init=config.init_volume)
 
+        # ⭐ event: pulper can wait on this when tank is full
+        self.space_available_event = self.env.event()
+        # ⭐ event: tank get wait on this when tank is empty
+        self.volume_available_event = self.env.event()
+
     def put(self, volume: float):
         """
         Public API: start a process to put `volume` m³ into the tank.
@@ -69,6 +74,10 @@ class Tank:
 
         log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ with level {self.container.level}.')
         yield self.container.put(volume)
+
+        if self.volume_available_event is not None and not self.volume_available_event.triggered:
+            self.volume_available_event.succeed()
+            self.volume_available_event = self.env.event()
 
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Tank {self.id} success to put {volume}  m³, current level {self.container.level}.")
@@ -94,12 +103,21 @@ class Tank:
                 # 已经到或低于最低液位，这一步不出流
                 current_time = self.sim_settings.get_current_time(self.env.now)
 
-                yield self.env.timeout(dt)
-                continue
-            current_time = self.sim_settings.get_current_time(self.env.now)
-            log(f"[{current_time}] Tank {self.id} before get {actual_get}  m³ with level {self.container.level}.")
+                yield self.volume_available_event
 
+            current_time = self.sim_settings.get_current_time(self.env.now)
+            level_now = self.container.level
+            available_for_out = max(0.0, level_now - self.minimum_level_volume)
+            actual_get = min(requested, available_for_out)
+            log(f"[{current_time}] Tank {self.id} before get {actual_get}  m³ with level {self.container.level}.")
+            free_before = self.container.capacity - self.container.level
             yield self.container.get(actual_get)
+            free_after = self.container.capacity - self.container.level
+            if free_before <= 1e-6 and free_after > 1e-6:
+                if self.space_available_event is not None and not self.space_available_event.triggered:
+                    self.space_available_event.succeed()
+                    self.space_available_event = self.env.event()
+
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id}  succeed to get  {actual_get}  m³ with level {self.container.level}.")
             self.tank_recorder.record(self.id, 'get', actual_get, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)

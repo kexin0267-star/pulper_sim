@@ -99,9 +99,9 @@ class Pulper:
                     f"[{current_time}] WARNING: all linked tanks are FULL, "
                     f"pulper {self.id} waiting for free capacity..."
                 )
-                # 给下游 get_process 一点时间释放空间
-                yield self.env.timeout(dt)
-                # 然后 while 继续下一轮检查容量
+                events = [tank.space_available_event for tank in self.linked_tanks]
+                yield self.env.any_of(events)
+                x = 3
 
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(
