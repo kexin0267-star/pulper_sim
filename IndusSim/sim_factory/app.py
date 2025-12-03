@@ -215,9 +215,28 @@ def main():
     st.markdown("---")
     st.header("Tank Recorder Data")
     tank_recorder_path = os.path.join(os.path.dirname(__file__), 'output', 'tank_recorder.csv')
-    if os.path.exists(tank_recorder_path):
+    # 动态查找最新的 tank recorder 文件
+    output_dir = os.path.join(os.path.dirname(__file__), 'output')
+    latest_tank_file = None
+    if os.path.isdir(output_dir):
+        st.write(output_dir)
+        # 新命名规则：tank_record_{setting.scenario_name}_...
+        scenario_prefix = f"tank_recorder_{setting.scenario_name}_"
+
+        candidate_files = []
+        for fname in os.listdir(output_dir):
+            if fname.startswith(scenario_prefix) and fname.endswith(".csv"):
+                full_path = os.path.join(output_dir, fname)
+                mtime = os.path.getmtime(full_path)
+                candidate_files.append((mtime, full_path))
+
+        if candidate_files:
+            # 取最后修改时间最新的文件
+            latest_tank_file = max(candidate_files, key=lambda x: x[0])[1]
+
+    if os.path.exists(latest_tank_file):
         try:
-            df_tank = pd.read_csv(tank_recorder_path)
+            df_tank = pd.read_csv(latest_tank_file)
             if {'current_level', 'min_volume', 'max_volume'}.issubset(df_tank.columns):
                 df_tank['level_in_range'] = (
                     (df_tank['current_level'] >= df_tank['min_volume']) &

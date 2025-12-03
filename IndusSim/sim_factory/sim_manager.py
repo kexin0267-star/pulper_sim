@@ -1,11 +1,11 @@
-import simpy
-from tank import Tank, TankManager
+from tank import TankManager
 from sim_settings import *
 from pulper import *
 from logger import log,get_logger
+from datetime import datetime
 from commons import Scenario
 class SimManager:
-    def __init__(self, sim_setting):
+    def __init__(self, sim_setting: SimSetting):
         """
         Initializes the SimManager with a given simulation setting.
 
@@ -54,7 +54,8 @@ class SimManager:
             tank_recorder = self.tank_manager.tank_recorder
             log("Tank Recorder:")
             log(tank_recorder.to_dataframe())
-            tank_recorder.save("tank_recorder.csv")
+            tank_log_filename = f"tank_recorder_{self.sim_setting.scenario_name}_{datetime.now().strftime('%Y%m%d_%H%M')}.txt"
+            tank_recorder.save(tank_log_filename)
 
 
 if __name__ == "__main__":
