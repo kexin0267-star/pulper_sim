@@ -3,49 +3,13 @@ import sys
 import os
 import pandas as pd
 import altair as alt
-import plotly.express as px  # Add this line
-try:
-    from sim_settings import SimSetting
-    from data_loader import time_loader, ConfigLoader
-except ImportError as e:
-    st.error(f"Failed to import simulation modules: {e}")
-    st.stop()
+import plotly.express as px
 
-def main():
-    st.set_page_config(page_title="IndusSim Dashboard", layout="wide")
+from sim_settings import SimSetting
+from data_loader import time_loader, ConfigLoader
 
-    st.title("IndusSim Data Visualization")
-    st.markdown("---")
 
-    # Display Workflow Diagram
-    image_path = os.path.join(os.path.dirname(__file__), 'config', 'new_pulp_workflow.png')
-    if os.path.exists(image_path):
-        with st.expander("System Workflow Diagram", expanded=True):
-            st.image(image_path, caption="Pulp Production Workflow", use_container_width=True)
-
-    # Initialize Simulation Settings
-    try:
-        sim_start, sim_end = time_loader()
-
-        setting = SimSetting(sim_start, sim_end)
-        st.sidebar.success("Simulation Configuration Loaded")
-    except Exception as e:
-        st.error(f"Error loading configuration: {e}")
-        st.stop()
-
-    # Load Device Mapping (Chinese Names)
-    try:
-        # device_mapping_new.json format: "ChineseName": "ID"
-        mapping_loader = ConfigLoader('config', 'device_mapping_new.json')
-        raw_mapping = mapping_loader.load()
-        # Create ID -> Name lookup
-        id_to_name = {v: k for k, v in raw_mapping.items()}
-    except Exception as e:
-        st.warning(f"Could not load device mapping: {e}")
-        id_to_name = {}
-        raw_mapping = {}
-
-    # Display General Info
+def show_overview(setting, id_to_name):
     st.header("Simulation Overview")
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -57,18 +21,30 @@ def main():
 
     st.markdown("---")
 
-    # --- NEW SECTION: Machine Operation Schedule ---
+    # 简单显示 entity 类型分布（来自原来的 Device Distribution）
+    if setting.entity_type_map:
+        summary_data = []
+        for entity_type, devices in setting.entity_type_map.items():
+            count = len(devices)
+            summary_data.append({"Entity Type": entity_type.value, "Count": count})
+        df_summary = pd.DataFrame(summary_data)
+        st.subheader("Device Distribution by Type")
+        if not df_summary.empty:
+            st.bar_chart(df_summary.set_index("Entity Type"))
+    else:
+        st.info("No devices found in configuration.")
+
+
+def show_machine_operation(setting, id_to_name):
     st.header("Machine Operation Schedule")
 
     try:
         op_time_loader = ConfigLoader('config', 'machine_operation_time.json')
         op_data = op_time_loader.load()
 
-        # Process events to find start/end pairs
         schedule_records = []
-        active_sessions = {} # {deviceID: start_time}
+        active_sessions = {}
 
-        # Sort by time just in case, though file seems sorted
         op_data_sorted = sorted(op_data, key=lambda x: x['time'])
 
         for time_step in op_data_sorted:
@@ -83,14 +59,10 @@ def main():
                     continue
 
                 if evt_type == 'start':
-                    # Record start time.
                     active_sessions[dev_id] = current_time
-
                 elif evt_type == 'end':
                     if dev_id in active_sessions:
                         start_t = active_sessions.pop(dev_id)
-
-                        # Calculate Duration in Minutes (1 time unit = 10 seconds)
                         duration_mins = (current_time - start_t) * 10 / 60.0
 
                         schedule_records.append({
@@ -100,9 +72,8 @@ def main():
                             "Duration (min)": duration_mins
                         })
 
-        # Handle devices still running (no duration calculated or estimated)
         for dev_id, start_t in active_sessions.items():
-             schedule_records.append({
+            schedule_records.append({
                 "Device ID": dev_id,
                 "Start Time": start_t,
                 "End Time": "Running",
@@ -111,35 +82,26 @@ def main():
 
         if schedule_records:
             df_schedule = pd.DataFrame(schedule_records)
-
-            # Add Chinese Name column
             df_schedule["Name (CN)"] = df_schedule["Device ID"].map(lambda x: id_to_name.get(x, "N/A"))
-
-            # Reorder columns
             df_schedule = df_schedule[["Device ID", "Name (CN)", "Start Time", "End Time", "Duration (min)"]]
 
             st.dataframe(df_schedule, use_container_width=True)
 
             st.subheader("Duration Distribution by Device")
-            # Filter out running sessions for the chart
             df_chart = df_schedule.dropna(subset=["Duration (min)"])
 
             if not df_chart.empty:
                 unique_devices = df_chart["Device ID"].unique()
 
-                # Create tabs for each device to keep it clean, or just list them
-                # Tabs might be too many if many devices, but let's try tabs if < 10, else list
                 if len(unique_devices) <= 10:
                     tabs = st.tabs([f"{d} ({id_to_name.get(d, '')})" for d in unique_devices])
                     for i, dev_id in enumerate(unique_devices):
                         with tabs[i]:
                             device_data = df_chart[df_chart["Device ID"] == dev_id]
-                            # Reset index to show sequential Run 1, Run 2...
                             chart_data = device_data["Duration (min)"].reset_index(drop=True)
                             st.bar_chart(chart_data)
                             st.caption("X-axis: Run Sequence, Y-axis: Duration (min)")
                 else:
-                    # Fallback to sequential expanders if many devices
                     for dev_id in unique_devices:
                         cn_name = id_to_name.get(dev_id, "N/A")
                         with st.expander(f"Device: {dev_id} ({cn_name})"):
@@ -153,9 +115,11 @@ def main():
     except Exception as e:
         st.warning(f"Could not load or process machine operation times: {e}")
 
-    st.markdown("---")
 
-    # Display Device Mapping Table
+def show_device_map(setting, id_to_name):
+    st.header("Device Map Summary")
+
+    # 映射表作为这个页面的一个子区域
     with st.expander("View Device ID Mapping (Chinese Names)"):
         if id_to_name:
             df_mapping = pd.DataFrame(list(id_to_name.items()), columns=["Device ID", "Chinese Name"])
@@ -165,64 +129,45 @@ def main():
 
     st.markdown("---")
 
-    # Display Device Map Summary
-    st.header("Device Map Summary")
-
     if not setting.entity_type_map:
         st.warning("No devices found in configuration.")
-    else:
-        # Create a summary dataframe for charts/tables
-        summary_data = []
-        for entity_type, devices in setting.entity_type_map.items():
-            count = len(devices)
-            summary_data.append({"Entity Type": entity_type.value, "Count": count})
+        return
 
-            # Display individual sections for each type
-            with st.expander(f"{entity_type.value} ({count} devices)"):
-                if count > 0:
-                    # Convert list of namedtuples to DataFrame for nice display
-                    # attributes: id, type, params
-                    device_list = []
-                    for d in devices:
-                        # Flatten params into the dict if desired
-                        # Add Translated Name column
-                        cn_name = id_to_name.get(d.id, "N/A")
-                        row = {"ID": d.id, "Name (CN)": cn_name, **d.params}
-                        device_list.append(row)
+    summary_data = []
+    for entity_type, devices in setting.entity_type_map.items():
+        count = len(devices)
+        summary_data.append({"Entity Type": entity_type.value, "Count": count})
 
-                    df_devices = pd.DataFrame(device_list)
+        with st.expander(f"{entity_type.value} ({count} devices)"):
+            if count > 0:
+                device_list = []
+                for d in devices:
+                    cn_name = id_to_name.get(d.id, "N/A")
+                    row = {"ID": d.id, "Name (CN)": cn_name, **d.params}
+                    device_list.append(row)
 
-                    # Rename columns with units
-                    df_devices.rename(columns={
-                        "Capacity": "Capacity (m³)",
-                        "dryweight": "Dry Weight (ton)"
-                    }, inplace=True)
+                df_devices = pd.DataFrame(device_list)
+                df_devices.rename(columns={
+                    "Capacity": "Capacity (m³)",
+                    "dryweight": "Dry Weight (ton)"
+                }, inplace=True)
 
-                    # Move Name (CN) to the second column (after ID)
-                    cols = ['ID', 'Name (CN)'] + [c for c in df_devices.columns if c not in ['ID', 'Name (CN)']]
-                    df_devices = df_devices[cols]
+                cols = ['ID', 'Name (CN)'] + [c for c in df_devices.columns if c not in ['ID', 'Name (CN)']]
+                df_devices = df_devices[cols]
 
-                    st.dataframe(df_devices, use_container_width=True)
-                else:
-                    st.info("No devices of this type.")
+                st.dataframe(df_devices, use_container_width=True)
+            else:
+                st.info("No devices of this type.")
 
-        # Show a high-level chart
-        st.subheader("Device Distribution")
-        df_summary = pd.DataFrame(summary_data)
-        if not df_summary.empty:
-            st.bar_chart(df_summary.set_index("Entity Type"))
 
-    st.markdown("---")
+def show_tank_recorder(setting):
     st.header("Tank Recorder Data")
-    tank_recorder_path = os.path.join(os.path.dirname(__file__), 'output', 'tank_recorder.csv')
-    # 动态查找最新的 tank recorder 文件
+
     output_dir = os.path.join(os.path.dirname(__file__), 'output')
     latest_tank_file = None
-    if os.path.isdir(output_dir):
-        st.write(output_dir)
-        # 新命名规则：tank_record_{setting.scenario_name}_...
-        scenario_prefix = f"tank_recorder_{setting.scenario_name}_"
 
+    if os.path.isdir(output_dir):
+        scenario_prefix = f"tank_recorder_{setting.scenario_name}_"
         candidate_files = []
         for fname in os.listdir(output_dir):
             if fname.startswith(scenario_prefix) and fname.endswith(".csv"):
@@ -231,12 +176,13 @@ def main():
                 candidate_files.append((mtime, full_path))
 
         if candidate_files:
-            # 取最后修改时间最新的文件
             latest_tank_file = max(candidate_files, key=lambda x: x[0])[1]
 
-    if os.path.exists(latest_tank_file):
+    if latest_tank_file and os.path.exists(latest_tank_file):
         try:
+            st.caption(f"Loaded file: `{os.path.basename(latest_tank_file)}`")
             df_tank = pd.read_csv(latest_tank_file)
+
             if {'current_level', 'min_volume', 'max_volume'}.issubset(df_tank.columns):
                 df_tank['level_in_range'] = (
                     (df_tank['current_level'] >= df_tank['min_volume']) &
@@ -257,16 +203,14 @@ def main():
 
             st.dataframe(df_tank_display, use_container_width=True)
 
-            # Summary: Total put/get per tank and overall
-            if 'action' in df_tank.columns and 'volume' in df_tank.columns and 'tank_id' in df_tank.columns:
+            # Summary
+            if {'action', 'volume', 'tank_id'}.issubset(df_tank.columns):
                 st.subheader("Tank Volume Summary")
 
-                # Per-tank summary
                 summary_per_tank = df_tank.groupby(['tank_id', 'action'])['volume'].sum().unstack(fill_value=0)
                 summary_per_tank.columns.name = None
                 summary_per_tank = summary_per_tank.reset_index()
 
-                # Ensure 'put' and 'get' columns exist
                 if 'put' not in summary_per_tank.columns:
                     summary_per_tank['put'] = 0.0
                 if 'get' not in summary_per_tank.columns:
@@ -282,7 +226,6 @@ def main():
                 st.write("**Per Tank:**")
                 st.dataframe(summary_per_tank, use_container_width=True)
 
-                # Overall summary
                 total_put = df_tank[df_tank['action'] == 'put']['volume'].sum()
                 total_get = df_tank[df_tank['action'] == 'get']['volume'].sum()
 
@@ -293,19 +236,16 @@ def main():
                 with col2:
                     st.metric("Total Get (m³)", f"{total_get:.2f}")
 
-            # Visualization: Tank Level over Time
-            if 'timestamp' in df_tank.columns and 'current_level' in df_tank.columns and 'tank_id' in df_tank.columns:
+            # Level over time
+            if {'timestamp', 'current_level', 'tank_id'}.issubset(df_tank.columns):
                 df_tank['timestamp'] = pd.to_datetime(df_tank['timestamp'])
 
                 st.subheader("Tank Level Variation")
                 tank_ids = df_tank['tank_id'].unique()
-
-                # Optional: Multiselect for tanks
-                selected_tanks = st.multiselect("Select Tanks to View", tank_ids, default=tank_ids)
+                selected_tanks = st.multiselect("Select Tanks to View", tank_ids, default=list(tank_ids))
 
                 if selected_tanks:
                     df_filtered = df_tank[df_tank['tank_id'].isin(selected_tanks)]
-
                     fig = px.line(
                         df_filtered,
                         x='timestamp',
@@ -319,12 +259,59 @@ def main():
                         }
                     )
                     fig.update_layout(hovermode='x unified')
-
                     st.plotly_chart(fig, use_container_width=True)
         except Exception as e:
             st.error(f"Error loading tank recorder data: {e}")
     else:
-        st.info("No tank recorder data found (output/tank_recorder.csv). Run the simulation to generate data.")
+        st.info("No tank recorder CSV found for this scenario. Run the simulation to generate data.")
+
+
+def main():
+    st.set_page_config(page_title="IndusSim Dashboard", layout="wide")
+
+    st.title("IndusSim Data Visualization")
+    st.markdown("---")
+
+    # Workflow Diagram（放在 Overview 页上方也行，这里先保持统一）
+    image_path = os.path.join(os.path.dirname(__file__), 'config', 'new_pulp_workflow.png')
+    if os.path.exists(image_path):
+        with st.expander("System Workflow Diagram", expanded=True):
+            st.image(image_path, caption="Pulp Production Workflow", use_container_width=True)
+
+    # Initialize Simulation Settings
+    try:
+        sim_start, sim_end = time_loader()
+        setting = SimSetting(sim_start, sim_end)
+        st.sidebar.success("Simulation Configuration Loaded")
+    except Exception as e:
+        st.error(f"Error loading configuration: {e}")
+        st.stop()
+
+    # Load Device Mapping (Chinese Names)
+    try:
+        mapping_loader = ConfigLoader('config', 'device_mapping_new.json')
+        raw_mapping = mapping_loader.load()
+        id_to_name = {v: k for k, v in raw_mapping.items()}
+    except Exception as e:
+        st.warning(f"Could not load device mapping: {e}")
+        id_to_name = {}
+
+    # 页面选择
+    st.sidebar.title("Navigation")
+    page = st.sidebar.radio(
+        "Go to",
+        ("Overview", "Machine Operation", "Device Map", "Tank Recorder"),
+    )
+
+    if page == "Overview":
+        show_overview(setting, id_to_name)
+    elif page == "Machine Operation":
+        show_machine_operation(setting, id_to_name)
+    elif page == "Device Map":
+        show_device_map(setting, id_to_name)
+    elif page == "Tank Recorder":
+        show_tank_recorder(setting)
+
 
 if __name__ == "__main__":
     main()
