@@ -1,3 +1,4 @@
+import os
 from typing import List
 from commons import TankConfig, LevelThreshold
 from sim_settings import SimSetting
@@ -33,11 +34,12 @@ class TankRecorder:
         :param filename: Name of the CSV file to save (string)
         """
         df = self.to_dataframe()
-        if 'source_id' in df.columns and True:
+        if 'source_id' in df.columns and False:
             df = df.drop(columns=['source_id'])
         if not filename.endswith('.csv'):
             filename += '.csv'
-        path = f'output/{filename}'
+
+        path = os.path.join(os.path.dirname(__file__), 'output',filename)
         df.to_csv(path, index=False)
 
 class Tank(FluidContainer):

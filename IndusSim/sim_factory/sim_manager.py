@@ -54,7 +54,7 @@ class SimManager:
             tank_recorder = self.tank_manager.tank_recorder
             log("Tank Recorder:")
             log(tank_recorder.to_dataframe())
-            tank_log_filename = f"tank_recorder_{self.sim_setting.scenario_name}_{datetime.now().strftime('%Y%m%d_%H%M')}.txt"
+            tank_log_filename = f"tank_recorder_{self.sim_setting.scenario_value}_{datetime.now().strftime('%Y%m%d_%H%M')}"
             tank_recorder.save(tank_log_filename)
 
 
@@ -62,9 +62,10 @@ if __name__ == "__main__":
 
 
     sim_start, sim_end = time_loader()
-
-    setting = SimSetting(sim_start, sim_end)
-    get_logger(filename=setting.scenario_name)
+    scenario = Scenario.OnePulperTwoTanks.value
+    scenario = Scenario.TwoPulperTwoTanks.value
+    setting = SimSetting(sim_start, sim_end, f'scenario_config_{scenario}.json')
+    get_logger(filename=setting.scenario_value)
     log(f"Simulation Start Time: {setting.sim_start_time}")
     log(f"Simulatoion End Time: {setting.sim_end_time}")
     log(f"Simulation Duration in sec: {setting.sim_duration}")

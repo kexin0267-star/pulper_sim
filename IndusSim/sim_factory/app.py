@@ -167,7 +167,7 @@ def show_tank_recorder(setting):
     latest_tank_file = None
 
     if os.path.isdir(output_dir):
-        scenario_prefix = f"tank_recorder_{setting.scenario_name}_"
+        scenario_prefix = f"tank_recorder_{setting.scenario_value}_"
         candidate_files = []
         for fname in os.listdir(output_dir):
             if fname.startswith(scenario_prefix) and fname.endswith(".csv"):

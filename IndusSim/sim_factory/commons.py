@@ -1,6 +1,18 @@
 from dataclasses import dataclass
 from typing import List, Tuple
 from sim_time import SimTime
+
+@dataclass
+class ScenarioConfig:
+    scenario_name: str
+    nb_moqian_tanks: int
+    nb_changxian_pulper: int
+    pulper_process_time: int  # in seconds
+    pulper_capacity: float  # in m³
+    pulper_power: float  # in kW
+    tank_in_flow_rate: float  # m³/s
+    tank_out_flow_rate: float  # m³/s
+
 @dataclass
 class PulperConfig:
     device_id: str
