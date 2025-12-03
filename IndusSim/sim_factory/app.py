@@ -201,6 +201,22 @@ def show_tank_recorder(setting):
             else:
                 df_tank_display = df_tank
 
+            # Filter by tank_id
+            if 'tank_id' in df_tank_display.columns:
+                tank_id_options = ['All'] + df_tank_display['tank_id'].unique().tolist()
+                selected_tank_id = st.selectbox("Filter by Tank ID", tank_id_options)
+
+                if selected_tank_id != 'All':
+                    df_tank_display = df_tank_display[df_tank_display['tank_id'] == selected_tank_id]
+
+            # Filter by source_id
+            if 'source_id' in df_tank_display.columns:
+                source_id_options = ['All'] + df_tank_display['source_id'].unique().tolist()
+                selected_source_id = st.selectbox("Filter by Source ID", source_id_options)
+
+                if selected_source_id != 'All':
+                    df_tank_display = df_tank_display[df_tank_display['source_id'] == selected_source_id]
+
             st.dataframe(df_tank_display, use_container_width=True)
 
             # Summary

@@ -71,8 +71,8 @@ class LevelThreshold(Enum):
 class TankConfig:
     device_id: str
     capacity: float  # in m³
-    in_float_rate: float
-    out_float_rate: float
+    in_flow_rate: float
+    out_flow_rate: float
     init_volume: float
     tank_position: TankPosition
     machine_count: MachineCount

@@ -49,8 +49,8 @@ class Tank(FluidContainer):
         self.capacity = config.capacity
         self.env = env
 
-        self.in_flow_rate = config.in_float_rate
-        self.out_flow_rate = config.out_float_rate
+        self.in_flow_rate = config.in_flow_rate
+        self.out_flow_rate = config.out_flow_rate
         self.tank_position = config.tank_position
         self.machine_count = config.machine_count
         self.level_range = LevelThreshold.get_range(self.machine_count, self.tank_position)

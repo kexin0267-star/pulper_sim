@@ -33,8 +33,8 @@ class Tank:
 
         # Physical properties
         self.capacity = config.capacity          # m³ (physical tank)
-        self.in_flow_rate = config.in_float_rate # m³/s
-        self.out_flow_rate = config.out_float_rate  # m³/s
+        self.in_flow_rate = config.in_flow_rate # m³/s
+        self.out_flow_rate = config.out_flow_rate  # m³/s
 
         # Thresholds from LevelThreshold
         self.tank_position = config.tank_position
