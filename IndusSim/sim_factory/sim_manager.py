@@ -56,6 +56,17 @@ class SimManager:
             log(tank_recorder.to_dataframe())
             tank_log_filename = f"tank_recorder_{self.sim_setting.scenario_value}_{datetime.now().strftime('%Y%m%d_%H%M')}"
             tank_recorder.save(tank_log_filename)
+            output_dir = os.path.join(os.path.dirname(__file__), "output")
+            scenario_info = {
+                "current_scenario": self.sim_setting.scenario_value,
+                "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            }
+
+            scenario_json_path = os.path.join(output_dir, "current_scenario.json")
+            with open(scenario_json_path, "w", encoding="utf-8") as f:
+                json.dump(scenario_info, f, indent=4)
+
+            log(f"[INFO] Saved current scenario to {scenario_json_path}")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,5 @@
+import json
+
 import streamlit as st
 import sys
 import os
@@ -297,7 +299,21 @@ def main():
     # Initialize Simulation Settings
     try:
         sim_start, sim_end = time_loader()
-        setting = SimSetting(sim_start, sim_end)
+        scenario_json_path = os.path.join("output", "current_scenario.json")
+
+        if os.path.exists(scenario_json_path):
+            try:
+                with open(scenario_json_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    scenario_value = data.get("current_scenario", None)
+            except Exception as e:
+                scenario_value = None
+                print(f"[WARN] Failed to read current_scenario.json: {e}")
+        else:
+            scenario_value = None
+            print("[WARN] current_scenario.json does not exist, using default scenario_value=None")
+        scenario_file = f'scenario_config_{scenario_value}.json'
+        setting = SimSetting(sim_start, sim_end, scenario_file)
         st.sidebar.success("Simulation Configuration Loaded")
     except Exception as e:
         st.error(f"Error loading configuration: {e}")
