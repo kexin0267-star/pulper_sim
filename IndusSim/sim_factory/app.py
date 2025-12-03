@@ -257,13 +257,13 @@ def show_tank_recorder(setting):
             # Level over time
             if {'timestamp', 'current_level', 'tank_id'}.issubset(df_tank.columns):
                 df_tank['timestamp'] = pd.to_datetime(df_tank['timestamp'])
-
+                df_monitor = df_tank[df_tank['action'] == 'monitor'].copy()
                 st.subheader("Tank Level Variation")
-                tank_ids = df_tank['tank_id'].unique()
+                tank_ids = df_monitor['tank_id'].unique()
                 selected_tanks = st.multiselect("Select Tanks to View", tank_ids, default=list(tank_ids))
 
                 if selected_tanks:
-                    df_filtered = df_tank[df_tank['tank_id'].isin(selected_tanks)]
+                    df_filtered = df_monitor[df_monitor['tank_id'].isin(selected_tanks)]
                     fig = px.line(
                         df_filtered,
                         x='timestamp',

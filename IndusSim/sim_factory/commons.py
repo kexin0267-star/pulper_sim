@@ -62,7 +62,7 @@ class LevelRange:
 
 class LevelThreshold(Enum):
     # value: (machine_count, position, lower, upper)
-    MO_QIAN_ONE_MACHINE = (MachineCount.ONE, TankPosition.MO_QIAN, LevelRange(0.5, 1.0))
+    MO_QIAN_ONE_MACHINE = (MachineCount.ONE, TankPosition.MO_QIAN, LevelRange(0.0, 1.0))
     MO_QIAN_TWO_MACHINE = (MachineCount.TWO, TankPosition.MO_QIAN, LevelRange(0.0, 1.0))
 
     MO_HOU_ONE_MACHINE  = (MachineCount.ONE, TankPosition.MO_HOU, LevelRange(0.20, 0.8))

@@ -182,6 +182,8 @@ class TankManager:
         :param tanks: List of Tank objects
         """
         self.tanks = tanks
+        self.env = tanks[0].env
+        self.sim_settings = tanks[0].sim_settings
         # add tank recorder
         self.tank_recorder = TankRecorder()
         for tank in tanks:
@@ -194,6 +196,40 @@ class TankManager:
         for tank in self.tanks:
             tank.init_process()
 
+        self.env.process(self.monitor())
+    def monitor(self):
+        """
+        Monitor tank level every (pipe_flow_dt + 0.1) seconds.
+        If dt = 1.0 -> monitor at 0.1, 1.1, 2.1, 3.1 ...
+        """
+        dt = self.sim_settings.pipe_flow_dt
+        offset = 0.1
+        yield self.env.timeout(15*60)
+        # wait offset from time 0
+        yield self.env.timeout(offset)
+
+        while True:
+            current_time = self.sim_settings.get_current_time(self.env.now)
+
+            for tank in self.tanks:
+                level = tank.container.level
+                log(f"[{current_time}] LEVEL MONITOR | Tank {tank.id}: {level:.3f} m³")
+
+                # optionally record into recorder
+                self.tank_recorder.record(
+                    tank_id=tank.id,
+                    source_id="monitor",
+                    action="monitor",
+                    volume=0.0,
+                    timestamp=current_time,
+                    max_volume=tank.maximum_level_volume,
+                    min_volume=tank.minimum_level_volume,
+                    current_level=level
+                )
+                x=3
+
+            # wait next cycle
+            yield self.env.timeout(dt)
     def get_tank_by_id(self, tank_id):
         """
         Retrieve a tank by its device ID.
