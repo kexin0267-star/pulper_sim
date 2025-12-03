@@ -9,19 +9,22 @@ from custom_store import CustomStore
 import simpy
 from tank import Tank
 from logger import log
-class Pulper:
+from fluid_container import FluidContainer
+
+class Pulper(FluidContainer):
     def __init__(self, config: PulperConfig, 
     sim_settings: SimSetting,
     env: simpy.Environment = None,
     linked_tanks: List[Tank] = None):
+
+        super().__init__(device_id=config.device_id, capacity=config.capacity, sim_settings=sim_settings)
+
         self.config = config
-        self.id = config.device_id
         self.shifts = config.shifts
         self.dry_weights = config.dry_weights
         self.process_time = config.process_time
-        self.capacity = config.capacity
         self.power = config.power       # in kW
-        self.sim_settings = sim_settings
+
         self.env = env
         self.linked_tanks = linked_tanks
         self.last_start_time = None
@@ -38,7 +41,7 @@ class Pulper:
         log(f"[{current_time}] Pulper {self.id} making is finished")
 
         # transfer made pulp to linked tanks
-        yield self.env.process(self.discharge_to_tanks(total_volume=self.capacity))
+        yield self.get(volume=self.capacity)
         self.set_last_end_time(self.env.now)
         yield self.env.timeout(self.cool_down_time)
         current_time = self.sim_settings.get_current_time(self.env.now)
@@ -46,7 +49,10 @@ class Pulper:
 
         pulper_store.put(self)
 
-    def discharge_to_tanks(self, total_volume: float):
+    def get(self, volume: float):
+        return self.env.process(self._get_process(volume=volume))
+
+    def _get_process(self, volume: float):
         """
         Discharge pulp to linked tanks:
         - Never push more into a tank than its free capacity.
@@ -55,9 +61,9 @@ class Pulper:
           then continue; do NOT break until remaining ~ 0.
         """
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Pulper {self.id} start discharging total {total_volume:.3f} m³.")
+        log(f"[{current_time}] Pulper {self.id} start discharging total {volume:.3f} m³.")
 
-        remaining = total_volume
+        remaining = volume
         dt = self.sim_settings.pipe_flow_dt
         eps = 1e-6
 
@@ -105,7 +111,7 @@ class Pulper:
 
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(
-            f"[{current_time}] Pulper {self.id} finished discharging total={total_volume:.3f} m³, "
+            f"[{current_time}] Pulper {self.id} finished discharging total={volume:.3f} m³, "
             f"remaining={remaining:.3f} m³."
         )
 

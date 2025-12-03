@@ -4,6 +4,7 @@ from sim_settings import SimSetting
 import simpy
 import pandas as pd
 from logger import log
+from fluid_container import FluidContainer
 
 class TankRecorder:
     def __init__(self):
@@ -36,8 +37,10 @@ class TankRecorder:
         path = f'output/{filename}'
         df.to_csv(path, index=False)
 
-class Tank:
+class Tank(FluidContainer):
     def __init__(self, sim_settings: SimSetting, config: TankConfig, env: simpy.Environment = None):
+        # 先让父类管理 id & capacity
+        super().__init__(device_id=config.device_id, capacity=config.capacity, sim_settings=sim_settings)
         self.config = config
         self.id = config.device_id
         self.capacity = config.capacity
@@ -45,7 +48,6 @@ class Tank:
 
         self.in_flow_rate = config.in_float_rate
         self.out_flow_rate = config.out_float_rate
-        self.sim_settings = sim_settings
         self.tank_position = config.tank_position
         self.machine_count = config.machine_count
         self.level_range = LevelThreshold.get_range(self.machine_count, self.tank_position)
@@ -85,7 +87,11 @@ class Tank:
         self.tank_recorder.record(self.id, 'put', volume, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)
         return
 
-    def get_process(self):
+
+    def get(self):
+        self.env.process(self._get_process())
+
+    def _get_process(self):
         dt = self.sim_settings.pipe_flow_dt
         while True:
             requested = self.out_flow_rate * dt
@@ -124,8 +130,8 @@ class Tank:
             yield self.env.timeout(dt)
 
     def init_process(self):
-        pass
-        self.env.process(self.get_process())
+
+        self.get()
 
     def __str__(self):
         return f"Tank(id={self.id}, capacity={self.capacity} m³, upper_level_volume={self.maximum_level_volume} m³, lower_level_volume={self.minimum_level_volume} m³, init_volume={self.container.level} m³)"
