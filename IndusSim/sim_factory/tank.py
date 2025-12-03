@@ -11,9 +11,10 @@ class TankRecorder:
         # Columns: tank_id, action, volume, timestamp
         self.records = []
 
-    def record(self, tank_id, action, volume, timestamp, max_volume, min_volume, current_level):
+    def record(self, tank_id, source_id, action, volume, timestamp, max_volume, min_volume, current_level):
         self.records.append({
             'tank_id': tank_id,
+            'source_id': source_id,
             'action': action,
             'volume': volume,
             'timestamp': timestamp,
@@ -32,6 +33,8 @@ class TankRecorder:
         :param filename: Name of the CSV file to save (string)
         """
         df = self.to_dataframe()
+        if 'source_id' in df.columns and True:
+            df = df.drop(columns=['source_id'])
         if not filename.endswith('.csv'):
             filename += '.csv'
         path = f'output/{filename}'
@@ -56,35 +59,46 @@ class Tank(FluidContainer):
         self.maximum_level_volume = self.level_range.upper * self.capacity
         self.container = simpy.Container(env, capacity=self.maximum_level_volume, init=config.init_volume)
 
+        # how much volume has been "reserved" by in-flight put() operations
+        self.pending_inflow: float = 0.0
+
         # ⭐ event: pulper can wait on this when tank is full
         self.space_available_event = self.env.event()
         # ⭐ event: tank get wait on this when tank is empty
         self.volume_available_event = self.env.event()
 
-    def put(self, volume: float):
+    def put(self, source_id, volume: float):
         """
         Public API: start a process to put `volume` m³ into the tank.
         Caller typically: yield tank.put(volume)
         """
-        return self.env.process(self._put_process(volume))
+        self._reserve_inflow(volume)
+        return self.env.process(self._put_process(source_id=source_id, volume=volume))
 
-    def _put_process(self, volume: float):
+    def _put_process(self, source_id, volume: float):
         dt = self.sim_settings.pipe_flow_dt
 
         yield self.env.timeout(dt)
         current_time = self.sim_settings.get_current_time(self.env.now)
 
-        log(f'[{current_time}] start put to tank {self.id} with volume {volume} m³ with level {self.container.level}.')
+        log(f'[{current_time}] {source_id} start put to tank {self.id} with volume {volume} m³ with level {self.container.level}.')
+        level_after = self.container.level + volume
         yield self.container.put(volume)
-
+        self._release_inflow(volume)
         if self.volume_available_event is not None and not self.volume_available_event.triggered:
             self.volume_available_event.succeed()
             self.volume_available_event = self.env.event()
 
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Tank {self.id} success to put {volume}  m³, current level {self.container.level}.")
+        log(f"[{current_time}] {source_id} success to put Tank {self.id} with {volume}  m³, current level {self.container.level}.")
         # add tank recorder
-        self.tank_recorder.record(self.id, 'put', volume, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)
+        self.tank_recorder.record(self.id,
+                                  source_id,'put',
+                                  volume,
+                                  current_time,
+                                  self.maximum_level_volume,
+                                  self.minimum_level_volume,
+                                  level_after)
         return
 
 
@@ -126,7 +140,7 @@ class Tank(FluidContainer):
 
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id}  succeed to get  {actual_get}  m³ with level {self.container.level}.")
-            self.tank_recorder.record(self.id, 'get', actual_get, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)
+            self.tank_recorder.record(self.id, 'fake','get', actual_get, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)
             yield self.env.timeout(dt)
 
     def init_process(self):
@@ -141,6 +155,22 @@ class Tank(FluidContainer):
 
     def set_recorder(self, tank_recorder: TankRecorder):
         self.tank_recorder = tank_recorder
+
+    def get_plannable_free_capacity(self) -> float:
+        """
+        Logical free capacity for planning new inflow:
+            capacity - (current_level + pending_inflow)
+        This prevents multiple pulpers from double-booking the same space.
+        """
+        free = self.container.capacity - self.container.level - self.pending_inflow
+        return max(0.0, free)
+
+    def _reserve_inflow(self, volume: float):
+        self.pending_inflow += volume
+
+    def _release_inflow(self, volume: float):
+        self.pending_inflow = max(0.0, self.pending_inflow - volume)
+
 
 class TankManager:
     def __init__(self, tanks: List[Tank]):

@@ -75,7 +75,9 @@ class Pulper(FluidContainer):
                 if remaining <= eps:
                     break
 
-                free_capacity = tank.container.capacity - tank.container.level
+
+                free_capacity = tank.get_plannable_free_capacity()
+
                 if free_capacity <= eps:
                     continue  # 这个 tank 现在没空间
 
@@ -91,7 +93,7 @@ class Pulper(FluidContainer):
                     f"to tank {tank.id} (free={free_capacity:.3f} m³, remaining={remaining:.3f} m³)."
                 )
 
-                tank_process = tank.put(volume_to_put)
+                tank_process = tank.put(source_id=self.id, volume=volume_to_put)
                 procs.append(tank_process)
                 remaining -= volume_to_put
 
