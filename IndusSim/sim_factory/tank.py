@@ -66,8 +66,8 @@ class Tank(FluidContainer):
         self.machine_count = config.machine_count
         self.level_range = LevelThreshold.get_range(self.machine_count, self.tank_position)
 
-        self.minimum_level_volume = self.level_range.lower * self.capacity
-        self.maximum_level_volume = self.level_range.upper * self.capacity
+        self.minimum_level_volume = config.min_level * self.capacity
+        self.maximum_level_volume = config.max_level * self.capacity
         self.container = simpy.Container(env, capacity=self.maximum_level_volume, init=config.init_volume)
 
         # how much volume has been "reserved" by in-flight put() operations

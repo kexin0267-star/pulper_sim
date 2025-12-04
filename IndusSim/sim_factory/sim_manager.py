@@ -93,7 +93,7 @@ if __name__ == "__main__":
     sim_start, sim_end = time_loader()
     scenario = Scenario.OnePulperTwoTanks.value
     setting = SimSetting(sim_start, sim_end)
-    setting.load_scenario_from_file(f'scenario_config_{scenario}_new.json')
+    setting.load_scenario_from_file(f'scenario_config_{scenario}.json')
     get_logger(filename=setting.scenario_value)
     log(f"Simulation Start Time: {setting.sim_start_time}")
     log(f"Simulatoion End Time: {setting.sim_end_time}")

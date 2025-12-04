@@ -7,7 +7,9 @@ import plotly.express as px
 from sim_settings import SimSetting
 from sim_manager import SimManager
 from data_loader import time_loader
-from commons import ScenarioConfig, Scenario
+from commons import ScenarioConfig, Scenario, PulperParams, TankParams
+
+
 
 
 def list_tank_files(output_dir: str):
@@ -117,138 +119,258 @@ def page_simulation_dashboard(csv_path: str):
 
     with tab3:
         page_raw_table(df_filtered)
-
 def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, input_dir: str, scenario_label: str):
+    """Display scenario config editor on main page based on NEW nested format."""
 
-    """Display scenario config editor on main page"""
     st.subheader("⚙️ Scenario Configuration Editor")
-    # Display current config as JSON
+
+    # Show raw JSON for reference
     with st.expander("📄 View JSON Configuration", expanded=False):
         st.json(config_data)
     st.info(f"Editing: `{os.path.basename(scenario_path)}`")
 
-    # Create columns for better layout
+    # ---- Ensure nested structures exist ----
+    pulpers_cfg = config_data.get("pulpers", {})
+    if not pulpers_cfg:
+        pulpers_cfg = {
+            "count": 1,
+            "device_id_prefix": "CQSJ",
+            "process_time": 900,
+            "capacity": 10.0,
+            "power": 10.0,
+        }
+    config_data["pulpers"] = pulpers_cfg
+
+    tanks_cfg = config_data.get("tanks", {})
+    if not tanks_cfg:
+        tanks_cfg = {
+            "position": "mo_qian",
+            "count": 1,
+            "capacity": 3.0,
+            "in_flow_rate": 1.0,
+            "out_flow_rate": 1.0,
+            "min_level": 0.0,
+            "max_level": 1.0,
+        }
+    config_data["tanks"] = tanks_cfg
+
+    # Layout
     col1, col2 = st.columns(2)
 
+    # ===== LEFT: Basic + Pulper =====
     with col1:
-        st.markdown("#### Basic Configuration")
-                # Get all valid scenario names from the Scenario enum
+        st.markdown("#### 🧾 Basic Configuration")
+
+        # Scenario name (Enum-based)
         valid_scenarios = [scenario.value for scenario in Scenario]
         current_scenario = config_data.get("scenario_name", valid_scenarios[0])
-        # Ensure current scenario is valid, otherwise use first valid one
         if current_scenario not in valid_scenarios:
             current_scenario = valid_scenarios[0]
+
         config_data["scenario_name"] = st.selectbox(
-            "Scenario Name", 
+            "Scenario Name",
             options=valid_scenarios,
-            index=valid_scenarios.index(current_scenario) if current_scenario in valid_scenarios else 0,
+            index=valid_scenarios.index(current_scenario),
             key=f"{scenario_label}_scenario_name",
-            help="Select a valid scenario configuration"
+            help="Select a valid scenario configuration",
         )
-        
 
-        config_data["nb_moqian_tanks"] = st.number_input(
-            "Number of Moqian Tanks",
+        st.markdown("#### 🧯 Pulper Parameters")
+
+        pulpers_cfg["count"] = st.number_input(
+            "Number of Pulpers",
             min_value=1,
             max_value=10,
-            value=config_data.get("nb_moqian_tanks"),
-            key=f"{scenario_label}_nb_moqian_tanks",
-            help="Number of tanks in the system"
+            value=int(pulpers_cfg.get("count", 1)),
+            key=f"{scenario_label}_pulper_count",
+            help="How many identical pulpers in this scenario",
         )
 
-        config_data["nb_changxian_pulper"] = st.number_input(
-            "Number of Changxian Pulpers",
-            min_value=1,
-            max_value=10,
-            value=config_data.get("nb_changxian_pulper"),
-            key=f"{scenario_label}_nb_changxian_pulper",
-            help="Number of pulpers in the system"
+        pulpers_cfg["device_id_prefix"] = st.text_input(
+            "Pulper ID Prefix",
+            value=pulpers_cfg.get("device_id_prefix", "CQSJ"),
+            key=f"{scenario_label}_pulper_prefix",
+            help="Prefix for pulper device IDs (e.g. CQSJ → CQSJ1, CQSJ2...)",
         )
 
-        config_data["pulper_process_time"] = st.number_input(
+        pulpers_cfg["process_time"] = st.number_input(
             "Pulper Process Time (seconds)",
             min_value=1,
             max_value=10000,
-            value=config_data.get("pulper_process_time", 900),
+            value=int(pulpers_cfg.get("process_time", 900)),
             key=f"{scenario_label}_pulper_process_time",
-            help="Time required for pulper processing"
+            help="Time required for one pulper batch",
         )
 
-    with col2:
-        st.markdown("#### Equipment Parameters")
-        config_data["pulper_capacity"] = st.number_input(
-            "Pulper Capacity (m³)",
+        pulpers_cfg["capacity"] = st.number_input(
+            "Pulper Capacity (m³ per batch)",
             min_value=0.1,
             max_value=100.0,
-            value=float(config_data.get("pulper_capacity")),
+            value=float(pulpers_cfg.get("capacity", 10.0)),
             key=f"{scenario_label}_pulper_capacity",
             format="%.2f",
-            help="Maximum capacity of each pulper"
+            help="Volume processed per batch",
         )
 
-        config_data["pulper_power"] = st.number_input(
+        pulpers_cfg["power"] = st.number_input(
             "Pulper Power (kW)",
             min_value=0.1,
             max_value=1000.0,
-            value=float(config_data.get("pulper_power")),
+            value=float(pulpers_cfg.get("power", 10.0)),
             key=f"{scenario_label}_pulper_power",
             format="%.2f",
-            help="Power consumption of each pulper"
+            help="Power consumption per pulper",
         )
 
-        config_data["mo_qian_tank_capacity"] = st.number_input(
-            "Mo Qian Tank Capacity (m³)",
-            min_value=1.0,
+    # ===== RIGHT: Tank =====
+    with col2:
+        st.markdown("#### 🛢 Tank Parameters")
+
+        # For now positions are simple strings; you can later wire to TankPosition Enum
+        position_options = ["mo_qian", "mo_hou"]
+        current_position = tanks_cfg.get("position", "mo_qian")
+        if current_position not in position_options:
+            current_position = "mo_qian"
+
+        tanks_cfg["position"] = st.selectbox(
+            "Tank Position",
+            options=position_options,
+            index=position_options.index(current_position),
+            key=f"{scenario_label}_tank_position",
+            help="Logical tank position (e.g. mo_qian = 磨前池, mo_hou = 磨后池)",
+        )
+
+        tanks_cfg["device_id_prefix"] = st.text_input(
+            "Tank ID Prefix",
+            value=tanks_cfg.get("device_id_prefix", "CQMQ"),
+            key=f"{scenario_label}_tank_prefix",
+            help="Prefix for tank IDs (e.g. CQMQ → CQMQ1, CQMQ2...)",
+        )
+
+        tanks_cfg["count"] = st.number_input(
+            "Number of Tanks at this Position",
+            min_value=1,
+            max_value=10,
+            value=int(tanks_cfg.get("count", 1)),
+            key=f"{scenario_label}_tank_count",
+            help="How many identical tanks at this position",
+        )
+
+        tanks_cfg["capacity"] = st.number_input(
+            "Tank Capacity (m³ per tank)",
+            min_value=0.1,
             max_value=100.0,
-            value=float(config_data.get("mo_qian_tank_capacity")),
-            key=f"{scenario_label}_mo_qian_tank_capacity",
+            value=float(tanks_cfg.get("capacity", 3.0)),
+            key=f"{scenario_label}_tank_capacity",
             format="%.2f",
-            help="Tank Capacity of each moqian tank"
+            help="Total volume each tank can hold",
         )
 
-        config_data["tank_in_flow_rate"] = st.number_input(
+        tanks_cfg["in_flow_rate"] = st.number_input(
             "Tank In Flow Rate (m³/s)",
             min_value=0.01,
             max_value=100.0,
-            value=float(config_data.get("tank_in_flow_rate")),
-            key=f"{scenario_label}_tank_in_flow_rate",
+            value=float(tanks_cfg.get("in_flow_rate", 1.5)),
+            key=f"{scenario_label}_tank_in_flow",
             format="%.2f",
-            help="Rate of fluid flowing into tank"
+            help="Rate of pulp flowing into tank",
         )
 
-        config_data["tank_out_flow_rate"] = st.number_input(
+        tanks_cfg["out_flow_rate"] = st.number_input(
             "Tank Out Flow Rate (m³/s)",
             min_value=0.01,
             max_value=100.0,
-            value=float(config_data.get("tank_out_flow_rate")),
-            key=f"{scenario_label}_tank_out_flow_rate",
+            value=float(tanks_cfg.get("out_flow_rate", 1.3)),
+            key=f"{scenario_label}_tank_out_flow",
             format="%.2f",
-            help="Rate of fluid flowing out of tank"
+            help="Rate of pulp flowing out of tank",
         )
+
+        tanks_cfg["min_level"] = st.number_input(
+            "Min Level (fraction 0–1)",
+            min_value=0.0,
+            max_value=1.0,
+            value=float(tanks_cfg.get("min_level", 0.0)),
+            key=f"{scenario_label}_tank_min_level",
+            format="%.2f",
+            help="Lower alarm / recommended minimum filling level",
+        )
+
+        tanks_cfg["max_level"] = st.number_input(
+            "Max Level (fraction 0–1)",
+            min_value=0.0,
+            max_value=1.0,
+            value=float(tanks_cfg.get("max_level", 1.0)),
+            key=f"{scenario_label}_tank_max_level",
+            format="%.2f",
+            help="Upper alarm / recommended maximum filling level",
+        )
+
+        # Optional: init volume
+        tanks_cfg["init_volume"] = float(
+            st.number_input(
+                "Initial Volume (m³)",
+                min_value=0.0,
+                max_value=float(tanks_cfg.get("capacity", 3.0)),
+                value=float(tanks_cfg.get("init_volume", 0.0)),
+                key=f"{scenario_label}_tank_init_volume",
+                format="%.2f",
+                help="Initial volume in each tank at simulation start",
+            )
+        )
+
+    # Re-assign nested configs (in case they were created locally)
+    config_data["pulpers"] = pulpers_cfg
+    config_data["tanks"] = tanks_cfg
 
     st.markdown("---")
 
-    # Action buttons
+    # ===== Buttons =====
     col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 3])
 
+    # Save config back to JSON file
     with col_btn1:
-        if st.button("💾 Save Config", key="save_config", use_container_width=True):
+        if st.button("💾 Save Config", key=f"save_config_{scenario_label}", use_container_width=True):
             try:
                 with open(scenario_path, 'w') as f:
                     json.dump(config_data, f, indent=4)
-                st.success(f"✅ Configuration saved successfully!")
+                st.success("✅ Configuration saved successfully!")
             except Exception as e:
                 st.error(f"❌ Error saving config: {e}")
 
+    # Run simulation
     with col_btn2:
-        if st.button("▶️ Run Simulation", key="run_sim", use_container_width=True, type="primary"):
+        if st.button("▶️ Run Simulation", key=f"run_sim_{scenario_label}", use_container_width=True, type="primary"):
             try:
-                with st.spinner("🔄 Running simulation... This may take a moment."):
-                    # Load simulation settings
+                with st.spinner("🔄 Running simulation..."):
                     sim_start, sim_end = time_loader()
 
-                    # Create scenario config from current values
-                    scenario_config = ScenarioConfig(**config_data)
+                    # Build ScenarioConfig dataclass from nested dict
+                    pulper_params = PulperParams(
+                        count=pulpers_cfg["count"],
+                        device_id_prefix=pulpers_cfg["device_id_prefix"],
+                        process_time=pulpers_cfg["process_time"],
+                        capacity=pulpers_cfg["capacity"],
+                        power=pulpers_cfg["power"],
+                    )
+
+                    tank_params = TankParams(
+                        position=tanks_cfg["position"],
+                        device_id_prefix=tanks_cfg["device_id_prefix"],
+                        count=tanks_cfg["count"],
+                        capacity=tanks_cfg["capacity"],
+                        in_flow_rate=tanks_cfg["in_flow_rate"],
+                        out_flow_rate=tanks_cfg["out_flow_rate"],
+                        min_level=tanks_cfg.get("min_level", 0.0),
+                        max_level=tanks_cfg.get("max_level", 1.0),
+                        init_volume=tanks_cfg.get("init_volume", 0.0),
+                    )
+
+                    scenario_config = ScenarioConfig(
+                        scenario_name=config_data["scenario_name"],
+                        pulpers=pulper_params,
+                        tanks=tank_params,
+                    )
 
                     # Initialize simulation
                     setting = SimSetting(sim_start, sim_end)
@@ -259,10 +381,9 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
                     sim_manager.run()
                     sim_manager.show_info()
 
-                    st.success(f"✅ Simulation completed successfully!")
+                    st.success("✅ Simulation completed successfully!")
                     st.info(f"📁 Output saved to: `{output_dir}`")
                     st.warning("⚠️ Please refresh the page to see new simulation results in the file selector.")
-
             except Exception as e:
                 st.error(f"❌ Simulation failed: {str(e)}")
                 with st.expander("Show error details"):
