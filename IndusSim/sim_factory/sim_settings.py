@@ -107,7 +107,7 @@ class SimSetting:
             sample_tank_init_volume = 0  # m³
             sample_tank_config = TankConfig(
                 device_id=sample_tank_id,
-                capacity=sample_tank_capacity,  # m³
+                capacity=self.scenario_config.mo_qian_tank_capacity,  # m³
                 in_flow_rate=self.scenario_config.tank_in_flow_rate,  # m³/s
                 out_flow_rate=self.scenario_config.tank_out_flow_rate,  # m³/s
                 init_volume=sample_tank_init_volume,  # m³

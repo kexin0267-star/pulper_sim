@@ -12,6 +12,7 @@ class ScenarioConfig:
     pulper_power: float  # in kW
     tank_in_flow_rate: float  # m³/s
     tank_out_flow_rate: float  # m³/s
+    mo_qian_tank_capacity: float
 
 @dataclass
 class PulperConfig:
