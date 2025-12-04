@@ -1,3 +1,5 @@
+import shutil
+
 from tank import TankManager
 from sim_settings import *
 from pulper import *
@@ -50,7 +52,23 @@ class SimManager:
             log("Tank Instances:")
             for tank in self.tank_instances:
                 log(tank)
-            
+
+            # === NEW: 清空 output 目录（只保留目录本身）===
+            output_dir = os.path.join(os.path.dirname(__file__), "output")
+            if not os.path.exists(output_dir):
+                os.makedirs(output_dir)
+            else:
+                # 删除 output 目录下所有文件（不删文件夹本身）
+                for filename in os.listdir(output_dir):
+                    file_path = os.path.join(output_dir, filename)
+                    try:
+                        if os.path.isfile(file_path) or os.path.islink(file_path):
+                            os.remove(file_path)
+                        elif os.path.isdir(file_path):
+                            shutil.rmtree(file_path)
+                    except Exception as e:
+                        log(f"[WARN] Could not remove {file_path}: {e}")
+
             tank_recorder = self.tank_manager.tank_recorder
             log("Tank Recorder:")
             log(tank_recorder.to_dataframe())
@@ -73,7 +91,7 @@ if __name__ == "__main__":
 
 
     sim_start, sim_end = time_loader()
-    scenario = Scenario.TwoPulperOneTank.value
+    scenario = Scenario.TwoPulperTwoTanks.value
     setting = SimSetting(sim_start, sim_end)
     setting.load_scenario_from_file(f'scenario_config_{scenario}.json')
     get_logger(filename=setting.scenario_value)
