@@ -316,6 +316,10 @@ def page_static_line(df: pd.DataFrame):
 
 def page_bar_animation(df: pd.DataFrame):
     st.subheader("Tank Level Animation (Vertical Containers, Monitored Only)")
+    
+    # Initialize session state for animation reset
+    if "animation_reset_counter" not in st.session_state:
+        st.session_state.animation_reset_counter = 0
 
     # 只用 monitor
     if "action" in df.columns:
@@ -337,6 +341,55 @@ def page_bar_animation(df: pd.DataFrame):
         return
 
     df = df.sort_values("sim_time").copy()
+    
+    # Show frame count before sampling
+    total_frames = df["sim_time"].nunique()
+    
+    # Add animation controls
+    col1, col2, col3, col4 = st.columns([2, 2, 2, 2])
+    
+    with col1:
+        # Frame sampling - reduce frames for better performance
+        max_frames = st.slider(
+            "Max Frames", 
+            min_value=10, 
+            max_value=min(500, total_frames),
+            value=min(100, total_frames),
+            step=10,
+            help="Reduce frames for smoother animation. Lower = faster response."
+        )
+    
+    with col2:
+        # Animation speed
+        frame_duration = st.slider(
+            "Frame Duration (ms)",
+            min_value=50,
+            max_value=1000,
+            value=200,
+            step=50,
+            help="Time per frame. Lower = faster animation."
+        )
+    
+    with col3:
+        st.metric("Total Data Points", total_frames, help="Total simulation snapshots available")
+    
+    with col4:
+        # Add reset button
+        st.write("")  # Spacing
+        if st.button("🔄 Stop & Reset", key="reset_animation", use_container_width=True, help="Reset animation to beginning"):
+            st.session_state.animation_reset_counter += 1
+            st.rerun()
+    
+    # Sample data if too many frames
+    if total_frames > max_frames:
+        # Get unique sim_times and sample them
+        unique_times = sorted(df["sim_time"].unique())
+        # Use numpy-like sampling (every nth frame)
+        step = len(unique_times) // max_frames
+        sampled_times = unique_times[::max(1, step)][:max_frames]
+        df = df[df["sim_time"].isin(sampled_times)].copy()
+        st.info(f"ℹ️ Showing {len(sampled_times)} frames (sampled from {total_frames} total frames)")
+    
     df["sim_time_str"] = df["sim_time"].round(1).astype(str)
 
     # 最大/最小液位（如果多 tank，用所有 tank 的 max/min）
@@ -385,16 +438,55 @@ def page_bar_animation(df: pd.DataFrame):
         annotation_position="top right",
     )
 
-    fig.update_layout(showlegend=False)
+    # Update animation settings for better responsiveness
+    fig.update_layout(
+        showlegend=False,
+        updatemenus=[{
+            "buttons": [
+                {
+                    "args": [None, {
+                        "frame": {"duration": frame_duration, "redraw": True},
+                        "fromcurrent": True,
+                        "transition": {"duration": 0}  # Instant transitions for better stop response
+                    }],
+                    "label": "▶ Play",
+                    "method": "animate"
+                },
+                {
+                    "args": [[None], {
+                        "frame": {"duration": 0, "redraw": False},
+                        "mode": "immediate",
+                        "transition": {"duration": 0}
+                    }],
+                    "label": "⏸ Pause",
+                    "method": "animate"
+                }
+            ],
+            "direction": "left",
+            "pad": {"r": 10, "t": 87},
+            "showactive": False,
+            "type": "buttons",
+            "x": 0.1,
+            "xanchor": "right",
+            "y": 0,
+            "yanchor": "top"
+        }]
+    )
+    
     fig.update_xaxes(showticklabels=True)
-
     fig.update_traces(texttemplate="%{y:.2f}", textposition="outside")
 
-    st.plotly_chart(fig, use_container_width=True)
-    st.caption(
-        "Showing only 'monitor' snapshots. Min/Max capacity are shown as horizontal reference lines."
+    # Use unique key based on reset counter to force re-render
+    st.plotly_chart(
+        fig, 
+        use_container_width=True, 
+        key=f"animation_chart_{st.session_state.animation_reset_counter}"
     )
-
+    
+    st.caption(
+        "🎬 Showing only 'monitor' snapshots. Min/Max capacity are shown as horizontal reference lines. "
+        "Click 'Stop & Reset' to restart animation from the beginning."
+    )
 
 def page_raw_table(df: pd.DataFrame):
     st.subheader("Raw Tank Recorder Data")
