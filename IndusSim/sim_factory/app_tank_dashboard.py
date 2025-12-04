@@ -7,7 +7,7 @@ import plotly.express as px
 from sim_settings import SimSetting
 from sim_manager import SimManager
 from data_loader import time_loader
-from commons import ScenarioConfig
+from commons import ScenarioConfig, Scenario
 
 
 def list_tank_files(output_dir: str):
@@ -72,11 +72,10 @@ def sidebar_scenario_config(input_dir: str):
     st.sidebar.markdown("---")
     st.sidebar.header("⚙️ 2. Scenario Configuration")
 
-    # Select scenario config file
     scenario_files = list_scenario_files(input_dir)
     if not scenario_files:
         st.sidebar.warning("No scenario_config_*.json files found.")
-        return None, None
+        return None, None, None
 
     labels = [o[0] for o in scenario_files]
     paths = {o[0]: o[1] for o in scenario_files}
@@ -88,13 +87,13 @@ def sidebar_scenario_config(input_dir: str):
     )
     scenario_path = paths[selected_scenario_label]
 
-    # Load the scenario config
     with open(scenario_path, 'r') as f:
         config_data = json.load(f)
 
     st.sidebar.info(f"📝 Selected: `{selected_scenario_label}`")
 
-    return config_data, scenario_path
+    # 多返回一个 label，用于后面构造 widget key
+    return config_data, scenario_path, selected_scenario_label
 
 def page_simulation_dashboard(csv_path: str):
     """主区域：Tank 仿真可视化页面（静态线 / 动画 / 原始表）"""
@@ -119,10 +118,13 @@ def page_simulation_dashboard(csv_path: str):
     with tab3:
         page_raw_table(df_filtered)
 
-def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, input_dir: str):
+def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, input_dir: str, scenario_label: str):
+
     """Display scenario config editor on main page"""
     st.subheader("⚙️ Scenario Configuration Editor")
-
+    # Display current config as JSON
+    with st.expander("📄 View JSON Configuration", expanded=False):
+        st.json(config_data)
     st.info(f"Editing: `{os.path.basename(scenario_path)}`")
 
     # Create columns for better layout
@@ -130,19 +132,27 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
 
     with col1:
         st.markdown("#### Basic Configuration")
-        config_data["scenario_name"] = st.text_input(
-            "Scenario Name",
-            config_data.get("scenario_name", ""),
-            key="scenario_name",
-            help="Name of the scenario"
+                # Get all valid scenario names from the Scenario enum
+        valid_scenarios = [scenario.value for scenario in Scenario]
+        current_scenario = config_data.get("scenario_name", valid_scenarios[0])
+        # Ensure current scenario is valid, otherwise use first valid one
+        if current_scenario not in valid_scenarios:
+            current_scenario = valid_scenarios[0]
+        config_data["scenario_name"] = st.selectbox(
+            "Scenario Name", 
+            options=valid_scenarios,
+            index=valid_scenarios.index(current_scenario) if current_scenario in valid_scenarios else 0,
+            key=f"{scenario_label}_scenario_name",
+            help="Select a valid scenario configuration"
         )
+        
 
         config_data["nb_moqian_tanks"] = st.number_input(
             "Number of Moqian Tanks",
             min_value=1,
             max_value=10,
-            value=config_data.get("nb_moqian_tanks", 1),
-            key="nb_moqian_tanks",
+            value=config_data.get("nb_moqian_tanks"),
+            key=f"{scenario_label}_nb_moqian_tanks",
             help="Number of tanks in the system"
         )
 
@@ -150,8 +160,8 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             "Number of Changxian Pulpers",
             min_value=1,
             max_value=10,
-            value=config_data.get("nb_changxian_pulper", 1),
-            key="nb_changxian_pulper",
+            value=config_data.get("nb_changxian_pulper"),
+            key=f"{scenario_label}_nb_changxian_pulper",
             help="Number of pulpers in the system"
         )
 
@@ -160,7 +170,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             min_value=1,
             max_value=10000,
             value=config_data.get("pulper_process_time", 900),
-            key="pulper_process_time",
+            key=f"{scenario_label}_pulper_process_time",
             help="Time required for pulper processing"
         )
 
@@ -170,8 +180,8 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             "Pulper Capacity (m³)",
             min_value=0.1,
             max_value=100.0,
-            value=float(config_data.get("pulper_capacity", 10.0)),
-            key="pulper_capacity",
+            value=float(config_data.get("pulper_capacity")),
+            key=f"{scenario_label}_pulper_capacity",
             format="%.2f",
             help="Maximum capacity of each pulper"
         )
@@ -180,18 +190,28 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             "Pulper Power (kW)",
             min_value=0.1,
             max_value=1000.0,
-            value=float(config_data.get("pulper_power", 10.0)),
-            key="pulper_power",
+            value=float(config_data.get("pulper_power")),
+            key=f"{scenario_label}_pulper_power",
             format="%.2f",
             help="Power consumption of each pulper"
+        )
+
+        config_data["mo_qian_tank_capacity"] = st.number_input(
+            "Mo Qian Tank Capacity (m³)",
+            min_value=1.0,
+            max_value=100.0,
+            value=float(config_data.get("mo_qian_tank_capacity")),
+            key=f"{scenario_label}_mo_qian_tank_capacity",
+            format="%.2f",
+            help="Tank Capacity of each moqian tank"
         )
 
         config_data["tank_in_flow_rate"] = st.number_input(
             "Tank In Flow Rate (m³/s)",
             min_value=0.01,
             max_value=100.0,
-            value=float(config_data.get("tank_in_flow_rate", 1.5)),
-            key="tank_in_flow_rate",
+            value=float(config_data.get("tank_in_flow_rate")),
+            key=f"{scenario_label}_tank_in_flow_rate",
             format="%.2f",
             help="Rate of fluid flowing into tank"
         )
@@ -200,8 +220,8 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             "Tank Out Flow Rate (m³/s)",
             min_value=0.01,
             max_value=100.0,
-            value=float(config_data.get("tank_out_flow_rate", 1.3)),
-            key="tank_out_flow_rate",
+            value=float(config_data.get("tank_out_flow_rate")),
+            key=f"{scenario_label}_tank_out_flow_rate",
             format="%.2f",
             help="Rate of fluid flowing out of tank"
         )
@@ -237,6 +257,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
                     # Run simulation
                     sim_manager = SimManager(setting)
                     sim_manager.run()
+                    sim_manager.show_info()
 
                     st.success(f"✅ Simulation completed successfully!")
                     st.info(f"📁 Output saved to: `{output_dir}`")
@@ -247,9 +268,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
                 with st.expander("Show error details"):
                     st.exception(e)
 
-    # Display current config as JSON
-    with st.expander("📄 View JSON Configuration", expanded=False):
-        st.json(config_data)
+
 
 def tank_and_action_filters(df: pd.DataFrame):
     # Tank 过滤
@@ -417,7 +436,7 @@ def main():
     csv_path = sidebar_simulation_file_selector(output_dir)
 
     # Sidebar Section 2: Scenario Config JSON
-    config_data, scenario_path = sidebar_scenario_config(input_dir)
+    config_data, scenario_path, scenario_label = sidebar_scenario_config(input_dir)
 
     # 主区域两个大 tab：仿真可视化 / 配置编辑与运行
     tab_sim, tab_cfg = st.tabs(["📊 Tank Simulation", "⚙️ Scenario Config & Run"])
@@ -427,7 +446,7 @@ def main():
 
     with tab_cfg:
         if config_data and scenario_path:
-            page_config_editor(config_data, scenario_path, output_dir, input_dir)
+            page_config_editor(config_data, scenario_path, output_dir, input_dir, scenario_label)
         else:
             st.info("No scenario configuration file found in input directory.")
 
