@@ -20,7 +20,9 @@ class TankRecorder:
                max_volume,
                min_volume,
                current_level,
-               sim_time):
+               sim_time,
+               capacity
+               ):
         self.records.append({
             'tank_id': tank_id,
             'source_id': source_id,
@@ -30,7 +32,8 @@ class TankRecorder:
             'max_volume': max_volume,
             'min_volume': min_volume,
             'current_level': current_level,
-            'sim_time': sim_time
+            'sim_time': sim_time,
+            'capacity': capacity
         })
 
     def to_dataframe(self):
@@ -110,7 +113,8 @@ class Tank(FluidContainer):
                                   self.maximum_level_volume,
                                   self.minimum_level_volume,
                                   level_after,
-                                  self.env.now)
+                                  self.env.now,
+                                  self.capacity)
         return
 
 
@@ -159,7 +163,8 @@ class Tank(FluidContainer):
                                       self.maximum_level_volume,
                                       self.minimum_level_volume,
                                       level_after,
-                                      self.env.now)
+                                      self.env.now,
+                                      self.capacity)
             yield self.env.timeout(dt)
 
     def init_process(self):
@@ -244,6 +249,7 @@ class TankManager:
                     min_volume=tank.minimum_level_volume,
                     current_level=level,
                     sim_time=self.env.now,
+                    capacity=tank.capacity,
                 )
                 x=3
 

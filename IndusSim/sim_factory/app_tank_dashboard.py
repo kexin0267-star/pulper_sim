@@ -521,16 +521,10 @@ def page_bar_animation(df: pd.DataFrame):
     df["sim_time_str"] = df["sim_time"].round(1).astype(str)
 
     # 最大/最小液位（如果多 tank，用所有 tank 的 max/min）
-    if "max_volume" in df.columns:
-        global_max_v = df["max_volume"].max()
-    else:
-        global_max_v = df["current_level"].max()
+    global_max_level = df["max_volume"].max()
 
-    if "min_volume" in df.columns:
-        global_min_v = df["min_volume"].min()
-    else:
-        global_min_v = 0.0
-
+    global_min_level = df["min_volume"].min()
+    global_capacity = df["capacity"].max()
     # 多柱子（每帧所有 tank）
     fig = px.bar(
         df,
@@ -538,7 +532,7 @@ def page_bar_animation(df: pd.DataFrame):
         y="current_level",
         color="tank_id",
         animation_frame="sim_time_str",
-        range_y=[0, global_max_v * 1.1],
+        range_y=[0, global_capacity * 1.1],
         title="Tank Level Animation (Monitored Only, Multiple Tanks)",
         labels={
             "current_level": "Tank Level (m³)",
@@ -549,21 +543,30 @@ def page_bar_animation(df: pd.DataFrame):
 
     # 固定最小/最大液位水平线
     fig.add_hline(
-        y=global_max_v,
+        y=global_max_level,
         line_dash="dash",
         line_width=2,
         opacity=0.7,
-        annotation_text=f"Max {global_max_v:.2f}",
+        annotation_text=f"Max {global_max_level:.2f}",
         annotation_position="bottom right",
     )
 
     fig.add_hline(
-        y=global_min_v,
+        y=global_min_level,
         line_dash="dash",
         line_width=2,
         opacity=0.7,
-        annotation_text=f"Min {global_min_v:.2f}",
+        annotation_text=f"Min {global_min_level:.2f}",
         annotation_position="top right",
+    )
+    fig.add_hline(
+    y=global_capacity,
+    line_dash="dot",
+    line_width=3,
+    line_color="red",
+    opacity=0.8,
+    annotation_text=f"Capacity {global_capacity:.2f}",
+    annotation_position="top left",
     )
 
     # Update animation settings for better responsiveness
