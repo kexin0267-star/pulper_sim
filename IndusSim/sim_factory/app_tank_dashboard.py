@@ -68,9 +68,8 @@ def sidebar_simulation_file_selector(output_dir: str):
     st.sidebar.info(f"Loaded: `{selected_label}`")
     return csv_path
 
-
-def sidebar_scenario_config(input_dir: str):
-    """Sidebar section 2: Select scenario config (for edit & run)"""
+def sidebar_scenario_config(input_dir: str, output_dir: str):
+    """Sidebar section 2: Select scenario config and run simulation"""
     st.sidebar.markdown("---")
     st.sidebar.header("⚙️ 2. Scenario Configuration")
 
@@ -93,10 +92,66 @@ def sidebar_scenario_config(input_dir: str):
         config_data = json.load(f)
 
     st.sidebar.info(f"📝 Selected: `{selected_scenario_label}`")
+    
+    # Run Simulation Button in Sidebar
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### ▶️ Run Simulation")
+    
+    if st.sidebar.button("Run Simulation", key="run_sim_sidebar", use_container_width=True, type="primary"):
+        try:
+            with st.spinner("🔄 Running simulation..."):
+                sim_start, sim_end = time_loader()
+                
+                # Build ScenarioConfig from nested dict
+                pulpers_cfg = config_data.get("pulpers", {})
+                tanks_cfg = config_data.get("tanks", {})
+                
+                pulper_params = PulperParams(
+                    count=pulpers_cfg.get("count", 1),
+                    device_id_prefix=pulpers_cfg.get("device_id_prefix", "CQSJ"),
+                    process_time=pulpers_cfg.get("process_time", 900),
+                    capacity=pulpers_cfg.get("capacity", 10.0),
+                    power=pulpers_cfg.get("power", 10.0),
+                )
 
-    # 多返回一个 label，用于后面构造 widget key
+                tank_params = TankParams(
+                    position=tanks_cfg.get("position", "mo_qian"),
+                    device_id_prefix=tanks_cfg.get("device_id_prefix", "CQMQ"),
+                    count=tanks_cfg.get("count", 1),
+                    capacity=tanks_cfg.get("capacity", 3.0),
+                    in_flow_rate=tanks_cfg.get("in_flow_rate", 1.0),
+                    out_flow_rate=tanks_cfg.get("out_flow_rate", 1.0),
+                    min_level=tanks_cfg.get("min_level", 0.0),
+                    max_level=tanks_cfg.get("max_level", 1.0),
+                    init_volume=tanks_cfg.get("init_volume", 0.0),
+                )
+
+                scenario_config = ScenarioConfig(
+                    scenario_name=config_data["scenario_name"],
+                    pulpers=pulper_params,
+                    tanks=tank_params,
+                )
+
+                # Initialize simulation
+                setting = SimSetting(sim_start, sim_end)
+                setting.load_scenario(scenario_config)
+
+                # Run simulation
+                sim_manager = SimManager(setting)
+                sim_manager.run()
+                sim_manager.show_info()
+
+                st.sidebar.success("✅ Simulation completed!")
+                st.sidebar.info(f"📁 Output: `{output_dir}`")
+                st.rerun()
+                
+        except Exception as e:
+            st.sidebar.error(f"❌ Simulation failed: {str(e)}")
+            with st.sidebar.expander("Show error details"):
+                st.exception(e)
+
+    # Return config data, path, and label for editing
     return config_data, scenario_path, selected_scenario_label
-
 def page_simulation_dashboard(csv_path: str):
     """主区域：Tank 仿真可视化页面（静态线 / 动画 / 原始表）"""
     if not csv_path:
@@ -325,8 +380,10 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
 
     st.markdown("---")
 
-    # ===== Buttons =====
-    col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 3])
+    st.markdown("---")
+
+    # ===== Save Button Only =====
+    col_btn1, col_btn2 = st.columns([1, 4])
 
     # Save config back to JSON file
     with col_btn1:
@@ -337,59 +394,9 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
                 st.success("✅ Configuration saved successfully!")
             except Exception as e:
                 st.error(f"❌ Error saving config: {e}")
-
-    # Run simulation
+    
     with col_btn2:
-        if st.button("▶️ Run Simulation", key=f"run_sim_{scenario_label}", use_container_width=True, type="primary"):
-            try:
-                with st.spinner("🔄 Running simulation..."):
-                    sim_start, sim_end = time_loader()
-
-                    # Build ScenarioConfig dataclass from nested dict
-                    pulper_params = PulperParams(
-                        count=pulpers_cfg["count"],
-                        device_id_prefix=pulpers_cfg["device_id_prefix"],
-                        process_time=pulpers_cfg["process_time"],
-                        capacity=pulpers_cfg["capacity"],
-                        power=pulpers_cfg["power"],
-                    )
-
-                    tank_params = TankParams(
-                        position=tanks_cfg["position"],
-                        device_id_prefix=tanks_cfg["device_id_prefix"],
-                        count=tanks_cfg["count"],
-                        capacity=tanks_cfg["capacity"],
-                        in_flow_rate=tanks_cfg["in_flow_rate"],
-                        out_flow_rate=tanks_cfg["out_flow_rate"],
-                        min_level=tanks_cfg.get("min_level", 0.0),
-                        max_level=tanks_cfg.get("max_level", 1.0),
-                        init_volume=tanks_cfg.get("init_volume", 0.0),
-                    )
-
-                    scenario_config = ScenarioConfig(
-                        scenario_name=config_data["scenario_name"],
-                        pulpers=pulper_params,
-                        tanks=tank_params,
-                    )
-
-                    # Initialize simulation
-                    setting = SimSetting(sim_start, sim_end)
-                    setting.load_scenario(scenario_config)
-
-                    # Run simulation
-                    sim_manager = SimManager(setting)
-                    sim_manager.run()
-                    sim_manager.show_info()
-
-                    st.success("✅ Simulation completed successfully!")
-                    st.info(f"📁 Output saved to: `{output_dir}`")
-                    st.warning("⚠️ Please refresh the page to see new simulation results in the file selector.")
-            except Exception as e:
-                st.error(f"❌ Simulation failed: {str(e)}")
-                with st.expander("Show error details"):
-                    st.exception(e)
-
-
+        st.info("💡 Tip: Use the 'Run Simulation' button in the sidebar to run with current settings")
 
 def tank_and_action_filters(df: pd.DataFrame):
     # Tank 过滤
@@ -741,12 +748,22 @@ def main():
         layout="wide",
     )
 
-    st.title("IndusSim Tank Simulation Dashboard")
+    # Title with refresh button
+    col_title, col_refresh = st.columns([5, 1])
+
+    with col_title:
+        st.title("IndusSim Tank Simulation Dashboard")
+
+    with col_refresh:
+        st.write("")  # Spacing
+        if st.button("🔄 Refresh", use_container_width=True, help="Reload simulation files and data"):
+            st.rerun()
     st.markdown(
         "左侧选择仿真输出文件或场景配置；\n\n"
         "- 在 **📊 Tank Simulation** 页面查看液位曲线 / 动画 / 原始数据\n"
         "- 在 **⚙️ Scenario Config & Run** 页面编辑场景并重新运行仿真"
     )
+
     st.markdown("---")
 
     # 以当前文件所在目录为根，假设 output / input 在同级目录
@@ -758,7 +775,8 @@ def main():
     csv_path = sidebar_simulation_file_selector(output_dir)
 
     # Sidebar Section 2: Scenario Config JSON
-    config_data, scenario_path, scenario_label = sidebar_scenario_config(input_dir)
+    # Sidebar Section 2: Scenario Config (now with Run button)
+    config_data, scenario_path, scenario_label = sidebar_scenario_config(input_dir, output_dir)
 
     # 主区域两个大 tab：仿真可视化 / 配置编辑与运行
     tab_sim, tab_cfg = st.tabs(["📊 Tank Simulation", "⚙️ Scenario Config & Run"])
