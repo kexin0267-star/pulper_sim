@@ -258,6 +258,7 @@ def show_tank_recorder(setting):
             if {'timestamp', 'current_level', 'tank_id'}.issubset(df_tank.columns):
                 df_tank['timestamp'] = pd.to_datetime(df_tank['timestamp'])
                 df_monitor = df_tank[df_tank['action'] == 'monitor'].copy()
+                df_monitor = df_tank_display
                 st.subheader("Tank Level Variation")
                 tank_ids = df_monitor['tank_id'].unique()
                 selected_tanks = st.multiselect("Select Tanks to View", tank_ids, default=list(tank_ids))

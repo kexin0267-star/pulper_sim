@@ -12,7 +12,15 @@ class TankRecorder:
         # Columns: tank_id, action, volume, timestamp
         self.records = []
 
-    def record(self, tank_id, source_id, action, volume, timestamp, max_volume, min_volume, current_level):
+    def record(self, tank_id,
+               source_id,
+               action,
+               volume,
+               timestamp,
+               max_volume,
+               min_volume,
+               current_level,
+               sim_time):
         self.records.append({
             'tank_id': tank_id,
             'source_id': source_id,
@@ -21,7 +29,8 @@ class TankRecorder:
             'timestamp': timestamp,
             'max_volume': max_volume,
             'min_volume': min_volume,
-            'current_level': current_level
+            'current_level': current_level,
+            'sim_time': sim_time
         })
 
     def to_dataframe(self):
@@ -87,12 +96,12 @@ class Tank(FluidContainer):
         level_after = self.container.level + volume
         yield self.container.put(volume)
         self._release_inflow(volume)
-        if self.volume_available_event is not None and not self.volume_available_event.triggered:
-            self.volume_available_event.succeed()
-            self.volume_available_event = self.env.event()
+
+        self.volume_available_event.succeed()
+        self.volume_available_event = self.env.event()
 
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] {source_id} success to put Tank {self.id} with {volume}  m³, current level {self.container.level}.")
+        log(f"[{current_time}] {source_id} success to put Tank {self.id} with {volume}  m³, level due to this put {level_after} current level {self.container.level}.")
         # add tank recorder
         self.tank_recorder.record(self.id,
                                   source_id,'put',
@@ -100,7 +109,8 @@ class Tank(FluidContainer):
                                   current_time,
                                   self.maximum_level_volume,
                                   self.minimum_level_volume,
-                                  level_after)
+                                  level_after,
+                                  self.env.now)
         return
 
 
@@ -132,17 +142,24 @@ class Tank(FluidContainer):
             available_for_out = max(0.0, level_now - self.minimum_level_volume)
             actual_get = min(requested, available_for_out)
             log(f"[{current_time}] Tank {self.id} before get {actual_get}  m³ with level {self.container.level}.")
-            free_before = self.container.capacity - self.container.level
+            level_after = self.container.level - actual_get
             yield self.container.get(actual_get)
+
             free_after = self.container.capacity - self.container.level
-            if free_before <= 1e-6 and free_after > 1e-6:
-                if self.space_available_event is not None and not self.space_available_event.triggered:
-                    self.space_available_event.succeed()
-                    self.space_available_event = self.env.event()
+            if free_after > 1e-6:
+
+                self.space_available_event.succeed()
+                self.space_available_event = self.env.event()
 
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id}  succeed to get  {actual_get}  m³ with level {self.container.level}.")
-            self.tank_recorder.record(self.id, 'fake','get', actual_get, current_time, self.maximum_level_volume, self.minimum_level_volume, self.container.level)
+            self.tank_recorder.record(self.id, 'fake','get',
+                                      actual_get,
+                                      current_time,
+                                      self.maximum_level_volume,
+                                      self.minimum_level_volume,
+                                      level_after,
+                                      self.env.now)
             yield self.env.timeout(dt)
 
     def init_process(self):
@@ -194,6 +211,7 @@ class TankManager:
         Start the get process for all managed tanks.
         """
         for tank in self.tanks:
+            #continue
             tank.init_process()
 
         self.env.process(self.monitor())
@@ -224,7 +242,8 @@ class TankManager:
                     timestamp=current_time,
                     max_volume=tank.maximum_level_volume,
                     min_volume=tank.minimum_level_volume,
-                    current_level=level
+                    current_level=level,
+                    sim_time=self.env.now,
                 )
                 x=3
 

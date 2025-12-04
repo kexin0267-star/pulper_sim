@@ -1,6 +1,6 @@
 {
     "scenario_name": "TwoPulperOneTank",
-    "nb_moqian_tanks": 2,
+    "nb_moqian_tanks": 1,
     "nb_changxian_pulper": 2,
     "pulper_process_time": 900,
     "pulper_capacity": 26,

@@ -38,7 +38,7 @@ class SimManager:
         self.tank_manager.init_process()
 
     def run(self):
-        self.env.run(until=20*60)
+        self.env.run(until=16*60)
 
     def show_info(self):
                  # show pulper instances
