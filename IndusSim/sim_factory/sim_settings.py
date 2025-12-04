@@ -22,7 +22,7 @@ class EntityType(Enum):
     FLUID_PROCESSOR = 'GeneralFluidProcessor'
 
 class SimSetting:
-    def __init__(self, sim_start_time, sim_end_time, scenario_json_file):
+    def __init__(self, sim_start_time, sim_end_time):
         """
         Initialize SimSetting with the simulation start time.
 
@@ -55,14 +55,13 @@ class SimSetting:
 
         self.pulper_configs = []
         self.tank_configs = []
-        scenario_file = ConfigLoader('input', scenario_json_file).load()
-        #scenario_file = ConfigLoader('input', 'scenario_config_two_pulper_two_tanks.json').load()
-        # Load into ScenarioConfig dataclass
-        self.scenario_config = ScenarioConfig(**scenario_file)
 
-        # map sceanrio value to sceanrio enum
-        self.scenario_value =  self.scenario_config.scenario_name
-        self.load_scenario()
+    def load_scenario_from_file(self, scenario_json_file):
+        scenario_file = ConfigLoader('input', scenario_json_file).load()
+        # Load into ScenarioConfig dataclass
+        scenario_config = ScenarioConfig(**scenario_file)
+
+        self.load_scenario(scenario_config)
 
     
     def map_scenario_value_to_enum(self, scenario_value):
@@ -79,14 +78,15 @@ class SimSetting:
                 return scenario
         raise ValueError(f"Unknown scenario value: {scenario_value}")
 
-
-    def load_scenario(self):
-        self.nb_moqian_tanks = self.scenario_config.nb_moqian_tanks
-        self.nb_changxian_pulpers = self.scenario_config.nb_changxian_pulper
-        sample_process_time = self.scenario_config.pulper_process_time  # in seconds
+    def load_scenario(self, scenario_config: ScenarioConfig):
+        self.scenario_value = scenario_config.scenario_name
+        self.nb_moqian_tanks = scenario_config.nb_moqian_tanks
+        self.nb_changxian_pulpers = scenario_config.nb_changxian_pulper
+        sample_process_time = scenario_config.pulper_process_time  # in seconds
         sample_start = (self.sim_start_time.get_time_by_offset(offset=12 * 10))
         sample_end = (sample_start.get_time_by_offset(offset=sample_process_time))
         sample_pulper_id_prefix = "CQSJ"  # 长纤碎浆机
+
         for i in range(self.nb_changxian_pulpers):
             sample_pulper_id = sample_pulper_id_prefix + str(i)
             sample_pulper_config = PulperConfig(
@@ -94,22 +94,21 @@ class SimSetting:
                 shifts=[(sample_start, sample_end)],
                 dry_weights=[2],  # tons
                 process_time=sample_process_time,  # in seconds
-                capacity=self.scenario_config.pulper_capacity,  # m³
-                power=self.scenario_config.pulper_power,  # kW
+                capacity=scenario_config.pulper_capacity,  # m³
+                power=scenario_config.pulper_power,  # kW
                 cool_down_time=150  # in seconds 2 and half mins
             )
             self.pulper_configs.append(sample_pulper_config)
+
         sample_tank_id_prefix = "CQMQ"
         for i in range(self.nb_moqian_tanks):
-            sample_tank_id = sample_tank_id_prefix + str(i+1)
-            sample_tank_capacity = 82  # m³
-            #sample_tank_init_volume = 36.441  # m³
+            sample_tank_id = sample_tank_id_prefix + str(i + 1)
             sample_tank_init_volume = 0  # m³
             sample_tank_config = TankConfig(
                 device_id=sample_tank_id,
-                capacity=self.scenario_config.mo_qian_tank_capacity,  # m³
-                in_flow_rate=self.scenario_config.tank_in_flow_rate,  # m³/s
-                out_flow_rate=self.scenario_config.tank_out_flow_rate,  # m³/s
+                capacity=scenario_config.mo_qian_tank_capacity,  # m³
+                in_flow_rate=scenario_config.tank_in_flow_rate,  # m³/s
+                out_flow_rate=scenario_config.tank_out_flow_rate,  # m³/s
                 init_volume=sample_tank_init_volume,  # m³
                 tank_position=TankPosition.MO_QIAN,
                 machine_count=MachineCount.ONE
@@ -117,7 +116,6 @@ class SimSetting:
             self.tank_configs.append(sample_tank_config)
 
         self.pipe_flow_dt = 1  # 1sec per flow simulation
-
 
     def show_info(self):
             """

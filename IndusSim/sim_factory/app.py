@@ -1,12 +1,8 @@
 import json
-
 import streamlit as st
-import sys
 import os
 import pandas as pd
-import altair as alt
 import plotly.express as px
-
 from sim_settings import SimSetting
 from data_loader import time_loader, ConfigLoader
 
@@ -314,7 +310,9 @@ def main():
             scenario_value = None
             print("[WARN] current_scenario.json does not exist, using default scenario_value=None")
         scenario_file = f'scenario_config_{scenario_value}.json'
-        setting = SimSetting(sim_start, sim_end, scenario_file)
+        setting = SimSetting(sim_start, sim_end)
+        setting.load_scenario_from_file(scenario_file)
+
         st.sidebar.success("Simulation Configuration Loaded")
     except Exception as e:
         st.error(f"Error loading configuration: {e}")
