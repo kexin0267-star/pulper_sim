@@ -2,17 +2,82 @@ from dataclasses import dataclass
 from typing import List, Tuple
 from sim_time import SimTime
 
+from dataclasses import dataclass, field
+from typing import List
+
+
+@dataclass
+class PulperParams:
+    """
+    High-level pulper parameters as loaded from JSON.
+    """
+    device_id_prefix: str      # e.g. "CQSJ"
+    count: int                 # how many identical pulpers
+    process_time: int          # seconds per batch
+    capacity: float            # m³ per batch
+    power: float               # kW
+
+
+@dataclass
+class TankParams:
+    """
+    High-level tank parameters as loaded from JSON.
+    position: "mo_qian" / "mo_hou" etc.
+    """
+    position: str              # "mo_qian", "mo_hou", ...
+    device_id_prefix: str
+    count: int                 # how many identical tanks at this position
+    capacity: float            # m³ per tank
+    in_flow_rate: float        # m³/s
+    out_flow_rate: float       # m³/s
+    min_level: float = 0.0     # dimensionless 0–1 (or whatever you use)
+    max_level: float = 1.0
+    init_volume: float = 0.0   # m³, default 0
+
+
 @dataclass
 class ScenarioConfig:
     scenario_name: str
-    nb_moqian_tanks: int
-    nb_changxian_pulper: int
-    pulper_process_time: int  # in seconds
-    pulper_capacity: float  # in m³
-    pulper_power: float  # in kW
-    tank_in_flow_rate: float  # m³/s
-    tank_out_flow_rate: float  # m³/s
-    mo_qian_tank_capacity: float
+    pulpers: PulperParams
+    tanks: TankParams
+
+import json
+
+def load_scenario_config_from_json(path: str) -> ScenarioConfig:
+    with open(path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+
+    pulpers = [
+        PulperParams(
+            device_id_prefix=p.get("device_id_prefix", "CQSJ"),
+            count=p.get("count", 1),
+            process_time=p["process_time"],
+            capacity=p["capacity"],
+            power=p["power"],
+        )
+        for p in raw.get("pulpers", [])
+    ]
+
+    tanks = [
+        TankParams(
+            position=t["position"],
+            count=t["count"],
+            capacity=t["capacity"],
+            in_flow_rate=t["in_flow_rate"],
+            out_flow_rate=t["out_flow_rate"],
+            min_level=t.get("min_level", 0.0),
+            max_level=t.get("max_level", 1.0),
+            init_volume=t.get("init_volume", 0.0),
+        )
+        for t in raw.get("tanks", [])
+    ]
+
+    return ScenarioConfig(
+        scenario_name=raw["scenario_name"],
+        pulpers=pulpers,
+        tanks=tanks,
+    )
+
 
 @dataclass
 class PulperConfig:
@@ -50,7 +115,7 @@ class TankPosition(Enum):
     MO_HOU = "mo_hou"       # 磨后池
 
 from typing import Optional, Tuple
-class LevelRange:
+class TankLevelRange:
     def __init__(self, lower: float, upper: float):
         self.lower = lower
         self.upper = upper
@@ -63,17 +128,17 @@ class LevelRange:
 
 class LevelThreshold(Enum):
     # value: (machine_count, position, lower, upper)
-    MO_QIAN_ONE_MACHINE = (MachineCount.ONE, TankPosition.MO_QIAN, LevelRange(0.0, 1.0))
-    MO_QIAN_TWO_MACHINE = (MachineCount.TWO, TankPosition.MO_QIAN, LevelRange(0.0, 1.0))
+    MO_QIAN_ONE_MACHINE = (MachineCount.ONE, TankPosition.MO_QIAN, TankLevelRange(0.0, 1.0))
+    MO_QIAN_TWO_MACHINE = (MachineCount.TWO, TankPosition.MO_QIAN, TankLevelRange(0.0, 1.0))
 
-    MO_HOU_ONE_MACHINE  = (MachineCount.ONE, TankPosition.MO_HOU, LevelRange(0.20, 0.8))
-    MO_HOU_TWO_MACHINE  = (MachineCount.TWO, TankPosition.MO_HOU, LevelRange(0.35, 0.8))
+    MO_HOU_ONE_MACHINE  = (MachineCount.ONE, TankPosition.MO_HOU, TankLevelRange(0.20, 0.8))
+    MO_HOU_TWO_MACHINE  = (MachineCount.TWO, TankPosition.MO_HOU, TankLevelRange(0.35, 0.8))
 
     @staticmethod
     def get_range(
         machine_count: MachineCount,
         position: TankPosition
-    ) -> LevelRange:
+    ) -> TankLevelRange:
         for item in LevelThreshold:
             mc, pos, level_range = item.value
             if mc == machine_count and pos == position:
@@ -89,3 +154,41 @@ class TankConfig:
     init_volume: float
     tank_position: TankPosition
     machine_count: MachineCount
+    min_level: float
+    max_level: float
+
+def load_tanks_from_json(config_json):
+    tank_list = []
+
+    for t in config_json["tanks"]:
+        position = TankPosition(t["position"])
+        count = t["count"]
+
+        for i in range(count):
+            tank_id = f"{t['position']}_{i+1}"
+
+            # determine threshold automatically OR use json min/max
+            if "min_level" in t and "max_level" in t:
+                min_level = t["min_level"]
+                max_level = t["max_level"]
+            else:
+                # auto get from LevelThreshold
+                level_range = LevelThreshold.get_range(
+                    machine_count=MachineCount(config_json["pulpers"][0]["count"]),
+                    position=position
+                )
+                min_level, max_level = level_range.lower, level_range.upper
+
+            tank_cfg = TankConfig(
+                device_id=tank_id,
+                capacity=t["capacity"],
+                in_flow_rate=t["in_flow_rate"],
+                out_flow_rate=t["out_flow_rate"],
+                init_volume=0.0,
+                tank_position=position,
+                machine_count=MachineCount(config_json["pulpers"][0]["count"])
+            )
+
+            tank_list.append(tank_cfg)
+
+    return tank_list
