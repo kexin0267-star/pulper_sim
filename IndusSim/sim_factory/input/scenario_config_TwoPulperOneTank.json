@@ -3,9 +3,9 @@
     "nb_moqian_tanks": 1,
     "nb_changxian_pulper": 2,
     "pulper_process_time": 900,
-    "pulper_capacity": 26,
-    "pulper_power": 10,
+    "pulper_capacity": 26.0,
+    "pulper_power": 10.0,
     "tank_in_flow_rate": 1.5,
     "tank_out_flow_rate": 1.3,
-    "mo_qian_tank_capacity": 10
+    "mo_qian_tank_capacity": 10.0
 }

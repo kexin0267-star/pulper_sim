@@ -487,24 +487,133 @@ def page_bar_animation(df: pd.DataFrame):
         "🎬 Showing only 'monitor' snapshots. Min/Max capacity are shown as horizontal reference lines. "
         "Click 'Stop & Reset' to restart animation from the beginning."
     )
-
 def page_raw_table(df: pd.DataFrame):
-    st.subheader("Raw Tank Recorder Data")
-
-    st.write("Filtered data preview:")
-    st.dataframe(df, use_container_width=True)
-
-    if {"tank_id", "action", "volume"}.issubset(df.columns):
-        st.markdown("**Summary (Per Tank & Action)**")
-        summary = (
-            df.groupby(["tank_id", "action"])["volume"]
-            .sum()
-            .unstack(fill_value=0)
-            .reset_index()
+    st.subheader("📋 Raw Tank Recorder Data")
+    
+    # Add level_in_range column if possible
+    if {'current_level', 'min_volume', 'max_volume'}.issubset(df.columns):
+        df['level_in_range'] = (
+            (df['current_level'] >= df['min_volume']) &
+            (df['current_level'] <= df['max_volume'])
         )
-        st.dataframe(summary, use_container_width=True)
-
-
+    
+    # Create a copy for filtering (to preserve original df for other tabs)
+    df_display = df.copy()
+    
+    # Filter controls in columns
+    st.markdown("### 🔍 Data Filters")
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        # Filter by action
+        if 'action' in df_display.columns:
+            action_options = ['All'] + sorted(df_display['action'].unique().tolist())
+            selected_action = st.selectbox("Filter by Action", action_options, key="raw_action_filter")
+            
+            if selected_action != 'All':
+                df_display = df_display[df_display['action'] == selected_action]
+    
+    with col2:
+        # Filter by tank_id
+        if 'tank_id' in df_display.columns:
+            tank_id_options = ['All'] + sorted(df_display['tank_id'].unique().tolist())
+            selected_tank_id = st.selectbox("Filter by Tank ID", tank_id_options, key="raw_tank_filter")
+            
+            if selected_tank_id != 'All':
+                df_display = df_display[df_display['tank_id'] == selected_tank_id]
+    
+    with col3:
+        # Filter by source_id
+        if 'source_id' in df_display.columns:
+            source_id_options = ['All'] + sorted(df_display['source_id'].unique().tolist())
+            selected_source_id = st.selectbox("Filter by Source ID", source_id_options, key="raw_source_filter")
+            
+            if selected_source_id != 'All':
+                df_display = df_display[df_display['source_id'] == selected_source_id]
+    
+    st.markdown("---")
+    
+    # Show record count
+    st.info(f"📊 Showing {len(df_display):,} records (filtered from {len(df):,} total)")
+    
+    # Display the filtered dataframe
+    st.markdown("### 📊 Filtered Data Table")
+    st.dataframe(df_display, use_container_width=True, height=400)
+    
+    # Summary section
+    if {'action', 'volume', 'tank_id'}.issubset(df.columns):
+        st.markdown("---")
+        st.subheader("📈 Tank Volume Summary")
+        
+        # Per Tank Summary
+        summary_per_tank = df.groupby(['tank_id', 'action'])['volume'].sum().unstack(fill_value=0)
+        summary_per_tank.columns.name = None
+        summary_per_tank = summary_per_tank.reset_index()
+        
+        # Ensure 'put' and 'get' columns exist
+        if 'put' not in summary_per_tank.columns:
+            summary_per_tank['put'] = 0.0
+        if 'get' not in summary_per_tank.columns:
+            summary_per_tank['get'] = 0.0
+        
+        # Calculate net flow (put - get)
+        summary_per_tank['net'] = summary_per_tank['put'] - summary_per_tank['get']
+        
+        # Rename columns for better display
+        summary_per_tank = summary_per_tank.rename(columns={
+            'tank_id': 'Tank ID',
+            'put': 'Total Put (m³)',
+            'get': 'Total Get (m³)',
+            'net': 'Net Flow (m³)'
+        })
+        
+        # Reorder columns
+        columns_order = ['Tank ID', 'Total Put (m³)', 'Total Get (m³)', 'Net Flow (m³)']
+        # Include monitor column if it exists
+        if 'monitor' in summary_per_tank.columns:
+            summary_per_tank = summary_per_tank.rename(columns={'monitor': 'Monitor Count'})
+            columns_order.append('Monitor Count')
+        
+        summary_per_tank = summary_per_tank[[col for col in columns_order if col in summary_per_tank.columns]]
+        
+        st.markdown("**Per Tank:**")
+        st.dataframe(summary_per_tank, use_container_width=True)
+        
+        # Overall totals
+        st.markdown("**Overall Totals:**")
+        col_total1, col_total2, col_total3 = st.columns(3)
+        
+        with col_total1:
+            total_put = summary_per_tank['Total Put (m³)'].sum()
+            st.metric("Total Put", f"{total_put:.2f} m³")
+        
+        with col_total2:
+            total_get = summary_per_tank['Total Get (m³)'].sum()
+            st.metric("Total Get", f"{total_get:.2f} m³")
+        
+        with col_total3:
+            net_flow = summary_per_tank['Net Flow (m³)'].sum()
+            st.metric("Net Flow", f"{net_flow:.2f} m³", delta=f"{net_flow:.2f}")
+        
+        # Additional statistics if level_in_range exists
+        if 'level_in_range' in df.columns:
+            st.markdown("---")
+            st.markdown("**Level Compliance:**")
+            
+            # Calculate compliance per tank
+            compliance_stats = df.groupby('tank_id').agg({
+                'level_in_range': ['sum', 'count']
+            }).reset_index()
+            compliance_stats.columns = ['Tank ID', 'In Range Count', 'Total Records']
+            compliance_stats['Compliance %'] = (
+                compliance_stats['In Range Count'] / compliance_stats['Total Records'] * 100
+            ).round(2)
+            
+            st.dataframe(compliance_stats, use_container_width=True)
+            
+            # Overall compliance
+            overall_compliance = (df['level_in_range'].sum() / len(df) * 100)
+            st.metric("Overall Level Compliance", f"{overall_compliance:.2f}%")
 def main():
     st.set_page_config(
         page_title="IndusSim Tank Simulation Dashboard",
