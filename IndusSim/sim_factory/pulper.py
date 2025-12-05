@@ -82,8 +82,8 @@ class Pulper(FluidContainer):
 
                 if free_capacity <= eps:
                     continue  # 这个 tank 现在没空间
-
-                planned = tank.in_flow_rate * dt
+                flow_rate = self.link_flow_rates[tank.id]
+                planned = flow_rate * dt
                 volume_to_put = min(planned, free_capacity, remaining)
 
                 if volume_to_put <= eps:

@@ -15,6 +15,7 @@ class FluidContainer:
         self.id = device_id
         self.capacity = capacity
         self.sim_settings = sim_settings
+        self.link_flow_rates = {} # downstream
 
     def __repr__(self):
         return f"{self.__class__.__name__}(id={self.id!r}, capacity={self.capacity})"

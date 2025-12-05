@@ -91,23 +91,34 @@ class Tank(FluidContainer):
         self.linked_tanks = linked_tanks or []
 
 
-    def put(self, source_id, volume: float):
+    def put(self, source_id, volume: float, source:'Tank' = None):
         """
         Public API: start a process to put `volume` m³ into the tank.
         Caller typically: yield tank.put(volume)
         """
         self._reserve_inflow(volume)
-        return self.env.process(self._put_process(source_id=source_id, volume=volume))
+        return self.env.process(self._put_process(source_id=source_id, volume=volume, source=source))
 
-    def _put_process(self, source_id, volume: float):
+    def _put_process(self, source_id, volume: float, source: 'Tank'):
         dt = self.sim_settings.pipe_flow_dt
-
-        yield self.env.timeout(dt)
+        if source is None:
+            yield self.env.timeout(dt)
         current_time = self.sim_settings.get_current_time(self.env.now)
 
         log(f'[{current_time}] {source_id} start put to tank {self.id} with volume {volume} m³ with level {self.container.level}.')
         level_after = self.container.level + volume
-        yield self.container.put(volume)
+        if source is None:
+            yield self.container.put(volume)
+        else:
+            yield self.env.all_of([source.container.get(volume), self.container.put(volume)])
+            self.tank_recorder.record(source.id, self.id, 'get',
+                                      volume,
+                                      current_time,
+                                      source.maximum_level_volume,
+                                      source.minimum_level_volume,
+                                      source.container.level,
+                                      source.env.now,
+                                      source.capacity)
         self._release_inflow(volume)
 
         self.volume_available_event.succeed()
@@ -125,6 +136,7 @@ class Tank(FluidContainer):
                                   level_after,
                                   self.env.now,
                                   self.capacity)
+        self.get()
         return
 
 
@@ -181,7 +193,43 @@ class Tank(FluidContainer):
         dt = self.sim_settings.pipe_flow_dt
 
         if self.linked_tanks:
+
+
+            level_now = self.container.level
+            available_for_out = max(0.0, level_now - self.minimum_level_volume)
+            if available_for_out <= 1e-6:
+                # 液位太低，不出流，等上游补浆
+                yield self.volume_available_event
+            procs = []
+            level_now = self.container.level
+            available_for_out = max(0.0, level_now - self.minimum_level_volume)
+            expected_remain = available_for_out
+
             current_time = self.sim_settings.get_current_time(self.env.now)
+            log(f"[{current_time}] Tank {self.id} linked tanks: {self.linked_tanks}")
+            for tank in self.linked_tanks:
+                free_capacity = tank.get_plannable_free_capacity()
+                if free_capacity <= 1e-6:
+                    continue
+                flow_rate = self.link_flow_rates[tank.id]
+                planned = flow_rate * dt
+                volume_to_put = min(planned, free_capacity, expected_remain)
+                if volume_to_put <= 1e-6:
+                    continue
+                current_time = self.sim_settings.get_current_time(self.env.now)
+                log(
+                    f"[{current_time}] Tank {self.id} plan to get {volume_to_put:.3f} m³ "
+                    f"plan to send to tank {tank.id} (free={free_capacity:.3f} m³, source tank {self.id} level={self.container.level:.3f} m³)."
+                )
+
+                put_to_target_tank = tank.put(self.id, volume_to_put, self)
+                expected_remain -= volume_to_put
+                procs.append(put_to_target_tank)
+
+            if procs:
+                # 有实际排浆动作 → 等这一“轮”所有 put 完成
+                yield self.env.all_of(procs)
+
 
         else:
 
@@ -230,11 +278,12 @@ class Tank(FluidContainer):
                 yield self.env.timeout(dt)
 
     def init_process(self):
-
-        self.get()
+        pass
+        #self.get()
 
     def __str__(self):
-        return f"Tank(id={self.id}, capacity={self.capacity} m³, upper_level_volume={self.maximum_level_volume} m³, lower_level_volume={self.minimum_level_volume} m³, init_volume={self.container.level} m³)"
+        return (f"Tank(id={self.id}, capacity={self.capacity} m³, upper_level_volume={self.maximum_level_volume} m³, lower_level_volume={self.minimum_level_volume} m³, "
+                f"current_volume={self.container.level} m³)")
 
     def __repr__(self):
         return self.__str__()
@@ -281,7 +330,7 @@ class TankManager:
             #continue
             tank.init_process()
 
-        #self.env.process(self.monitor())
+        self.env.process(self.monitor())
     def monitor(self):
         """
         Monitor tank level every (pipe_flow_dt + 0.1) seconds.

@@ -717,7 +717,11 @@ def main():
         page_title="IndusSim Tank Simulation Dashboard",
         layout="wide",
     )
-
+    # Workflow Diagram（放在 Overview 页上方也行，这里先保持统一）
+    image_path = os.path.join(os.path.dirname(__file__), 'config', 'new_pulp_workflow.png')
+    if os.path.exists(image_path):
+        with st.expander("System Workflow Diagram", expanded=True):
+            st.image(image_path, caption="Pulp Production Workflow", use_container_width=True)
     # Title with refresh button
     col_title, col_refresh = st.columns([5, 1])
 

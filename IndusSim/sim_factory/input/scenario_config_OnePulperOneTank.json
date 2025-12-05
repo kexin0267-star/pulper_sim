@@ -29,7 +29,7 @@
             "count": 1,
             "capacity": 5.0,
             "in_flow_rate": 1.2,
-            "out_flow_rate": 1.0,
+            "out_flow_rate": 0.0,
             "min_level": 0.0,
             "max_level": 1.0,
             "init_volume": 0.0
@@ -39,11 +39,13 @@
     "links": [
         {
             "from": "CQSJ1",
-            "to": "CQMQ1"
+            "to": "CQMQ1",
+            "flow_rate": 1.5
         },
         {
             "from": "CQMQ1",
-            "to": "CQMH1"
+            "to": "CQMH1",
+            "flow_rate": 1.3
         }
     ]
 }

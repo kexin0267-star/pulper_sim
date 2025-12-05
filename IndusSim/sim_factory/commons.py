@@ -1,15 +1,15 @@
-from dataclasses import dataclass
-from typing import List, Tuple
+import json
+from typing import Tuple, List
 from sim_time import SimTime
 
-from dataclasses import dataclass, field
-from typing import List
+from dataclasses import dataclass
 
 
 @dataclass
 class LinkConfig:
     from_id: str
     to_id: str
+    flow_rate: float
 
 
 @dataclass
@@ -48,7 +48,7 @@ class ScenarioConfig:
     links: List[LinkConfig]
 
 
-import json
+
 
 def load_scenario_config_from_json(path: str) -> ScenarioConfig:
     with open(path, "r", encoding="utf-8") as f:

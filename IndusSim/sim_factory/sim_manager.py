@@ -43,11 +43,14 @@ class SimManager:
         # === LINK WIRING: 根据 scenario_links 做 from -> [to...] 绑定 ===
         # 支持多条 link 指向同一个 from_id
         links_by_from: dict[str, list[FluidContainer]] = {}
-
-        for link in getattr(self.sim_setting, "scenario_links", []):
+        flow_rates_cache = {}
+        for link in self.sim_setting.scenario_links:
             from_id = link.from_id
-            to_id = link.to_id
+            if from_id not in flow_rates_cache:
+                flow_rates_cache[from_id] = {}
 
+            to_id = link.to_id
+            flow_rates_cache[from_id][to_id] =  link.flow_rate
             from_inst = self.instance_dict.get(from_id)
             to_inst = self.instance_dict.get(to_id)
 
@@ -62,7 +65,12 @@ class SimManager:
             from_inst = self.instance_dict[from_id]
             try:
                 from_inst.set_linked_container(targets)
-                log(f"[LINK] {from_id} -> {[t.id for t in targets]} established.")
+                link_flow_rates = flow_rates_cache[from_id]
+                # 如果实例上没有这个属性就加一个
+                if not hasattr(from_inst, "link_flow_rates"):
+                    from_inst.link_flow_rates = {}
+                from_inst.link_flow_rates.update(link_flow_rates)
+                log(f"[LINK] {from_id} -> {[t.id for t in targets]} with flow_rates={link_flow_rates} established.")
             except NotImplementedError as e:
                 log(f"[WARN] Instance {from_id} does not support set_linked_container: {e}")
 
