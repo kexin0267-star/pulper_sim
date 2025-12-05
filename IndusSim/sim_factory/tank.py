@@ -1,58 +1,12 @@
 import os
 from typing import List
-from commons import TankConfig, LevelThreshold
+from commons import TankConfig, LevelThreshold, TankRecorder
 from sim_settings import SimSetting
 import simpy
 import pandas as pd
 from logger import log
 from fluid_container import FluidContainer
 
-class TankRecorder:
-    def __init__(self):
-        # Columns: tank_id, action, volume, timestamp
-        self.records = []
-
-    def record(self, tank_id,
-               source_id,
-               action,
-               volume,
-               timestamp,
-               max_volume,
-               min_volume,
-               current_level,
-               sim_time,
-               capacity
-               ):
-        self.records.append({
-            'tank_id': tank_id,
-            'source_id': source_id,
-            'action': action,
-            'volume': volume,
-            'timestamp': timestamp,
-            'max_volume': max_volume,
-            'min_volume': min_volume,
-            'current_level': current_level,
-            'sim_time': sim_time,
-            'capacity': capacity
-        })
-
-    def to_dataframe(self):
-        return pd.DataFrame(self.records)
-
-    def save(self, filename):
-        """
-        Save the recorded tank data to a CSV file in the input/ directory.
-
-        :param filename: Name of the CSV file to save (string)
-        """
-        df = self.to_dataframe()
-        if 'source_id' in df.columns and False:
-            df = df.drop(columns=['source_id'])
-        if not filename.endswith('.csv'):
-            filename += '.csv'
-
-        path = os.path.join(os.path.dirname(__file__), 'output',filename)
-        df.to_csv(path, index=False)
 
 class Tank(FluidContainer):
     def __init__(self, sim_settings: SimSetting,

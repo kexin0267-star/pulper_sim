@@ -4,7 +4,7 @@ from typing import List
 
 from simpy.core import SimTime
 from sim_settings import SimSetting
-from commons import PulperConfig, PulperStatus
+from commons import PulperConfig, PulperStatus, TankRecorder
 from custom_store import CustomStore
 import simpy
 from tank import Tank
@@ -31,6 +31,7 @@ class Pulper(FluidContainer):
         self.last_end_time = None
         self.status = PulperStatus.OFF
         self.cool_down_time = config.cool_down_time
+        self.current_volume = None
 
     def set_linked_container(self,  linked_containers: List[Tank]):
         self.linked_tanks = linked_containers
@@ -51,6 +52,9 @@ class Pulper(FluidContainer):
 
         pulper_store.put(self)
 
+    def set_current_volume(self, volume: float):
+        self.current_volume = volume
+
     def get(self, volume: float):
         return self.env.process(self._get_process(volume=volume))
 
@@ -70,6 +74,7 @@ class Pulper(FluidContainer):
         eps = 1e-6
 
         while remaining > eps:
+            self.set_current_volume(remaining)
             procs = []
 
             # 计算每个 tank 当前剩余空间
@@ -158,18 +163,62 @@ class Pulper(FluidContainer):
     def __repr__(self):
         return self.__str__()
 
+    def set_tank_recorder(self, tank_recorder: TankRecorder):
+        self.tank_recorder = tank_recorder
+
 
 class PulperStationManager:
-    def __init__(self, 
-    env: simpy.Environment, 
-    pulper_store: CustomStore,
-    sim_settings: SimSetting = None):
+    def __init__(self,
+                 env: simpy.Environment,
+                 pulpers: List[Pulper],
+                 sim_settings: SimSetting = None):
         self.env = env
-        self.pulper_store = pulper_store
+        self.pulpers = pulpers
+        self.pulper_store = CustomStore(self.env, capacity=len(self.pulpers))
+        for pulper in self.pulpers:
+            self.pulper_store.put(pulper)
         self.sim_settings = sim_settings
+        self.tank_recorder = TankRecorder()
 
     def init_process(self):
         self.env.process(self.run())
+        self.env.process(self.monitor())
+
+    def monitor(self):
+        """
+        Monitor tank level every (pipe_flow_dt + 0.1) seconds.
+        If dt = 1.0 -> monitor at 0.1, 1.1, 2.1, 3.1 ...
+        """
+        dt = self.sim_settings.pipe_flow_dt
+        offset = 0.1
+        yield self.env.timeout(15*60)
+        # wait offset from time 0
+        yield self.env.timeout(offset)
+
+        while True:
+            current_time = self.sim_settings.get_current_time(self.env.now)
+
+            for pulper in self.pulpers:
+                level = pulper.current_volume
+                log(f"[{current_time}] LEVEL MONITOR | Tank {pulper.id}: {level:.3f} m³")
+
+                # optionally record into recorder
+                self.tank_recorder.record(
+                    tank_id=pulper.id,
+                    source_id="monitor",
+                    action="monitor",
+                    volume=0.0,
+                    timestamp=current_time,
+                    max_volume=pulper.capacity,
+                    min_volume=0.0,
+                    current_level=level,
+                    sim_time=self.env.now,
+                    capacity=pulper.capacity,
+                )
+                x=3
+
+            # wait next cycle
+            yield self.env.timeout(dt)
 
     def run(self):
         # start pulping

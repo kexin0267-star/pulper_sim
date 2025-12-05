@@ -1,5 +1,5 @@
 import shutil
-
+import pandas as pd
 from tank import TankManager
 from sim_settings import *
 from pulper import *
@@ -74,13 +74,11 @@ class SimManager:
             except NotImplementedError as e:
                 log(f"[WARN] Instance {from_id} does not support set_linked_container: {e}")
 
-        self.pulper_store = CustomStore(self.env, capacity=len(self.pulper_instances))
-        for pulper in self.pulper_instances:
-            self.pulper_store.put(pulper)
+
         
         self.pulper_station_manager = PulperStationManager(
         env=self.env, 
-        pulper_store=self.pulper_store,
+        pulpers=self.pulper_instances,
         sim_settings=self.sim_setting)
 
         self.tank_manager = TankManager(self.tank_instances)
@@ -93,6 +91,35 @@ class SimManager:
 
     def run(self):
         self.env.run(until=16*60)
+
+    def merge_recorders(self) -> pd.DataFrame:
+        """
+        Merge tank recorder and pulper recorder into a single DataFrame.
+        Adds a 'device_type' column to distinguish rows.
+        """
+        # Tank side
+        tank_recorder = self.tank_manager.tank_recorder
+        tank_df = tank_recorder.to_dataframe().copy()
+        if not tank_df.empty:
+            tank_df["device_type"] = "tank"
+
+        # Pulper side
+        pulper_recorder = self.pulper_station_manager.tank_recorder
+        pulper_df = pulper_recorder.to_dataframe().copy()
+        if not pulper_df.empty:
+            pulper_df["device_type"] = "pulper"
+
+        # Concatenate
+        if not tank_df.empty and not pulper_df.empty:
+            merged = pd.concat([tank_df, pulper_df], ignore_index=True)
+        elif not tank_df.empty:
+            merged = tank_df
+        elif not pulper_df.empty:
+            merged = pulper_df
+        else:
+            merged = pd.DataFrame()
+
+        return merged
 
     def show_info(self):
                  # show pulper instances
@@ -124,8 +151,17 @@ class SimManager:
             tank_recorder = self.tank_manager.tank_recorder
             log("Tank Recorder:")
             log(tank_recorder.to_dataframe())
-            tank_log_filename = f"tank_recorder_{self.sim_setting.scenario_value}_{datetime.now().strftime('%Y%m%d_%H%M')}"
-            tank_recorder.save(tank_log_filename)
+
+            # === NEW: merge tank & pulper recorder ===
+            merged_df = self.merge_recorders()
+            log("Merged Recorder (tank + pulper):")
+            log(merged_df)
+
+            merged_log_filename = f"tank_recorder_{self.sim_setting.scenario_value}_{datetime.now().strftime('%Y%m%d_%H%M')}.csv"
+            merged_path = os.path.join(output_dir, merged_log_filename)
+            merged_df.to_csv(merged_path, index=False)
+            log(f"[INFO] Saved merged recorder to {merged_path}")
+
             output_dir = os.path.join(os.path.dirname(__file__), "output")
             scenario_info = {
                 "current_scenario": self.sim_setting.scenario_value,
