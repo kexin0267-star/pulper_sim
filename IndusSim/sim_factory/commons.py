@@ -7,6 +7,12 @@ from typing import List
 
 
 @dataclass
+class LinkConfig:
+    from_id: str
+    to_id: str
+
+
+@dataclass
 class PulperParams:
     """
     High-level pulper parameters as loaded from JSON.
@@ -34,12 +40,13 @@ class TankParams:
     max_level: float = 1.0
     init_volume: float = 0.0   # m³, default 0
 
-
 @dataclass
 class ScenarioConfig:
     scenario_name: str
-    pulpers: PulperParams
-    tanks: TankParams
+    pulpers: List[PulperParams]
+    tanks: List[TankParams]
+    links: List[LinkConfig]
+
 
 import json
 
@@ -49,11 +56,11 @@ def load_scenario_config_from_json(path: str) -> ScenarioConfig:
 
     pulpers = [
         PulperParams(
-            device_id_prefix=p.get("device_id_prefix", "CQSJ"),
-            count=p.get("count", 1),
+            device_id_prefix=p["device_id_prefix"],
+            count=p["count"],
             process_time=p["process_time"],
             capacity=p["capacity"],
-            power=p["power"],
+            power=p["power"]
         )
         for p in raw.get("pulpers", [])
     ]
@@ -61,21 +68,31 @@ def load_scenario_config_from_json(path: str) -> ScenarioConfig:
     tanks = [
         TankParams(
             position=t["position"],
+            device_id_prefix=t["device_id_prefix"],
             count=t["count"],
             capacity=t["capacity"],
             in_flow_rate=t["in_flow_rate"],
             out_flow_rate=t["out_flow_rate"],
-            min_level=t.get("min_level", 0.0),
-            max_level=t.get("max_level", 1.0),
-            init_volume=t.get("init_volume", 0.0),
+            min_level=t["min_level"],
+            max_level=t["max_level"],
+            init_volume=t["init_volume"]
         )
         for t in raw.get("tanks", [])
+    ]
+
+    links = [
+        LinkConfig(
+            from_id=link["from"],
+            to_id=link["to"],
+        )
+        for link in raw.get("links", [])
     ]
 
     return ScenarioConfig(
         scenario_name=raw["scenario_name"],
         pulpers=pulpers,
         tanks=tanks,
+        links=links,
     )
 
 

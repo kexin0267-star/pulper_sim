@@ -96,47 +96,19 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
     # Run Simulation Button in Sidebar
     st.sidebar.markdown("---")
     st.sidebar.markdown("### ▶️ Run Simulation")
-    
+
     if st.sidebar.button("Run Simulation", key="run_sim_sidebar", use_container_width=True, type="primary"):
         try:
             with st.spinner("🔄 Running simulation..."):
                 sim_start, sim_end = time_loader()
-                
-                # Build ScenarioConfig from nested dict
-                pulpers_cfg = config_data.get("pulpers", {})
-                tanks_cfg = config_data.get("tanks", {})
-                
-                pulper_params = PulperParams(
-                    count=pulpers_cfg.get("count", 1),
-                    device_id_prefix=pulpers_cfg.get("device_id_prefix", "CQSJ"),
-                    process_time=pulpers_cfg.get("process_time", 900),
-                    capacity=pulpers_cfg.get("capacity", 10.0),
-                    power=pulpers_cfg.get("power", 10.0),
-                )
 
-                tank_params = TankParams(
-                    position=tanks_cfg.get("position", "mo_qian"),
-                    device_id_prefix=tanks_cfg.get("device_id_prefix", "CQMQ"),
-                    count=tanks_cfg.get("count", 1),
-                    capacity=tanks_cfg.get("capacity", 3.0),
-                    in_flow_rate=tanks_cfg.get("in_flow_rate", 1.0),
-                    out_flow_rate=tanks_cfg.get("out_flow_rate", 1.0),
-                    min_level=tanks_cfg.get("min_level", 0.0),
-                    max_level=tanks_cfg.get("max_level", 1.0),
-                    init_volume=tanks_cfg.get("init_volume", 0.0),
-                )
+                # ✅ 直接用 SimSetting 的 JSON 加载函数，避免这里再手工解析
+                from os.path import basename
+                scenario_filename = basename(scenario_path)
 
-                scenario_config = ScenarioConfig(
-                    scenario_name=config_data["scenario_name"],
-                    pulpers=pulper_params,
-                    tanks=tank_params,
-                )
-
-                # Initialize simulation
                 setting = SimSetting(sim_start, sim_end)
-                setting.load_scenario(scenario_config)
+                setting.load_scenario_from_file(scenario_filename)
 
-                # Run simulation
                 sim_manager = SimManager(setting)
                 sim_manager.run()
                 sim_manager.show_info()
@@ -144,7 +116,7 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
                 st.sidebar.success("✅ Simulation completed!")
                 st.sidebar.info(f"📁 Output: `{output_dir}`")
                 st.rerun()
-                
+
         except Exception as e:
             st.sidebar.error(f"❌ Simulation failed: {str(e)}")
             with st.sidebar.expander("Show error details"):
@@ -174,8 +146,9 @@ def page_simulation_dashboard(csv_path: str):
 
     with tab3:
         page_raw_table(df_filtered)
+
 def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, input_dir: str, scenario_label: str):
-    """Display scenario config editor on main page based on NEW nested format."""
+    """Display scenario config editor on main page (compatible with pulpers[] / tanks[])."""
 
     st.subheader("⚙️ Scenario Configuration Editor")
 
@@ -185,31 +158,48 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
     st.info(f"Editing: `{os.path.basename(scenario_path)}`")
 
     # ---- Ensure nested structures exist ----
-    pulpers_cfg = config_data.get("pulpers", {})
-    if not pulpers_cfg:
-        pulpers_cfg = {
+    # pulpers: 支持两种格式：
+    # 1) 旧版: { ... }
+    # 2) 新版: [ { ... }, ... ]
+    pulpers_raw = config_data.get("pulpers", [])
+    if isinstance(pulpers_raw, list):
+        pulpers_list = pulpers_raw
+    else:
+        pulpers_list = [pulpers_raw] if pulpers_raw else []
+
+    if not pulpers_list:
+        pulpers_list = [{
             "count": 1,
             "device_id_prefix": "CQSJ",
             "process_time": 900,
             "capacity": 10.0,
             "power": 10.0,
-        }
-    config_data["pulpers"] = pulpers_cfg
+        }]
+    # 目前 UI 只编辑第一个 pulper 类型
+    pulpers_cfg = pulpers_list[0]
 
-    tanks_cfg = config_data.get("tanks", {})
-    if not tanks_cfg:
-        tanks_cfg = {
+    # tanks: 同理，支持 list / dict；目前 UI 只编辑第一个 tank 类型
+    tanks_raw = config_data.get("tanks", [])
+    if isinstance(tanks_raw, list):
+        tanks_list = tanks_raw
+    else:
+        tanks_list = [tanks_raw] if tanks_raw else []
+
+    if not tanks_list:
+        tanks_list = [{
             "position": "mo_qian",
+            "device_id_prefix": "CQMQ",
             "count": 1,
             "capacity": 3.0,
             "in_flow_rate": 1.0,
             "out_flow_rate": 1.0,
             "min_level": 0.0,
             "max_level": 1.0,
-        }
-    config_data["tanks"] = tanks_cfg
+            "init_volume": 0.0,
+        }]
+    tanks_cfg = tanks_list[0]
 
-    # Layout
+    # ---- Layout ----
     col1, col2 = st.columns(2)
 
     # ===== LEFT: Basic + Pulper =====
@@ -245,16 +235,16 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             "Pulper ID Prefix",
             value=pulpers_cfg.get("device_id_prefix", "CQSJ"),
             key=f"{scenario_label}_pulper_prefix",
-            help="Prefix for pulper device IDs (e.g. CQSJ → CQSJ1, CQSJ2...)",
+            help="Prefix for pulper device IDs (e.g. CQSJ → CQSJ_1, CQSJ_2...)",
         )
 
         pulpers_cfg["process_time"] = st.number_input(
-            "Pulper Process Time (seconds)",
+            "Process Time per Batch (sec)",
             min_value=1,
-            max_value=10000,
+            max_value=36000,
             value=int(pulpers_cfg.get("process_time", 900)),
             key=f"{scenario_label}_pulper_process_time",
-            help="Time required for one pulper batch",
+            help="Time required for one pulping batch (seconds)",
         )
 
         pulpers_cfg["capacity"] = st.number_input(
@@ -264,7 +254,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             value=float(pulpers_cfg.get("capacity", 10.0)),
             key=f"{scenario_label}_pulper_capacity",
             format="%.2f",
-            help="Volume processed per batch",
+            help="Volume of pulp produced per batch",
         )
 
         pulpers_cfg["power"] = st.number_input(
@@ -274,23 +264,18 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             value=float(pulpers_cfg.get("power", 10.0)),
             key=f"{scenario_label}_pulper_power",
             format="%.2f",
-            help="Power consumption per pulper",
+            help="Rated power of the pulper in kW",
         )
 
     # ===== RIGHT: Tank =====
     with col2:
-        st.markdown("#### 🛢 Tank Parameters")
-
-        # For now positions are simple strings; you can later wire to TankPosition Enum
-        position_options = ["mo_qian", "mo_hou"]
-        current_position = tanks_cfg.get("position", "mo_qian")
-        if current_position not in position_options:
-            current_position = "mo_qian"
+        st.markdown("#### 🏞 Tank Parameters")
 
         tanks_cfg["position"] = st.selectbox(
             "Tank Position",
-            options=position_options,
-            index=position_options.index(current_position),
+            options=["mo_qian", "mo_hou"],
+            index=["mo_qian", "mo_hou"].index(tanks_cfg.get("position", "mo_qian"))
+            if tanks_cfg.get("position", "mo_qian") in ["mo_qian", "mo_hou"] else 0,
             key=f"{scenario_label}_tank_position",
             help="Logical tank position (e.g. mo_qian = 磨前池, mo_hou = 磨后池)",
         )
@@ -299,7 +284,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             "Tank ID Prefix",
             value=tanks_cfg.get("device_id_prefix", "CQMQ"),
             key=f"{scenario_label}_tank_prefix",
-            help="Prefix for tank IDs (e.g. CQMQ → CQMQ1, CQMQ2...)",
+            help="Prefix for tank IDs (e.g. CQMQ → CQMQ_1, CQMQ_2...)",
         )
 
         tanks_cfg["count"] = st.number_input(
@@ -374,29 +359,23 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             )
         )
 
-    # Re-assign nested configs (in case they were created locally)
-    config_data["pulpers"] = pulpers_cfg
-    config_data["tanks"] = tanks_cfg
-
+    # ---- Save Button ----
     st.markdown("---")
+    col_save, col_dummy = st.columns([1, 3])
+    with col_save:
+        if st.button("💾 Save Configuration", use_container_width=True, key=f"{scenario_label}_save_cfg"):
+            # 写回 list 的第一个元素，并保存到文件
+            pulpers_list[0] = pulpers_cfg
+            tanks_list[0] = tanks_cfg
+            config_data["pulpers"] = pulpers_list
+            config_data["tanks"] = tanks_list
 
-    st.markdown("---")
-
-    # ===== Save Button Only =====
-    col_btn1, col_btn2 = st.columns([1, 4])
-
-    # Save config back to JSON file
-    with col_btn1:
-        if st.button("💾 Save Config", key=f"save_config_{scenario_label}", use_container_width=True):
             try:
-                with open(scenario_path, 'w') as f:
-                    json.dump(config_data, f, indent=4)
-                st.success("✅ Configuration saved successfully!")
+                with open(scenario_path, "w", encoding="utf-8") as f:
+                    json.dump(config_data, f, indent=4, ensure_ascii=False)
+                st.success("✅ Configuration saved successfully.")
             except Exception as e:
-                st.error(f"❌ Error saving config: {e}")
-    
-    with col_btn2:
-        st.info("💡 Tip: Use the 'Run Simulation' button in the sidebar to run with current settings")
+                st.error(f"❌ Failed to save configuration: {e}")
 
 def tank_and_action_filters(df: pd.DataFrame):
     # Tank 过滤
@@ -423,7 +402,7 @@ def tank_and_action_filters(df: pd.DataFrame):
             options=source_ids,
             default=source_ids
         )
-    
+
         df = df[df["source_id"].isin(selected_sources)]
 
     return df

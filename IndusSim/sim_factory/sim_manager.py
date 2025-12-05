@@ -15,13 +15,57 @@ class SimManager:
         """
         self.sim_setting = sim_setting
         self.env = simpy.Environment()
+        self.instance_dict = {}
+
         self.tank_instances = []
         for sample_tank_config in self.sim_setting.tank_configs:
-            self.tank_instances.append(Tank(sim_settings=self.sim_setting, config=sample_tank_config, env=self.env))
+            tank = Tank(
+                sim_settings=self.sim_setting,
+                config=sample_tank_config,
+                env=self.env
+            )
+            self.tank_instances.append(tank)
+            self.instance_dict[tank.id] = tank
+
+        # === PULPER 实例化 ===
         self.pulper_instances = []
         for sample_pulper_config in self.sim_setting.pulper_configs:
-            self.pulper_instances.append(Pulper(sim_settings=self.sim_setting, config=sample_pulper_config,
-                                                env=self.env, linked_tanks=self.tank_instances))
+            pulper = Pulper(
+                sim_settings=self.sim_setting,
+                config=sample_pulper_config,
+                env=self.env,
+                #linked_tanks=self.tank_instances  # 暂时保持原逻辑：都连到所有 tank
+            )
+            self.pulper_instances.append(pulper)
+            # 记录到字典：比如 CQSJ_1
+            self.instance_dict[pulper.id] = pulper
+
+        # === LINK WIRING: 根据 scenario_links 做 from -> [to...] 绑定 ===
+        # 支持多条 link 指向同一个 from_id
+        links_by_from: dict[str, list[FluidContainer]] = {}
+
+        for link in getattr(self.sim_setting, "scenario_links", []):
+            from_id = link.from_id
+            to_id = link.to_id
+
+            from_inst = self.instance_dict.get(from_id)
+            to_inst = self.instance_dict.get(to_id)
+
+            if from_inst is None or to_inst is None:
+                log(f"[WARN] Invalid link: {from_id} -> {to_id}, instance not found.")
+                continue
+
+            links_by_from.setdefault(from_id, []).append(to_inst)
+
+            # 对每个 from 实例调用 set_linked_container([...])
+        for from_id, targets in links_by_from.items():
+            from_inst = self.instance_dict[from_id]
+            try:
+                from_inst.set_linked_container(targets)
+                log(f"[LINK] {from_id} -> {[t.id for t in targets]} established.")
+            except NotImplementedError as e:
+                log(f"[WARN] Instance {from_id} does not support set_linked_container: {e}")
+
         self.pulper_store = CustomStore(self.env, capacity=len(self.pulper_instances))
         for pulper in self.pulper_instances:
             self.pulper_store.put(pulper)
@@ -91,7 +135,7 @@ if __name__ == "__main__":
 
 
     sim_start, sim_end = time_loader()
-    scenario = Scenario.OnePulperTwoTanks.value
+    scenario = Scenario.OnePulperOneTank.value
     setting = SimSetting(sim_start, sim_end)
     setting.load_scenario_from_file(f'scenario_config_{scenario}.json')
     get_logger(filename=setting.scenario_value)

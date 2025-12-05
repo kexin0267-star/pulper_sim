@@ -12,10 +12,10 @@ from logger import log
 from fluid_container import FluidContainer
 
 class Pulper(FluidContainer):
-    def __init__(self, config: PulperConfig, 
-    sim_settings: SimSetting,
-    env: simpy.Environment = None,
-    linked_tanks: List[Tank] = None):
+    def __init__(self, config: PulperConfig,
+                 sim_settings: SimSetting,
+                 env: simpy.Environment = None,
+                 linked_containers: List[Tank] = None):
 
         super().__init__(device_id=config.device_id, capacity=config.capacity, sim_settings=sim_settings)
 
@@ -26,12 +26,14 @@ class Pulper(FluidContainer):
         self.power = config.power       # in kW
 
         self.env = env
-        self.linked_tanks = linked_tanks
+        self.linked_tanks = linked_containers
         self.last_start_time = None
         self.last_end_time = None
         self.status = PulperStatus.OFF
         self.cool_down_time = config.cool_down_time
 
+    def set_linked_container(self,  linked_containers: List[Tank]):
+        self.linked_tanks = linked_containers
 
     def pulp_making(self, pulper_store: CustomStore):
         current_time = self.sim_settings.get_current_time(self.env.now)

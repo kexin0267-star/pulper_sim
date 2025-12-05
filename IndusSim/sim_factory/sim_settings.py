@@ -9,7 +9,19 @@ from enum import Enum
 from collections import namedtuple
 from logger import log
 from commons import MachineCount, TankPosition
-from commons import ScenarioConfig, PulperParams, TankParams  # adjust import path if needed
+
+from commons import (
+    PulperConfig,
+    TankConfig,
+    Scenario,
+    ScenarioConfig,
+    PulperParams,
+    TankParams,
+    MachineCount,
+    TankPosition,
+    LinkConfig,
+    load_scenario_config_from_json,  # 👈 新增：直接复用 commons 里的解析函数
+)
 # Define the named tuple for device data
 DeviceData = namedtuple('DeviceData', ['id', 'type', 'params'])
 
@@ -52,39 +64,55 @@ class SimSetting:
 
 
         self.nb_moqian_tanks = 1
+        self.nb_mohou_tanks = 1
         self.nb_changxian_pulpers = 1
 
         self.pulper_configs = []
         self.tank_configs = []
+        self.scenario_links: list[LinkConfig] = []
 
     def load_scenario_from_file(self, scenario_json_file: str):
         raw = ConfigLoader('input', scenario_json_file).load()  # dict
 
-        pulpers = PulperParams(
-            count=raw["pulpers"]["count"],
-            device_id_prefix=raw["pulpers"]["device_id_prefix"],
-            process_time=raw["pulpers"]["process_time"],
-            capacity=raw["pulpers"]["capacity"],
-            power=raw["pulpers"]["power"],
-        )
+        pulpers = [
+            PulperParams(
+                count=p["count"],
+                device_id_prefix=p["device_id_prefix"],
+                process_time=p["process_time"],
+                capacity=p["capacity"],
+                power=p["power"],
+            )
+            for p in raw.get("pulpers", [])
+        ]
 
-        tanks = TankParams(
-            position=raw["tanks"]["position"],
-            device_id_prefix=raw["tanks"]["device_id_prefix"],
-            count=raw["tanks"]["count"],
-            capacity=raw["tanks"]["capacity"],
-            in_flow_rate=raw["tanks"]["in_flow_rate"],
-            out_flow_rate=raw["tanks"]["out_flow_rate"],
-            min_level=raw["tanks"].get("min_level", 0.0),
-            max_level=raw["tanks"].get("max_level", 1.0),
-            init_volume=raw["tanks"].get("init_volume", 0.0),
+        tanks = [
+            TankParams(
+                position=t["position"],
+                device_id_prefix=t["device_id_prefix"],
+                count=t["count"],
+                capacity=t["capacity"],
+                in_flow_rate=t["in_flow_rate"],
+                out_flow_rate=t["out_flow_rate"],
+                min_level=t.get("min_level", 0.0),
+                max_level=t.get("max_level", 1.0),
+                init_volume=t.get("init_volume", 0.0),
+            )
+            for t in raw.get("tanks", [])
+        ]
 
-        )
+        links = [
+            LinkConfig(
+                from_id=link["from"],
+                to_id=link["to"],
+            )
+            for link in raw.get("links", [])
+        ]
 
         scenario_config = ScenarioConfig(
             scenario_name=raw["scenario_name"],
             pulpers=pulpers,
             tanks=tanks,
+            links=links,
         )
 
         self.load_scenario(scenario_config)
@@ -103,102 +131,53 @@ class SimSetting:
                 return scenario
         raise ValueError(f"Unknown scenario value: {scenario_value}")
 
-    def load_scenario_old(self, scenario_config: ScenarioConfig):
-        self.scenario_value = scenario_config.scenario_name
-        self.nb_moqian_tanks = scenario_config.nb_moqian_tanks
-        self.nb_changxian_pulpers = scenario_config.nb_changxian_pulper
-        sample_process_time = scenario_config.pulper_process_time  # in seconds
-        sample_start = (self.sim_start_time.get_time_by_offset(offset=12 * 10))
-        sample_end = (sample_start.get_time_by_offset(offset=sample_process_time))
-        sample_pulper_id_prefix = "CQSJ"  # 长纤碎浆机
-
-        for i in range(self.nb_changxian_pulpers):
-            sample_pulper_id = sample_pulper_id_prefix + str(i)
-            sample_pulper_config = PulperConfig(
-                device_id=sample_pulper_id,
-                shifts=[(sample_start, sample_end)],
-                dry_weights=[2],  # tons
-                process_time=sample_process_time,  # in seconds
-                capacity=scenario_config.pulper_capacity,  # m³
-                power=scenario_config.pulper_power,  # kW
-                cool_down_time=150  # in seconds 2 and half mins
-            )
-            self.pulper_configs.append(sample_pulper_config)
-
-        sample_tank_id_prefix = "CQMQ"
-        for i in range(self.nb_moqian_tanks):
-            sample_tank_id = sample_tank_id_prefix + str(i + 1)
-            sample_tank_init_volume = 0  # m³
-            sample_tank_config = TankConfig(
-                device_id=sample_tank_id,
-                capacity=scenario_config.mo_qian_tank_capacity,  # m³
-                in_flow_rate=scenario_config.tank_in_flow_rate,  # m³/s
-                out_flow_rate=scenario_config.tank_out_flow_rate,  # m³/s
-                init_volume=sample_tank_init_volume,  # m³
-                tank_position=TankPosition.MO_QIAN,
-                machine_count=MachineCount.ONE
-            )
-            self.tank_configs.append(sample_tank_config)
-
-        self.pipe_flow_dt = 1  # 1sec per flow simulation
     def load_scenario(self, scenario_config: ScenarioConfig):
 
         self.scenario_value = scenario_config.scenario_name
-
-        # reset previous configs
         self.pulper_configs = []
         self.tank_configs = []
 
-        # === machine count ===
-        total_pulper_count = scenario_config.pulpers.count
-        machine_count_enum = MachineCount.ONE if total_pulper_count == 1 else MachineCount.TWO
-        self.nb_changxian_pulpers = total_pulper_count
+        self.scenario_links = getattr(scenario_config, "links", []) or []
 
-        # === PULPERS ===
-        p = scenario_config.pulpers
+        # --- expand pulpers ---
+        for p in scenario_config.pulpers:
+            for i in range(p.count):
+                device_id = f"{p.device_id_prefix}{i+1}"
+                sample_start = self.sim_start_time.get_time_by_offset(offset=120)
+                sample_end = sample_start.get_time_by_offset(offset=p.process_time)
 
-        sample_start = self.sim_start_time.get_time_by_offset(offset=12 * 10)
+                self.pulper_configs.append(
+                    PulperConfig(
+                        device_id=device_id,
+                        shifts=[(sample_start, sample_end)],
+                        dry_weights=[2],
+                        process_time=p.process_time,
+                        capacity=p.capacity,
+                        power=p.power,
+                        cool_down_time=150
+                    )
+                )
 
-        for i in range(p.count):
-            device_id = f"{p.device_id_prefix}{i + 1}" if p.count > 1 else p.device_id_prefix
-            sample_end = sample_start.get_time_by_offset(offset=p.process_time)
+        for t in scenario_config.tanks:
+            position = TankPosition(t.position)
 
-            pulper = PulperConfig(
-                device_id=device_id,
-                shifts=[(sample_start, sample_end)],
-                dry_weights=[2],
-                process_time=p.process_time,
-                capacity=p.capacity,
-                power=p.power,
-                cool_down_time=150,
-            )
-            self.pulper_configs.append(pulper)
+            for i in range(t.count):
+                device_id = f"{t.device_id_prefix}{i + 1}"
 
-            # === TANKS ===
-        t = scenario_config.tanks
-        position = TankPosition(t.position)
-
-        self.nb_moqian_tanks = 0
-
-        for i in range(t.count):
-            device_id = f"{t.device_id_prefix}{i + 1}" if t.count > 1 else t.device_id_prefix
-            tank = TankConfig(
-                device_id=device_id,
-                capacity=t.capacity,
-                in_flow_rate=t.in_flow_rate,
-                out_flow_rate=t.out_flow_rate,
-                init_volume=t.init_volume,
-                tank_position=position,
-                machine_count=machine_count_enum,
-                min_level=t.min_level,
-                max_level=t.max_level,
-            )
-
-            self.tank_configs.append(tank)
-
-            if position == TankPosition.MO_QIAN:
-                self.nb_moqian_tanks += 1
-        self.pipe_flow_dt = 1  # 1sec per flow simulation
+                self.tank_configs.append(
+                    TankConfig(
+                        device_id=device_id,
+                        capacity=t.capacity,
+                        in_flow_rate=t.in_flow_rate,
+                        out_flow_rate=t.out_flow_rate,
+                        init_volume=t.init_volume,
+                        tank_position=position,
+                        machine_count=MachineCount.ONE if len(scenario_config.pulpers) == 1 else MachineCount.TWO,
+                        min_level=t.min_level,
+                        max_level=t.max_level
+                    )
+                )
+        self.pipe_flow_dt = 1
 
     def show_info(self):
             """

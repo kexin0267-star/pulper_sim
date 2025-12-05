@@ -48,3 +48,6 @@ class FluidContainer:
     def _get_process(self, *args, **kwargs):
         """SimPy process for get(). Subclasses override."""
         raise NotImplementedError(f"{self.__class__.__name__} does not implement _get_process().")
+
+    def  set_linked_container(self,  *args, **kwargs):
+        raise NotImplementedError(f"{self.__class__.__name__} does not implement set_linked_container.")

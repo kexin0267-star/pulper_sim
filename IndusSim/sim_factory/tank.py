@@ -55,7 +55,10 @@ class TankRecorder:
         df.to_csv(path, index=False)
 
 class Tank(FluidContainer):
-    def __init__(self, sim_settings: SimSetting, config: TankConfig, env: simpy.Environment = None):
+    def __init__(self, sim_settings: SimSetting,
+                 config: TankConfig,
+                 env: simpy.Environment = None,
+                 linked_tanks: List["Tank"] | None = None):
         # 先让父类管理 id & capacity
         super().__init__(device_id=config.device_id, capacity=config.capacity, sim_settings=sim_settings)
         self.config = config
@@ -76,10 +79,17 @@ class Tank(FluidContainer):
         # how much volume has been "reserved" by in-flight put() operations
         self.pending_inflow: float = 0.0
 
+        self.linked_tanks: List["Tank"] = linked_tanks or []
+
         # ⭐ event: pulper can wait on this when tank is full
         self.space_available_event = self.env.event()
         # ⭐ event: tank get wait on this when tank is empty
         self.volume_available_event = self.env.event()
+
+    def set_linked_container(self, linked_tanks: List["Tank"]):
+        """Set / update downstream linked tanks (e.g. mo_qian -> mo_hou)."""
+        self.linked_tanks = linked_tanks or []
+
 
     def put(self, source_id, volume: float):
         """
@@ -121,7 +131,7 @@ class Tank(FluidContainer):
     def get(self):
         self.env.process(self._get_process())
 
-    def _get_process(self):
+    def _get_process_old(self):
         dt = self.sim_settings.pipe_flow_dt
         while True:
             requested = self.out_flow_rate * dt
@@ -166,6 +176,58 @@ class Tank(FluidContainer):
                                       self.env.now,
                                       self.capacity)
             yield self.env.timeout(dt)
+
+    def _get_process(self):
+        dt = self.sim_settings.pipe_flow_dt
+
+        if self.linked_tanks:
+            current_time = self.sim_settings.get_current_time(self.env.now)
+
+        else:
+
+            while True:
+                requested = self.out_flow_rate * dt
+                if requested <= 0:
+                    # No outflow configured, just wait dt to avoid busy loop
+                    yield self.env.timeout(dt)
+                    continue
+
+                expected_volume = self.out_flow_rate * dt
+                # 计算当前真实可抽量（考虑最低液位）
+                level_now = self.container.level
+                available_for_out = max(0.0, level_now - self.minimum_level_volume)
+                actual_get = min(requested, available_for_out)
+                if actual_get <= 1e-9:
+                    # 已经到或低于最低液位，这一步不出流
+                    current_time = self.sim_settings.get_current_time(self.env.now)
+
+                    yield self.volume_available_event
+
+                current_time = self.sim_settings.get_current_time(self.env.now)
+                level_now = self.container.level
+                available_for_out = max(0.0, level_now - self.minimum_level_volume)
+                actual_get = min(requested, available_for_out)
+                log(f"[{current_time}] Tank {self.id} before get {actual_get}  m³ with level {self.container.level}.")
+                level_after = self.container.level - actual_get
+                yield self.container.get(actual_get)
+
+                free_after = self.container.capacity - self.container.level
+                if free_after > 1e-6:
+
+                    self.space_available_event.succeed()
+                    self.space_available_event = self.env.event()
+
+                current_time = self.sim_settings.get_current_time(self.env.now)
+                log(f"[{current_time}] Tank {self.id}  succeed to get  {actual_get}  m³ with level {self.container.level}.")
+                self.tank_recorder.record(self.id, 'fake','get',
+                                          actual_get,
+                                          current_time,
+                                          self.maximum_level_volume,
+                                          self.minimum_level_volume,
+                                          level_after,
+                                          self.env.now,
+                                          self.capacity)
+                yield self.env.timeout(dt)
 
     def init_process(self):
 
@@ -219,7 +281,7 @@ class TankManager:
             #continue
             tank.init_process()
 
-        self.env.process(self.monitor())
+        #self.env.process(self.monitor())
     def monitor(self):
         """
         Monitor tank level every (pipe_flow_dt + 0.1) seconds.
