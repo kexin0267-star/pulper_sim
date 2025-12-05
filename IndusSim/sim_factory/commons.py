@@ -10,6 +10,7 @@ class LinkConfig:
     from_id: str
     to_id: str
     flow_rate: float
+    flow_delay: float
 
 
 @dataclass
@@ -116,6 +117,11 @@ class Scenario(Enum):
     OnePulperTwoTanks = "OnePulperTwoTanks"
     TwoPulperOneTank = "TwoPulperOneTank"
     TwoPulperTwoTanks = "TwoPulperTwoTanks"
+
+
+class DeviceType:
+    Pulper = 'Pulper'
+    Tank = 'Tank'
 
 class PulperStatus(Enum):
     ON = "On"

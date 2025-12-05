@@ -1,11 +1,12 @@
 import shutil
 import pandas as pd
-from tank import TankManager
+from tank import TankManager, Tank
 from sim_settings import *
 from pulper import *
 from logger import log,get_logger
 from datetime import datetime
 from commons import Scenario
+
 class SimManager:
     def __init__(self, sim_setting: SimSetting):
         """
@@ -44,13 +45,18 @@ class SimManager:
         # 支持多条 link 指向同一个 from_id
         links_by_from: dict[str, list[FluidContainer]] = {}
         flow_rates_cache = {}
+        flow_dealy_cache = {}
         for link in self.sim_setting.scenario_links:
             from_id = link.from_id
             if from_id not in flow_rates_cache:
                 flow_rates_cache[from_id] = {}
+                flow_dealy_cache[from_id] = {}
 
             to_id = link.to_id
+
             flow_rates_cache[from_id][to_id] =  link.flow_rate
+            flow_dealy_cache[from_id][to_id] = link.flow_delay
+
             from_inst = self.instance_dict.get(from_id)
             to_inst = self.instance_dict.get(to_id)
 
@@ -69,7 +75,10 @@ class SimManager:
                 # 如果实例上没有这个属性就加一个
                 if not hasattr(from_inst, "link_flow_rates"):
                     from_inst.link_flow_rates = {}
+                if not hasattr(from_inst, "link_flow_delay"):
+                    from_inst.link_flow_delay = {}
                 from_inst.link_flow_rates.update(link_flow_rates)
+                from_inst.link_flow_delay.update(flow_dealy_cache[from_id])
                 log(f"[LINK] {from_id} -> {[t.id for t in targets]} with flow_rates={link_flow_rates} established.")
             except NotImplementedError as e:
                 log(f"[WARN] Instance {from_id} does not support set_linked_container: {e}")

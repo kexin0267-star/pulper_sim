@@ -104,7 +104,8 @@ class SimSetting:
             LinkConfig(
                 from_id=link["from"],
                 to_id=link["to"],
-                flow_rate=link['flow_rate']
+                flow_rate=link['flow_rate'],
+                flow_delay = link['flow_delay'],
             )
             for link in raw.get("links", [])
         ]

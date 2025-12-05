@@ -1,13 +1,12 @@
-
+import math
 from types import SimpleNamespace
 from typing import List
 
 from simpy.core import SimTime
 from sim_settings import SimSetting
-from commons import PulperConfig, PulperStatus, TankRecorder
+from commons import DeviceType, PulperConfig, PulperStatus, TankRecorder
 from custom_store import CustomStore
 import simpy
-from tank import Tank
 from logger import log
 from fluid_container import FluidContainer
 
@@ -15,9 +14,12 @@ class Pulper(FluidContainer):
     def __init__(self, config: PulperConfig,
                  sim_settings: SimSetting,
                  env: simpy.Environment = None,
-                 linked_containers: List[Tank] = None):
+                 linked_containers: List[FluidContainer] = None):
 
-        super().__init__(device_id=config.device_id, capacity=config.capacity, sim_settings=sim_settings)
+        super().__init__(device_id=config.device_id, 
+        capacity=config.capacity, 
+        sim_settings=sim_settings,
+        device_type=DeviceType.Pulper)
 
         self.config = config
         self.shifts = config.shifts
@@ -33,7 +35,7 @@ class Pulper(FluidContainer):
         self.cool_down_time = config.cool_down_time
         self.current_volume = None
 
-    def set_linked_container(self,  linked_containers: List[Tank]):
+    def set_linked_container(self,  linked_containers: List[FluidContainer]):
         self.linked_tanks = linked_containers
 
     def pulp_making(self, pulper_store: CustomStore):
@@ -90,7 +92,7 @@ class Pulper(FluidContainer):
                 flow_rate = self.link_flow_rates[tank.id]
                 planned = flow_rate * dt
                 volume_to_put = min(planned, free_capacity, remaining)
-
+                volume_to_put = round(volume_to_put, 3)
                 if volume_to_put <= eps:
                     continue
 
@@ -100,7 +102,7 @@ class Pulper(FluidContainer):
                     f"to tank {tank.id} (free={free_capacity:.3f} m³, remaining={remaining:.3f} m³)."
                 )
 
-                tank_process = tank.put(source_id=self.id, volume=volume_to_put)
+                tank_process = tank.put(source_id=self.id, volume=volume_to_put, source=self)
                 procs.append(tank_process)
                 remaining -= volume_to_put
 

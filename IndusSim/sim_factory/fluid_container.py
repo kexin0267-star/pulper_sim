@@ -1,6 +1,7 @@
 # fluid_container.py
 from __future__ import annotations
 from sim_settings import SimSetting
+from commons import DeviceType
 class FluidContainer:
     """
     Base class for any simulation unit that *holds fluid*.
@@ -11,11 +12,16 @@ class FluidContainer:
     Flow behaviors are implemented in subclasses (Tank, Pulper, etc).
     """
 
-    def __init__(self, device_id: str, capacity: float, sim_settings: SimSetting) -> None:
+    def __init__(self, device_id: str,
+                 capacity: float,
+                 sim_settings: SimSetting,
+                 device_type: DeviceType) -> None:
         self.id = device_id
         self.capacity = capacity
         self.sim_settings = sim_settings
         self.link_flow_rates = {} # downstream
+        self.link_flow_delay = {}
+        self.device_type = device_type
 
     def __repr__(self):
         return f"{self.__class__.__name__}(id={self.id!r}, capacity={self.capacity})"
