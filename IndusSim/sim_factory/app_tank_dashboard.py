@@ -358,6 +358,29 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
                 help="Initial volume in each tank at simulation start",
             )
         )
+    # ===== LINKS: Show config_data["links"] on UI =====
+    st.markdown("#### 🔗 Links (From → To)")
+
+    links_list = config_data.get("links", [])
+
+    if links_list:
+        # 转成 DataFrame 方便展示
+        df_links = pd.DataFrame(links_list)
+
+        # 尽量把列顺序排好看一点
+        preferred_cols = ["from", "to", "flow_rate", "flow_delay"]
+        existing_pref = [c for c in preferred_cols if c in df_links.columns]
+        other_cols = [c for c in df_links.columns if c not in existing_pref]
+        df_links = df_links[existing_pref + other_cols]
+
+        st.dataframe(
+            df_links,
+            use_container_width=True,
+            height=200
+        )
+        st.caption("当前场景中定义的设备连接关系（只读显示）。")
+    else:
+        st.info("This scenario has no 'links' defined.")
 
     # ---- Save Button ----
     st.markdown("---")

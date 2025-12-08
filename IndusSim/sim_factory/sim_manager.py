@@ -99,7 +99,7 @@ class SimManager:
         self.tank_manager.init_process()
 
     def run(self):
-        self.env.run(until=16*60)
+        self.env.run(until=25*60)
 
     def merge_recorders(self) -> pd.DataFrame:
         """
@@ -188,7 +188,7 @@ if __name__ == "__main__":
 
 
     sim_start, sim_end = time_loader()
-    scenario = Scenario.OnePulperTwoTanks.value
+    scenario = Scenario.TwoPulperTwoTanks.value
     setting = SimSetting(sim_start, sim_end)
     setting.load_scenario_from_file(f'scenario_config_{scenario}.json')
     get_logger(filename=setting.scenario_value)
