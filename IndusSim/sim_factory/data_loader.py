@@ -1,6 +1,8 @@
 import os
 import datetime
 import json
+from decimal import Decimal
+
 def time_loader(config_folder="config", filename="duration.json"):
 
     base_dir = os.path.dirname(__file__)
@@ -25,6 +27,9 @@ class ConfigLoader:
     def load(self) -> dict:
         try:
             with open(self.config_path, 'r', encoding='utf-8') as file:
-                return json.load(file)
+
+                data = json.load(file, parse_float=Decimal)
+                return data
+
         except (FileNotFoundError, json.JSONDecodeError) as e:
             raise RuntimeError(f"Error loading config {self.config_path}: {str(e)}")

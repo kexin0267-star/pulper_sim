@@ -1,6 +1,4 @@
 
-# Now you can import IndusSim correctly
-# from pulper import Pulper
 from commons import PulperConfig, TankConfig, Scenario, ScenarioConfig
 from sim_time import SimTime
 import datetime
@@ -47,6 +45,7 @@ class SimSetting:
         self.device_info = device_loader.load()
 
 
+
         # Initialize a map to store devices by entity type
         self.entity_type_map = {}
         for entity_type in EntityType:
@@ -74,6 +73,7 @@ class SimSetting:
     def load_scenario_from_file(self, scenario_json_file: str):
         raw = ConfigLoader('input', scenario_json_file).load()  # dict
 
+        start_link_time = raw["start_link_time"]
         pulpers = [
             PulperParams(
                 count=p["count"],
@@ -115,6 +115,7 @@ class SimSetting:
             pulpers=pulpers,
             tanks=tanks,
             links=links,
+            start_link_time=start_link_time
         )
 
         self.load_scenario(scenario_config)
@@ -136,6 +137,8 @@ class SimSetting:
     def load_scenario(self, scenario_config: ScenarioConfig):
 
         self.scenario_value = scenario_config.scenario_name
+        self.start_link_time = scenario_config.start_link_time
+
         self.pulper_configs = []
         self.tank_configs = []
 
@@ -179,7 +182,7 @@ class SimSetting:
                         max_level=t.max_level
                     )
                 )
-        self.pipe_flow_dt = 1
+        self.pipe_flow_dt = 1.0
 
     def show_info(self):
             """

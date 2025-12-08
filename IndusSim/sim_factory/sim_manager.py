@@ -87,7 +87,7 @@ class SimManager:
         
         self.pulper_station_manager = PulperStationManager(
         env=self.env, 
-        pulpers=self.pulper_instances,
+        fluid_instances=self.pulper_instances,
         sim_settings=self.sim_setting)
 
         self.tank_manager = TankManager(self.tank_instances)
@@ -188,7 +188,7 @@ if __name__ == "__main__":
 
 
     sim_start, sim_end = time_loader()
-    scenario = Scenario.OnePulperOneTank.value
+    scenario = Scenario.OnePulperTwoTanks.value
     setting = SimSetting(sim_start, sim_end)
     setting.load_scenario_from_file(f'scenario_config_{scenario}.json')
     get_logger(filename=setting.scenario_value)

@@ -1,13 +1,13 @@
 import math
 import os
 from typing import List
-from commons import TankConfig, LevelThreshold, TankRecorder, DeviceType
+from commons import TankConfig, LevelThreshold, TankRecorder, DeviceType, to_decimal, LEVEL_QUANT, ZERO
 from sim_settings import SimSetting
 import simpy
-import pandas as pd
+from decimal import Decimal
 from logger import log
-from fluid_container import FluidContainer
-
+from fluid_container import FluidContainer, FluidContainerManager
+from custom_container import MinLevelContainer
 
 class Tank(FluidContainer):
     def __init__(self, sim_settings: SimSetting,
@@ -28,14 +28,17 @@ class Tank(FluidContainer):
         self.out_flow_rate = config.out_flow_rate
         self.tank_position = config.tank_position
         self.machine_count = config.machine_count
-        self.level_range = LevelThreshold.get_range(self.machine_count, self.tank_position)
-
         self.minimum_level_volume = config.min_level * self.capacity
         self.maximum_level_volume = config.max_level * self.capacity
-        self.container = simpy.Container(env, capacity=self.maximum_level_volume, init=config.init_volume)
+        self.container = MinLevelContainer(env,
+                                           capacity=self.maximum_level_volume,
+                                           init=config.init_volume,
+                                           min_level=self.minimum_level_volume,
+                                           pending_inflow = to_decimal(ZERO),
+                                           use_pending=True)
 
         # how much volume has been "reserved" by in-flight put() operations
-        self.pending_inflow: float = 0.0
+        self.pending_inflow: Decimal = to_decimal(0.0)
         self.pending_in_flow_times = []
 
         self.linked_tanks: List["Tank"] = linked_tanks or []
@@ -50,33 +53,34 @@ class Tank(FluidContainer):
         self.linked_tanks = linked_tanks or []
 
 
-    def put(self, source_id, volume: float, source:'FluidContainer' = None):
+    def put(self, source_id, volume: Decimal, source:'FluidContainer' = None):
         """
         Public API: start a process to put `volume` m³ into the tank.
         Caller typically: yield tank.put(volume)
         """
-
+        self.container.reserve_inflow(volume)
         return self.env.process(self._put_process(source_id=source_id, volume=volume, source=source))
 
 
-    def _put_process(self, source_id, volume: float, source: 'Tank'):
+    def _put_process(self, source_id, volume: Decimal, source: 'FluidContainer'):
         if source.device_type == DeviceType.Pulper:
             flow_dealy = source.link_flow_delay[self.id]
-            yield self.env.timeout(flow_dealy)
-        current_time = self.sim_settings.get_current_time(self.env.now)
 
-        log(f'[{current_time}] {source_id} start put to tank {self.id} with volume {volume} m³ with level {self.container.level} and pending {self.pending_inflow}.')
-        level_after = self.container.level + volume
-        if source.device_type == DeviceType.Pulper:
-            self._reserve_inflow(volume)
+            yield self.env.timeout(flow_dealy)
+            current_time = self.sim_settings.get_current_time(self.env.now)
+
+            log(f'[{current_time}] Pulper {source_id} start put to tank {self.id} with volume {volume} m³ with level {self.container.level} and pending {self.pending_inflow}.')
+            level_after = self.container.level + volume
             yield self.container.put(volume)
-            log(f"[{current_time}] Pulper {source_id} Tank {self.id} success to put  {volume}  m³ current level {self.container.level}.")
+            current_time = self.sim_settings.get_current_time(self.env.now)
+
+            log(f"[{current_time}] Pulper {source_id} Tank {self.id} success to put  {volume}  m³ current level {self.container.level},"
+                f"with pending {self.container.pending_inflow} {self.container.pending_in_flow_times}.")
         else:
 
             flow_dealy = source.link_flow_delay[self.id]
             expected_level_after_get = source.container.level - volume
-            expected_level_after_get = math.floor(expected_level_after_get * 10) / 10.0
-            self._reserve_inflow(volume)
+
             yield source.container.get(volume)
 
             current_time = self.sim_settings.get_current_time(self.env.now)
@@ -92,80 +96,87 @@ class Tank(FluidContainer):
             yield self.env.timeout(flow_dealy)
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id} plan to put  {volume}  m³ current level {self.container.level}.")
-            volume = round(volume, 3)
+            level_after = self.container.level + volume
             yield self.container.put(volume)
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id} success to put  {volume}  m³ current level {self.container.level}.")
-            # add tank recorder
-            self.tank_recorder.record(self.id,
-                                      source_id, 'put',
-                                      volume,
-                                      current_time,
-                                      self.maximum_level_volume,
-                                      self.minimum_level_volume,
-                                      level_after,
-                                      self.env.now,
-                                      self.capacity)
-        self._release_inflow(volume)
+        # add tank recorder
+        self.tank_recorder.record(self.id,
+                                  source_id, 'put',
+                                  volume,
+                                  current_time,
+                                  self.maximum_level_volume,
+                                  self.minimum_level_volume,
+                                  level_after,
+                                  self.env.now,
+                                  self.capacity)
+
 
         self.volume_available_event.succeed()
         self.volume_available_event = self.env.event()
 
-
-        self.get()
         return
 
 
     def get(self):
-        self.env.process(self._get_process())
+        self.env.process(self._get_process_while_loop())
 
-    def _get_process_old(self):
+    def _get_process_while_loop(self):
         dt = self.sim_settings.pipe_flow_dt
-        while True:
-            requested = self.out_flow_rate * dt
-            if requested <= 0:
-                # No outflow configured, just wait dt to avoid busy loop
-                yield self.env.timeout(dt)
-                continue
-
-            expected_volume = self.out_flow_rate * dt
-            # 计算当前真实可抽量（考虑最低液位）
-            level_now = self.container.level
-            available_for_out = max(0.0, level_now - self.minimum_level_volume)
-            actual_get = min(requested, available_for_out)
-            if actual_get <= 1e-9:
-                # 已经到或低于最低液位，这一步不出流
+        if self.linked_tanks:
+            while True:
+                level_now = self.container.level
+                available_for_out = max(Decimal("0"), level_now - self.minimum_level_volume)
+                available_for_out = to_decimal(available_for_out)
+                if available_for_out == Decimal("0"):
+                    # 液位太低，不出流，等上游补浆
+                    yield self.volume_available_event
+                    continue
+                procs = []
                 current_time = self.sim_settings.get_current_time(self.env.now)
+                log(f"[{current_time}] Tank {self.id} linked tanks: {self.linked_tanks}")
+                expected_remain = available_for_out
+                for tank in self.linked_tanks:
+                    if expected_remain == ZERO:
+                        break
 
-                yield self.volume_available_event
+                    free_capacity = tank.get_plannable_free_capacity()
+                    if free_capacity == ZERO:
+                        continue # ignore this tank
+                    flow_rate = self.link_flow_rates[tank.id]
+                    if flow_rate == ZERO:
+                        continue # ignore this tank
+                    planned = to_decimal(flow_rate * to_decimal(dt))
+                    volume_to_put = min(planned, free_capacity, expected_remain)
+                    if volume_to_put == ZERO:
+                        continue # ignore this tank
 
-            current_time = self.sim_settings.get_current_time(self.env.now)
-            level_now = self.container.level
-            available_for_out = max(0.0, level_now - self.minimum_level_volume)
-            actual_get = min(requested, available_for_out)
-            log(f"[{current_time}] Tank {self.id} before get {actual_get}  m³ with level {self.container.level}.")
-            level_after = self.container.level - actual_get
-            yield self.container.get(actual_get)
+                    current_time = self.sim_settings.get_current_time(self.env.now)
+                    log(
+                        f"[{current_time}] Tank {self.id} plan to get {volume_to_put:.3f} m³ "
+                        f"plan to send to tank {tank.id} (level={tank.container.level} free={free_capacity:.3f} m³, pending flow {tank.pending_inflow} {tank.container.pending_in_flow_times} "
+                        f"source tank {self.id} level={self.container.level:.3f} m³)."
+                    )
+                    # fire and forget. no need to block
+                    put_to_target_tank = tank.put(self.id, volume_to_put, self)
 
-            free_after = self.container.capacity - self.container.level
-            if free_after > 1e-6:
+                    expected_remain -= volume_to_put
+                    procs.append(put_to_target_tank)
+                if len(procs) == 0:
+                    current_time = self.sim_settings.get_current_time(self.env.now)
+                    log(
+                        f"[{current_time}] WARNING: all linked tanks are FULL, "
+                        f"Tank  {self.id} waiting for free capacity..."
+                    )
+                    #events = [tank.space_available_event for tank in self.linked_tanks]
+                    #yield self.env.any_of(events)
 
-                self.space_available_event.succeed()
-                self.space_available_event = self.env.event()
+                last_get_time = self.sim_settings.get_current_time(self.env.now)
+                yield self.env.timeout(dt)
+                next_get_time = self.sim_settings.get_current_time(self.env.now)
+                x = 3
 
-            current_time = self.sim_settings.get_current_time(self.env.now)
-            log(f"[{current_time}] Tank {self.id}  succeed to get  {actual_get}  m³ with level {self.container.level}.")
-            self.tank_recorder.record(self.id, 'fake','get',
-                                      actual_get,
-                                      current_time,
-                                      self.maximum_level_volume,
-                                      self.minimum_level_volume,
-                                      level_after,
-                                      self.env.now,
-                                      self.capacity)
-            yield self.env.timeout(dt)
-
-    def _get_process(self):
+    def _get_process_pulper_driven(self):
         dt = self.sim_settings.pipe_flow_dt
 
         if self.linked_tanks:
@@ -195,7 +206,7 @@ class Tank(FluidContainer):
                 current_time = self.sim_settings.get_current_time(self.env.now)
                 log(
                     f"[{current_time}] Tank {self.id} plan to get {volume_to_put:.3f} m³ "
-                    f"plan to send to tank {tank.id} (level={tank.container.level} free={free_capacity:.3f} m³, pending flow {tank.pending_inflow} {tank.pending_in_flow_times} "
+                    f"plan to send to tank {tank.id} (level={tank.container.level} free={free_capacity:.3f} m³, pending flow {tank.pending_inflow} {tank.container.pending_in_flow_times} "
                     f"source tank {self.id} level={self.container.level:.3f} m³)."
                 )
 
@@ -255,8 +266,15 @@ class Tank(FluidContainer):
                 yield self.env.timeout(dt)
 
     def init_process(self):
-        pass
-        #self.get()
+
+        self.env.process(self._delayed_get_start())
+
+    def _delayed_get_start(self):
+        """
+        Wait until start_link_time, then start the continuous get loop.
+        """
+        yield self.env.timeout(self.sim_settings.start_link_time)
+        self.get()
 
     def __str__(self):
         return (f"Tank(id={self.id}, capacity={self.capacity} m³, upper_level_volume={self.maximum_level_volume} m³, lower_level_volume={self.minimum_level_volume} m³, "
@@ -268,88 +286,52 @@ class Tank(FluidContainer):
     def set_recorder(self, tank_recorder: TankRecorder):
         self.tank_recorder = tank_recorder
 
-    def get_plannable_free_capacity(self) -> float:
-        free = self.container.capacity - self.container.level - self.pending_inflow
-        # 消掉 5 - 3.9000000000000004 这种尾巴
-        if abs(free) < 1e-9:
-            free = 0.0
-        return max(0.0, free)
+    def get_plannable_free_capacity(self) -> Decimal:
 
-    def _reserve_inflow(self, volume: float):
-        current_time = self.sim_settings.get_current_time(self.env.now)
-        self.pending_in_flow_times.append(current_time)
-        log(f"[{current_time}] Tank {self.id} reserve {volume} with {self.pending_inflow} {self.pending_in_flow_times}.")
-        self.pending_inflow += volume
+        free = self.container.capacity - self.container.level - self.container.pending_inflow
+        assert isinstance(free, Decimal)
+        return free
 
-
-
-    def _release_inflow(self, volume: float):
-        current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Tank {self.id} release {volume} with {self.pending_inflow}.")
-        self.pending_inflow = max(0.0, self.pending_inflow - volume)
-        self.pending_in_flow_times=self.pending_in_flow_times[1:]
+    def get_monitor_state(self):
+        """
+        For FluidContainerManager.monitor()
+        """
+        level = self.container.level
+        max_volume = self.maximum_level_volume
+        min_volume = self.minimum_level_volume
+        return level, max_volume, min_volume
 
 
-
-class TankManager:
+class TankManager(FluidContainerManager):
     def __init__(self, tanks: List[Tank]):
         """
         Manage a group of Tank instances.
 
         :param tanks: List of Tank objects
         """
-        self.tanks = tanks
-        self.env = tanks[0].env
-        self.sim_settings = tanks[0].sim_settings
+        # super() will also create TankRecorder and attach to each tank
+        env = tanks[0].env
+        sim_settings = tanks[0].sim_settings
+
+        super().__init__(env=env,
+                         sim_settings=sim_settings,
+                         fluid_instances=tanks)
+
         # add tank recorder
-        self.tank_recorder = TankRecorder()
-        for tank in tanks:
-            tank.set_recorder(self.tank_recorder)
+        #self.tank_recorder = TankRecorder()
+        #for tank in tanks:
+        #    tank.set_recorder(self.tank_recorder)
 
     def init_process(self):
         """
         Start the get process for all managed tanks.
         """
-        for tank in self.tanks:
+        for tank in self.fluid_instances:
             #continue
             tank.init_process()
 
         self.env.process(self.monitor())
-    def monitor(self):
-        """
-        Monitor tank level every (pipe_flow_dt + 0.1) seconds.
-        If dt = 1.0 -> monitor at 0.1, 1.1, 2.1, 3.1 ...
-        """
-        dt = self.sim_settings.pipe_flow_dt
-        offset = 0.1
-        yield self.env.timeout(15*60)
-        # wait offset from time 0
-        yield self.env.timeout(offset)
 
-        while True:
-            current_time = self.sim_settings.get_current_time(self.env.now)
-
-            for tank in self.tanks:
-                level = tank.container.level
-                log(f"[{current_time}] LEVEL MONITOR | Tank {tank.id}: {level:.3f} m³")
-
-                # optionally record into recorder
-                self.tank_recorder.record(
-                    tank_id=tank.id,
-                    source_id="monitor",
-                    action="monitor",
-                    volume=0.0,
-                    timestamp=current_time,
-                    max_volume=tank.maximum_level_volume,
-                    min_volume=tank.minimum_level_volume,
-                    current_level=level,
-                    sim_time=self.env.now,
-                    capacity=tank.capacity,
-                )
-                x=3
-
-            # wait next cycle
-            yield self.env.timeout(dt)
     def get_tank_by_id(self, tank_id):
         """
         Retrieve a tank by its device ID.
@@ -357,13 +339,13 @@ class TankManager:
         :param tank_id: str, the device ID of the tank
         :return: Tank object or None
         """
-        for tank in self.tanks:
+        for tank in self.fluid_instances:
             if tank.id == tank_id:
                 return tank
         return None
 
     def __str__(self):
-        tank_list = "\n".join([str(tank) for tank in self.tanks])
+        tank_list = "\n".join([str(tank) for tank in self.fluid_instances])
         return f"TankManager managing tanks:\n{tank_list}"
 
     def __repr__(self):

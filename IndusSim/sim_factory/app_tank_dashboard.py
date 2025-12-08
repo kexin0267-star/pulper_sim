@@ -430,10 +430,9 @@ def page_static_line(df: pd.DataFrame):
     fig.update_layout(hovermode="x unified")
     st.plotly_chart(fig, use_container_width=True)
 
-
 def page_bar_animation(df: pd.DataFrame):
     st.subheader("Tank Level Animation (Vertical Containers, Monitored Only)")
-    
+
     # Initialize session state for animation reset
     if "animation_reset_counter" not in st.session_state:
         st.session_state.animation_reset_counter = 0
@@ -447,6 +446,26 @@ def page_bar_animation(df: pd.DataFrame):
         st.info(f"Columns {needed} not all present.")
         return
 
+
+    # ===== 🔹 新增：sim_time 下限过滤器 =====
+    sim_min = float(df["sim_time"].min())
+    sim_max = float(df["sim_time"].max())
+
+    # 默认下限为 890，如果数据还没跑到 890，就退回到真实最小值
+    default_min = 890.0 if sim_max >= 890.0 else sim_min
+
+    st.markdown("#### ⏱ Sim Time Filter")
+    min_sim_filter = st.slider(
+        "Min sim_time to show",
+        min_value=sim_min,
+        max_value=sim_max,
+        value=default_min,
+        step=max( (sim_max - sim_min) / 100.0, 0.1),
+        help="只显示 sim_time ≥ 这里设置值 的帧（默认 890）",
+    )
+
+    df = df[df["sim_time"] >= min_sim_filter].copy()
+
     if df.empty:
         st.info("No 'monitor' records found to animate (check filters).")
         return
@@ -458,63 +477,59 @@ def page_bar_animation(df: pd.DataFrame):
         return
 
     df = df.sort_values("sim_time").copy()
-    
+
     # Show frame count before sampling
     total_frames = df["sim_time"].nunique()
-    
+
     # Add animation controls
     col1, col2, col3, col4 = st.columns([2, 2, 2, 2])
-    
+
     with col1:
         # Frame sampling - reduce frames for better performance
         max_frames = st.slider(
-            "Max Frames", 
-            min_value=10, 
-            max_value=min(500, total_frames),
+            "Max Frames",
+            min_value=10,
+            max_value=total_frames,
             value=min(100, total_frames),
             step=10,
             help="Reduce frames for smoother animation. Lower = faster response."
         )
-    
+
     with col2:
         # Animation speed
         frame_duration = st.slider(
             "Frame Duration (ms)",
-            min_value=50,
-            max_value=1000,
+            min_value=1,
+            max_value=300,
             value=200,
-            step=50,
+            step=10,
             help="Time per frame. Lower = faster animation."
         )
-    
+
     with col3:
         st.metric("Total Data Points", total_frames, help="Total simulation snapshots available")
-    
+
     with col4:
         # Add reset button
         st.write("")  # Spacing
         if st.button("🔄 Stop & Reset", key="reset_animation", use_container_width=True, help="Reset animation to beginning"):
             st.session_state.animation_reset_counter += 1
             st.rerun()
-    
+
     # Sample data if too many frames
     if total_frames > max_frames:
-        # Get unique sim_times and sample them
         unique_times = sorted(df["sim_time"].unique())
-        # Use numpy-like sampling (every nth frame)
         step = len(unique_times) // max_frames
         sampled_times = unique_times[::max(1, step)][:max_frames]
         df = df[df["sim_time"].isin(sampled_times)].copy()
         st.info(f"ℹ️ Showing {len(sampled_times)} frames (sampled from {total_frames} total frames)")
-    
+
     df["sim_time_str"] = df["sim_time"].round(1).astype(str)
 
     # 最大/最小液位（如果多 tank，用所有 tank 的 max/min）
-    global_max_level = df["max_volume"].max()
+    global_capacity = df["capacity"].max() if "capacity" in df.columns else df["current_level"].max() * 1.2
 
-    global_min_level = df["min_volume"].min()
-    global_capacity = df["capacity"].max()
-    # 多柱子（每帧所有 tank）
+    # Build base bar figure with consistent category order
     fig = px.bar(
         df,
         x="tank_id",
@@ -530,35 +545,66 @@ def page_bar_animation(df: pd.DataFrame):
         },
     )
 
-    # 固定最小/最大液位水平线
-    fig.add_hline(
-        y=global_max_level,
-        line_dash="dash",
-        line_width=2,
-        opacity=0.7,
-        annotation_text=f"Max {global_max_level:.2f}",
-        annotation_position="bottom right",
-    )
+    # Ensure consistent category ordering
+    fig.update_layout(xaxis=dict(categoryorder='array', categoryarray=tank_ids))
 
-    fig.add_hline(
-        y=global_min_level,
-        line_dash="dash",
-        line_width=2,
-        opacity=0.7,
-        annotation_text=f"Min {global_min_level:.2f}",
-        annotation_position="top right",
-    )
-    fig.add_hline(
-    y=global_capacity,
-    line_dash="dot",
-    line_width=3,
-    line_color="red",
-    opacity=0.8,
-    annotation_text=f"Capacity {global_capacity:.2f}",
-    annotation_position="top left",
-    )
+    # Helper: compute paper-domain x-range for each tank category
+    n = len(tank_ids)
+    domain_map = {}
+    for i, t in enumerate(tank_ids):
+        # small padding so lines sit roughly inside bar width
+        left = i / n + 0.02 / n
+        right = (i + 1) / n - 0.02 / n
+        domain_map[t] = (left, right)
 
-    # Update animation settings for better responsiveness
+    def build_shapes_for_frame(frame_name: str):
+        """根据 frame（sim_time_str）构造每个 tank 的 min/max 横线 shapes（使用 paper xref）"""
+        frame_df = df[df["sim_time_str"] == frame_name]
+        shapes = []
+        for t in tank_ids:
+            row = frame_df[frame_df["tank_id"] == t]
+            if row.empty:
+                continue
+            dom0, dom1 = domain_map[t]
+            # 兼容列可能不存在
+            if "min_volume" in row.columns:
+                min_v = float(row["min_volume"].iloc[0])
+                shapes.append({
+                    "type": "line",
+                    "xref": "paper",
+                    "x0": dom0,
+                    "x1": dom1,
+                    "yref": "y",
+                    "y0": min_v,
+                    "y1": min_v,
+                    "line": {"color": "green", "width": 2, "dash": "dash"},
+                    "opacity": 0.8,
+                })
+            if "max_volume" in row.columns:
+                max_v = float(row["max_volume"].iloc[0])
+                shapes.append({
+                    "type": "line",
+                    "xref": "paper",
+                    "x0": dom0,
+                    "x1": dom1,
+                    "yref": "y",
+                    "y0": max_v,
+                    "y1": max_v,
+                    "line": {"color": "orange", "width": 2, "dash": "dash"},
+                    "opacity": 0.8,
+                })
+        return shapes
+
+    # Apply shapes to initial layout (first frame) and to each frame
+    initial_frame = fig.frames[0].name if fig.frames else df["sim_time_str"].iloc[0]
+    fig.layout.shapes = build_shapes_for_frame(initial_frame)
+
+    for frame in fig.frames:
+        frame_name = frame.name
+        frame.layout = frame.layout if frame.layout is not None else {}
+        frame.layout["shapes"] = build_shapes_for_frame(frame_name)
+
+    # Update animation controls similar to before
     fig.update_layout(
         showlegend=False,
         updatemenus=[{
@@ -567,7 +613,7 @@ def page_bar_animation(df: pd.DataFrame):
                     "args": [None, {
                         "frame": {"duration": frame_duration, "redraw": True},
                         "fromcurrent": True,
-                        "transition": {"duration": 0}  # Instant transitions for better stop response
+                        "transition": {"duration": 0}
                     }],
                     "label": "▶ Play",
                     "method": "animate"
@@ -592,20 +638,19 @@ def page_bar_animation(df: pd.DataFrame):
             "yanchor": "top"
         }]
     )
-    
+
     fig.update_xaxes(showticklabels=True)
     fig.update_traces(texttemplate="%{y:.2f}", textposition="outside")
 
     # Use unique key based on reset counter to force re-render
     st.plotly_chart(
-        fig, 
-        use_container_width=True, 
+        fig,
+        use_container_width=True,
         key=f"animation_chart_{st.session_state.animation_reset_counter}"
     )
-    
+
     st.caption(
-        "🎬 Showing only 'monitor' snapshots. Min/Max capacity are shown as horizontal reference lines. "
-        "Click 'Stop & Reset' to restart animation from the beginning."
+        "🎬 每帧在各自柱子上显示该 Tank 的 Min/Max 液位参考线（绿色 = Min，橙色 = Max）。"
     )
 
 
