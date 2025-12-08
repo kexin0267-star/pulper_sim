@@ -500,7 +500,7 @@ def page_bar_animation(df: pd.DataFrame):
         frame_duration = st.slider(
             "Frame Duration (ms)",
             min_value=1,
-            max_value=300,
+            max_value=1000,
             value=200,
             step=10,
             help="Time per frame. Lower = faster animation."
