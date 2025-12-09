@@ -1,7 +1,10 @@
 # ui_factory/pages/2_⚙️_Scenario_Config_and_Run.py
 import streamlit as st
 from IndusSim.ui_factory import tank_ui_core as ui
-
+st.set_page_config(
+    page_title="IndusSim – Scenario Config",
+    layout="wide",
+)
 
 def main():
     st.title("⚙️ Scenario Config & Run")

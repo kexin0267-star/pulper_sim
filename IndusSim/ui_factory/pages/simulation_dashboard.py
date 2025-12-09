@@ -5,7 +5,11 @@ import streamlit
 import streamlit as st
 from IndusSim.ui_factory import tank_ui_core as ui
 
-
+# 🔹 每个页面单独设为 wide
+st.set_page_config(
+    page_title="IndusSim – Tank Dashboard",
+    layout="wide",
+)
 def main():
     st.title("📊 Tank Simulation Dashboard")
 

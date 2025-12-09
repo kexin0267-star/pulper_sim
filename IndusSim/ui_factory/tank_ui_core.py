@@ -694,6 +694,8 @@ def page_bar_animation(df: pd.DataFrame):
 
 
 def page_raw_table(df: pd.DataFrame):
+    show_full_width = st.checkbox("🔍 Use full-width table", value=True)
+
     st.subheader("📋 Raw Tank Recorder Data")
 
     if df is None or df.empty:
@@ -713,7 +715,7 @@ def page_raw_table(df: pd.DataFrame):
 
     # 显示表格
     st.markdown("### 📊 Data Table")
-    st.dataframe(df, use_container_width=True, height=400)
+    st.dataframe(df, use_container_width=show_full_width, height=400)
 
     # ===== Tank Volume Summary（只看 action = put / get）=====
     if {'action', 'volume', 'tank_id'}.issubset(df.columns):
