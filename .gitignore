@@ -4,5 +4,5 @@
 /.idea/inspectionProfiles/profiles_settings.xml
 /.idea/modules.xml
 /production_line_layer
-/IndusSim/sim_factory/output
+/IndusSim/output
 *.pyc
