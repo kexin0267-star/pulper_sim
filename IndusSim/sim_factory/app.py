@@ -37,7 +37,7 @@ def show_machine_operation(setting, id_to_name):
     st.header("Machine Operation Schedule")
 
     try:
-        op_time_loader = ConfigLoader('config', 'machine_operation_time.json')
+        op_time_loader = ConfigLoader('../config', 'machine_operation_time.json')
         op_data = op_time_loader.load()
 
         schedule_records = []
@@ -320,7 +320,7 @@ def main():
 
     # Load Device Mapping (Chinese Names)
     try:
-        mapping_loader = ConfigLoader('config', 'device_mapping_new.json')
+        mapping_loader = ConfigLoader('../config', 'device_mapping_new.json')
         raw_mapping = mapping_loader.load()
         id_to_name = {v: k for k, v in raw_mapping.items()}
     except Exception as e:

@@ -1,11 +1,13 @@
+import json
+import os
 import shutil
 import pandas as pd
-from tank import TankManager, Tank
-from sim_settings import *
-from pulper import *
-from logger import log,get_logger
+from .tank import TankManager, Tank
+from .sim_settings import *
+from .pulper import *
+from .logger import log,get_logger
 from datetime import datetime
-from commons import Scenario
+from .commons import Scenario
 
 class SimManager:
     def __init__(self, sim_setting: SimSetting):
@@ -141,8 +143,8 @@ class SimManager:
             for tank in self.tank_instances:
                 log(tank)
 
-            # === NEW: 清空 output 目录（只保留目录本身）===
-            output_dir = os.path.join(os.path.dirname(__file__), "output")
+            base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+            output_dir = os.path.join(base_dir, "output")  # <- 现在是 D:\pulper_sim_new\IndusSim\output
             if not os.path.exists(output_dir):
                 os.makedirs(output_dir)
             else:
@@ -170,8 +172,6 @@ class SimManager:
             merged_path = os.path.join(output_dir, merged_log_filename)
             merged_df.to_csv(merged_path, index=False)
             log(f"[INFO] Saved merged recorder to {merged_path}")
-
-            output_dir = os.path.join(os.path.dirname(__file__), "output")
             scenario_info = {
                 "current_scenario": self.sim_setting.scenario_value,
                 "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")

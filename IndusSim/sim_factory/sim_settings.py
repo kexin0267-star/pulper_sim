@@ -1,14 +1,11 @@
 
-from commons import PulperConfig, TankConfig, Scenario, ScenarioConfig
-from sim_time import SimTime
+from __future__ import annotations
+
 import datetime
-from data_loader import *
 from enum import Enum
 from collections import namedtuple
-from logger import log
-from commons import MachineCount, TankPosition
 
-from commons import (
+from .commons import (
     PulperConfig,
     TankConfig,
     Scenario,
@@ -18,8 +15,12 @@ from commons import (
     MachineCount,
     TankPosition,
     LinkConfig,
-    load_scenario_config_from_json,  # 👈 新增：直接复用 commons 里的解析函数
+    load_scenario_config_from_json,
 )
+from .sim_time import SimTime
+from .data_loader import ConfigLoader, time_loader
+from .logger import log
+
 # Define the named tuple for device data
 DeviceData = namedtuple('DeviceData', ['id', 'type', 'params'])
 
@@ -41,7 +42,7 @@ class SimSetting:
         """
         self.sim_start_time = SimTime(sim_start_time)
         self.sim_end_time = SimTime(sim_end_time)
-        device_loader = ConfigLoader('config','general_device_parameters_new.json')
+        device_loader = ConfigLoader('config', 'general_device_parameters_new.json')
         self.device_info = device_loader.load()
 
 
@@ -71,8 +72,8 @@ class SimSetting:
         self.scenario_links: list[LinkConfig] = []
 
     def load_scenario_from_file(self, scenario_json_file: str):
-        raw = ConfigLoader('input', scenario_json_file).load()  # dict
-
+        raw_config_object = ConfigLoader('input', scenario_json_file) # dict
+        raw = raw_config_object.load()
         start_link_time = raw["start_link_time"]
         pulpers = [
             PulperParams(

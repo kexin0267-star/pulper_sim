@@ -2,8 +2,8 @@
 import simpy
 from simpy.resources.container import Container, ContainerGet,ContainerPut
 from typing import Optional
-from decimal import Decimal, getcontext
-from commons import to_decimal, LEVEL_QUANT
+from decimal import Decimal
+from .commons import to_decimal, LEVEL_QUANT
 
 
 

@@ -1,6 +1,6 @@
 import json
 from typing import Tuple, List
-from sim_time import SimTime
+from .sim_time import SimTime
 import pandas as pd
 from dataclasses import dataclass
 import os
