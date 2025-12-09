@@ -62,7 +62,7 @@ def load_tank_data(csv_path: str) -> pd.DataFrame:
 
 def sidebar_simulation_file_selector(output_dir: str):
     """Sidebar section 1: Select simulation output file"""
-    st.sidebar.header("📊 1. Simulation File")
+
 
     options = list_tank_files(output_dir)
     if not options:
@@ -82,7 +82,7 @@ def sidebar_simulation_file_selector(output_dir: str):
 def sidebar_scenario_config(input_dir: str, output_dir: str):
     """Sidebar section 2: Select scenario config and run simulation"""
     st.sidebar.markdown("---")
-    st.sidebar.header("⚙️ 2. Scenario Configuration")
+
 
     scenario_files = list_scenario_files(input_dir)
     if not scenario_files:
