@@ -59,15 +59,58 @@ class Tank(FluidContainer):
         self.container.reserve_inflow(volume)
         return self.env.process(self._put_process(source_id=source_id, volume=volume, source=source))
 
-
     def _put_process(self, source_id, volume: Decimal, source: 'FluidContainer'):
+
+
+        flow_dealy = source.link_flow_delay[self.id]
+        expected_level_after_get = source.container.level - volume
+
+        yield source.container.get(volume)
+
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Tank {source_id} success to GET {volume}  m³ source current level {source.container.level}.")
+        self.tank_recorder.record(source.id, self.id, 'get',
+                                  volume,
+                                  current_time,
+                                  source.maximum_level_volume,
+                                  source.minimum_level_volume,
+                                  expected_level_after_get,
+                                  source.env.now,
+                                  source.capacity)
+        yield self.env.timeout(flow_dealy)
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Tank {self.id} plan to put  {volume}  m³ current level {self.container.level}.")
+        level_after = self.container.level + volume
+        yield self.container.put(volume)
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Tank {self.id} success to put  {volume}  m³ current level {self.container.level}.")
+        # add tank recorder
+        self.tank_recorder.record(self.id,
+                                  source_id, 'put',
+                                  volume,
+                                  current_time,
+                                  self.maximum_level_volume,
+                                  self.minimum_level_volume,
+                                  level_after,
+                                  self.env.now,
+                                  self.capacity)
+
+
+        self.volume_available_event.succeed()
+        self.volume_available_event = self.env.event()
+
+        return
+
+
+
+    def _put_process_pulper_no_container(self, source_id, volume: Decimal, source: 'FluidContainer'):
         if source.device_type == DeviceType.Pulper:
             flow_dealy = source.link_flow_delay[self.id]
 
             yield self.env.timeout(flow_dealy)
             current_time = self.sim_settings.get_current_time(self.env.now)
 
-            log(f'[{current_time}] Pulper {source_id} start put to tank {self.id} with volume {volume} m³ with level {self.container.level} and pending {self.pending_inflow}.')
+            log(f'[{current_time}] Pulper {source_id} start put to tank {self.id} with volume {volume} m³ with level {self.container.level} and pending {self.container.pending_inflow}.')
             level_after = self.container.level + volume
             yield self.container.put(volume)
             current_time = self.sim_settings.get_current_time(self.env.now)
@@ -124,9 +167,9 @@ class Tank(FluidContainer):
         if self.linked_tanks:
             while True:
                 level_now = self.container.level
-                available_for_out = max(Decimal("0"), level_now - self.minimum_level_volume)
+                available_for_out = max(ZERO, level_now - self.minimum_level_volume)
                 available_for_out = to_decimal(available_for_out)
-                if available_for_out == Decimal("0"):
+                if available_for_out == ZERO:
                     # 液位太低，不出流，等上游补浆
                     yield self.volume_available_event
                     continue

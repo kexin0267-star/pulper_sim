@@ -1,4 +1,4 @@
-
+import datetime
 from decimal import Decimal
 from typing import List
 from .sim_settings import SimSetting
@@ -7,6 +7,7 @@ from .custom_store import CustomStore
 import simpy
 from .logger import log
 from .fluid_container import FluidContainer, FluidContainerManager
+from .custom_container import MinLevelContainer   # 新增
 
 class Pulper(FluidContainer):
     def __init__(self, config: PulperConfig,
@@ -31,26 +32,14 @@ class Pulper(FluidContainer):
         self.last_end_time = None
         self.status = PulperStatus.OFF
         self.cool_down_time = config.cool_down_time
-        self.current_volume = None
 
-    def record(self):
-        current_time = self.sim_settings.get_current_time(self.env.now)
-        level = self.current_volume
-        log(f"[{current_time}] LEVEL MONITOR | Tank {self.id}: {level:.3f} m³")
+        self.minimum_level_volume = ZERO
 
-        # optionally record into recorder
-        self.tank_recorder.record(
-            tank_id=self.id,
-            source_id="monitor",
-            action="monitor",
-            volume=0.0,
-            timestamp=current_time,
-            max_volume=self.capacity,
-            min_volume=0.0,
-            current_level=level,
-            sim_time=self.env.now,
-            capacity=self.capacity,
-        )
+
+        self.current_volume = ZERO
+
+    def set_container(self, container: MinLevelContainer):
+        self.container = container
 
     def set_linked_container(self,  linked_containers: List[FluidContainer]):
         self.linked_tanks = linked_containers
@@ -62,9 +51,20 @@ class Pulper(FluidContainer):
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} making is finished")
 
+
+        container = MinLevelContainer(
+            env=self.env,
+            capacity=self.capacity,  # Pulper 暂时不设上限
+            init=self.capacity,  # 初始没浆
+            min_level=ZERO,  # Pulper 暂时不设下限
+            pending_inflow=ZERO,
+            use_pending=False,  # 目前 pulper 没有 inflight inflow 的需求
+        )
+        self.set_container(container) # initialize container
+
         # transfer made pulp to linked tanks
         yield self.get(volume=self.capacity)
-        self.set_last_end_time(self.env.now)
+        self.set_last_end_time(self.sim_settings.get_current_time(self.env.now))
         yield self.env.timeout(self.cool_down_time)
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} is cooled down")
@@ -74,10 +74,73 @@ class Pulper(FluidContainer):
     def set_current_volume(self, volume: Decimal):
         self.current_volume = volume
 
-    def get(self, volume: float):
+    def get(self, volume: Decimal):
         return self.env.process(self._get_process(volume=volume))
 
-    def _get_process(self, volume: float):
+
+    def _get_process(self, volume: Decimal):
+        """
+        Discharge pulp to linked tanks:
+        - Never push more into a tank than its free capacity.
+        - Never push more than 'remaining' total pulp.
+        - If all tanks are full, WAIT until some capacity is freed,
+          then continue; do NOT break until remaining ~ 0.
+        """
+        dt = self.sim_settings.pipe_flow_dt
+        volume = to_decimal(volume)
+        self.current_volume = self.container.level
+        yield self.env.timeout(self.sim_settings.pipe_flow_dt)
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Pulper {self.id} start discharging total {volume:.3f} m³.")
+
+        if self.linked_tanks:
+            while True:
+                level_now = self.container.level
+                available_for_out = max(Decimal("0"), level_now - self.minimum_level_volume)
+                available_for_out = to_decimal(available_for_out)
+                if available_for_out == ZERO:
+                    break # finish discharge if no available volume
+                procs = []
+                expected_remain = available_for_out
+                for tank in self.linked_tanks:
+                    if expected_remain == ZERO:
+                        break
+                    free_capacity = tank.get_plannable_free_capacity()
+                    if free_capacity == ZERO:
+                        continue  # ignore this tank
+                    flow_rate = self.link_flow_rates[tank.id]
+                    if flow_rate == ZERO:
+                        continue  # ignore this tank
+                    planned = to_decimal(flow_rate * to_decimal(dt))
+                    volume_to_put = min(planned, free_capacity, expected_remain)
+                    if volume_to_put == ZERO:
+                        continue  # ignore this tank
+                    current_time = self.sim_settings.get_current_time(self.env.now)
+                    log(
+                        f"[{current_time}] Tank {self.id} plan to get {volume_to_put:.3f} m³ "
+                        f"plan to send to tank {tank.id} (level={tank.container.level} free={free_capacity:.3f} m³, pending flow {tank.container.pending_inflow} {tank.container.pending_in_flow_times} "
+                        f"source tank {self.id} level={self.container.level:.3f} m³)."
+                    )
+                    # fire and forget. no need to block
+                    put_to_target_tank = tank.put(self.id, volume_to_put, self)
+
+                    expected_remain -= volume_to_put
+                    procs.append(put_to_target_tank)
+                if len(procs) == 0:
+                    current_time = self.sim_settings.get_current_time(self.env.now)
+                    log(
+                        f"[{current_time}] WARNING: all linked tanks are FULL, "
+                        f"Tank  {self.id} waiting for free capacity..."
+                    )
+                    #events = [tank.space_available_event for tank in self.linked_tanks]
+                    #yield self.env.any_of(events)
+
+                last_get_time = self.sim_settings.get_current_time(self.env.now)
+                yield self.env.timeout(dt)
+                next_get_time = self.sim_settings.get_current_time(self.env.now)
+
+
+    def _get_process_no_container(self, volume: Decimal):
         """
         Discharge pulp to linked tanks:
         - Never push more into a tank than its free capacity.
@@ -147,11 +210,11 @@ class Pulper(FluidContainer):
             f"remaining={remaining:.3f} m³."
         )
 
-    def set_last_start_time(self, last_start_time: SimTime):
+    def set_last_start_time(self, last_start_time: datetime.datetime):
         self.last_start_time = last_start_time
         self.status = PulperStatus.ON
     
-    def set_last_end_time(self, last_end_time: SimTime):
+    def set_last_end_time(self, last_end_time: datetime.datetime):
         self.last_end_time = last_end_time
         self.status = PulperStatus.OFF
     
@@ -195,9 +258,9 @@ class Pulper(FluidContainer):
         Pulper is simple: current_volume (may be None at beginning),
         max is its capacity, min is 0.
         """
-        level = self.current_volume if self.current_volume is not None else ZERO
+        level = self.container.level if self.container is not None else ZERO
         max_volume = self.capacity
-        min_volume = ZERO
+        min_volume = self.minimum_level_volume
         return level, max_volume, min_volume
 
 class PulperStationManager(FluidContainerManager):
@@ -217,42 +280,6 @@ class PulperStationManager(FluidContainerManager):
     def init_process(self):
         self.env.process(self.run())
         self.env.process(self.monitor())
-
-    def monitor_old(self):
-        """
-        Monitor tank level every (pipe_flow_dt + 0.1) seconds.
-        If dt = 1.0 -> monitor at 0.1, 1.1, 2.1, 3.1 ...
-        """
-        dt = self.sim_settings.pipe_flow_dt
-        offset = 0.1
-        #yield self.env.timeout(15*60)
-        # wait offset from time 0
-        yield self.env.timeout(offset)
-
-        while True:
-            current_time = self.sim_settings.get_current_time(self.env.now)
-
-            for pulper in self.fluid_instances:
-                level = pulper.current_volume
-                log(f"[{current_time}] LEVEL MONITOR | Tank {pulper.id}: {level:.3f} m³")
-
-                # optionally record into recorder
-                self.tank_recorder.record(
-                    tank_id=pulper.id,
-                    source_id="monitor",
-                    action="monitor",
-                    volume=0.0,
-                    timestamp=current_time,
-                    max_volume=pulper.capacity,
-                    min_volume=0.0,
-                    current_level=level,
-                    sim_time=self.env.now,
-                    capacity=pulper.capacity,
-                )
-                x=3
-
-            # wait next cycle
-            yield self.env.timeout(dt)
 
     def run(self):
         # start pulping

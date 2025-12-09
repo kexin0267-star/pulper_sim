@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import List
 import simpy
+
+from .custom_container import MinLevelContainer
 from .sim_settings import SimSetting
 from .commons import DeviceType, TankRecorder   # ⬅️ add TankRecorder
 from .logger import log                         # ⬅️ add log
@@ -27,6 +29,9 @@ class FluidContainer:
         self.link_flow_rates = {} # downstream
         self.link_flow_delay = {}
         self.device_type = device_type
+        self.maximum_level_volume = None
+        self.minimum_level_volume = None
+        self.container: MinLevelContainer = None
 
     def __repr__(self):
         return f"{self.__class__.__name__}(id={self.id!r}, capacity={self.capacity})"
@@ -64,7 +69,8 @@ class FluidContainer:
     def  set_linked_container(self,  *args, **kwargs):
         raise NotImplementedError(f"{self.__class__.__name__} does not implement set_linked_container.")
 
-
+    def get_plannable_free_capacity(self,  *args, **kwargs):
+        raise NotImplementedError(f"{self.__class__.__name__} does not implement set_linked_container.")
 
 
 class FluidContainerManager:
