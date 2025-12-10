@@ -433,6 +433,26 @@ def tank_and_action_filters(df: pd.DataFrame):
         if selected_action != "All":
             df = df[df["action"] == selected_action]
 
+    # sim_time 过滤
+    if "sim_time" in df.columns and not df.empty:
+        sim_min = float(df["sim_time"].min())
+        sim_max = float(df["sim_time"].max())
+
+        if sim_min == sim_max:
+            selected_range = (sim_min, sim_max)
+        else:
+            step = max((sim_max - sim_min) / 100.0, 0.1)
+            selected_range = st.slider(
+                "Sim Time Range",
+                min_value=sim_min,
+                max_value=sim_max,
+                value=(sim_min, sim_max),
+                step=step,
+                help="Restrict records to a specific sim_time window.",
+            )
+
+        df = df[(df["sim_time"] >= selected_range[0]) & (df["sim_time"] <= selected_range[1])]
+
     if "source_id" in df.columns:
         source_ids = sorted(df["source_id"].dropna().unique())
         selected_sources = st.multiselect(
