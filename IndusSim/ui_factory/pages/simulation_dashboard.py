@@ -39,9 +39,10 @@ def main():
     # Sidebar: 只负责选 CSV
     st.sidebar.header("📊 1. Simulation File")
     csv_path = ui.sidebar_simulation_file_selector(output_dir)
+    animation_mode = ui.sidebar_animation_mode_selector()
 
     # 主区域：仿真可视化
-    ui.page_simulation_dashboard(csv_path)
+    ui.page_simulation_dashboard(csv_path, animation_mode)
 
 
 if __name__ == "__main__":

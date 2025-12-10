@@ -79,6 +79,27 @@ def sidebar_simulation_file_selector(output_dir: str):
     return csv_path
 
 
+def sidebar_animation_mode_selector():
+    """Sidebar: choose how the bar chart animation behaves."""
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### 🎬 Bar Animation Mode")
+    options = ["autoplay", "step"]
+    labels = {
+        "autoplay": "Autoplay (animated)",
+        "step": "Step mode (manual)",
+    }
+    selected = st.sidebar.radio(
+        "Select animation playback",
+        options=options,
+        format_func=lambda opt: labels.get(opt, opt),
+        index=0 if "bar_animation_mode" not in st.session_state else options.index(
+            st.session_state.get("bar_animation_mode", "autoplay")
+        ),
+        key="bar_animation_mode",
+    )
+    return selected
+
+
 def sidebar_scenario_config(input_dir: str, output_dir: str):
     """Sidebar section 2: Select scenario config and run simulation"""
     st.sidebar.markdown("---")
@@ -137,7 +158,7 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
     return config_data, scenario_path, selected_scenario_label
 
 
-def page_simulation_dashboard(csv_path: str):
+def page_simulation_dashboard(csv_path: str, animation_mode: str = "autoplay"):
     """主区域：Tank 仿真可视化页面（静态线 / 动画 / 原始表）"""
     if not csv_path:
         st.info("No simulation output file selected.")
@@ -149,13 +170,18 @@ def page_simulation_dashboard(csv_path: str):
     with st.expander("Filters", expanded=True):
         df_filtered = tank_and_action_filters(df)
 
-    tab1, tab2, tab3 = st.tabs(["📈 Static Line", "🎞 Bar Animation", "📋 Raw Data"])
+    animation_tab_label = "🎞 Bar Animation" if animation_mode != "step" else "⏭ Step Animation"
+
+    tab1, tab2, tab3 = st.tabs(["📈 Static Line", animation_tab_label, "📋 Raw Data"])
 
     with tab1:
         page_static_line(df_filtered)
 
     with tab2:
-        page_bar_animation(df_filtered)
+        if animation_mode == "step":
+            page_bar_step_mode(df_filtered)
+        else:
+            page_bar_animation(df_filtered)
 
     with tab3:
         page_raw_table(df_filtered)
@@ -712,6 +738,183 @@ def page_bar_animation(df: pd.DataFrame):
         "🎬 每帧在各自柱子上显示该 Tank 的 Min/Max 液位参考线（绿色 = Min，橙色 = Max）。"
     )
 
+def page_bar_step_mode(df: pd.DataFrame):
+    st.subheader("Tank Level Step Animation (Vertical Containers, Monitored Only)")
+
+    # 只用 monitor
+    if "action" in df.columns:
+        df = df[df["action"] == "monitor"].copy()
+
+    needed = {"sim_time", "current_level", "tank_id"}
+    if not needed.issubset(df.columns):
+        st.info(f"Columns {needed} not all present.")
+        return
+
+    # ===== 🔹 sim_time 下限过滤器（和原来保持一致）=====
+    sim_min = float(df["sim_time"].min())
+    sim_max = float(df["sim_time"].max())
+
+    default_min = 890.0 if sim_max >= 890.0 else sim_min
+
+    st.markdown("#### ⏱ Sim Time Filter")
+    min_sim_filter = st.slider(
+        "Min sim_time to show",
+        min_value=sim_min,
+        max_value=sim_max,
+        value=default_min,
+        step=max((sim_max - sim_min) / 100.0, 0.1),
+        help="只显示 sim_time ≥ 这里设置值 的帧（默认 890）",
+    )
+
+    df = df[df["sim_time"] >= min_sim_filter].copy()
+
+    if df.empty:
+        st.info("No 'monitor' records found to animate (check filters).")
+        return
+
+    # 多 tank 支持 —— Filters 中已经过滤
+    tank_ids = sorted(df["tank_id"].unique().tolist())
+    if not tank_ids:
+        st.warning("No tank_id values in filtered data.")
+        return
+
+    df = df.sort_values("sim_time").copy()
+
+    # 所有可用帧（sim_time 唯一值）
+    frame_times = sorted(df["sim_time"].unique().tolist())
+    total_frames = len(frame_times)
+
+    if total_frames == 0:
+        st.info("No frames to display.")
+        return
+
+    # ===== Session state: 当前帧索引 & step 大小 =====
+    if "current_frame_idx" not in st.session_state:
+        st.session_state.current_frame_idx = 0
+    if "step_size" not in st.session_state:
+        st.session_state.step_size = 1
+
+    # 控件区域：Step 大小 + Step 按钮 + Reset + 信息
+    col1, col2, col3, col4 = st.columns([2, 2, 2, 2])
+
+    with col1:
+        step_size = st.slider(
+            "Step Size (frames)",
+            min_value=1,
+            max_value=total_frames,
+            value=int(st.session_state.step_size),
+            step=1,
+            help="每次 Step 前进的帧数（默认 1 帧）"
+        )
+        st.session_state.step_size = step_size
+
+    with col2:
+        st.write("")  # spacing
+        if st.button("▶ Step", use_container_width=True,
+                     help="按照 Step Size 前进若干帧，并停在该帧"):
+            new_idx = st.session_state.current_frame_idx + st.session_state.step_size
+            st.session_state.current_frame_idx = min(new_idx, total_frames - 1)
+
+    with col3:
+        st.write("")  # spacing
+        if st.button("⏮ Reset", use_container_width=True,
+                     help="回到第一帧 (最小 sim_time)"):
+            st.session_state.current_frame_idx = 0
+
+    with col4:
+        current_idx = st.session_state.current_frame_idx
+        current_time = frame_times[current_idx]
+        st.metric(
+            "Current Frame",
+            f"{current_idx + 1} / {total_frames}",
+            help=f"sim_time = {current_time:.2f}s"
+        )
+
+    # 当前帧数据
+    current_idx = st.session_state.current_frame_idx
+    current_time = frame_times[current_idx]
+    frame_df = df[df["sim_time"] == current_time].copy()
+    frame_df["sim_time_str"] = frame_df["sim_time"].round(1).astype(str)
+
+    # 最大/最小液位（如果多 tank，用所有 tank 的 max/min）
+    global_capacity = (
+        frame_df["capacity"].max()
+        if "capacity" in frame_df.columns
+        else frame_df["current_level"].max() * 1.2
+    )
+
+    # Build static bar figure for current frame
+    fig = px.bar(
+        frame_df,
+        x="tank_id",
+        y="current_level",
+        color="tank_id",
+        range_y=[0, global_capacity * 1.1],
+        title=f"Tank Level at sim_time = {current_time:.2f}s",
+        labels={
+            "current_level": "Tank Level (m³)",
+            "tank_id": "Tank ID",
+        },
+    )
+
+    # Ensure consistent category ordering
+    fig.update_layout(xaxis=dict(categoryorder='array', categoryarray=tank_ids))
+
+    # —— 画 min/max 横线（和原来逻辑相同，只是对当前帧）——
+    n = len(tank_ids)
+    domain_map = {}
+    for i, t in enumerate(tank_ids):
+        left = i / n + 0.02 / n
+        right = (i + 1) / n - 0.02 / n
+        domain_map[t] = (left, right)
+
+    shapes = []
+    for t in tank_ids:
+        row = frame_df[frame_df["tank_id"] == t]
+        if row.empty:
+            continue
+        dom0, dom1 = domain_map[t]
+
+        if "min_volume" in row.columns:
+            min_v = float(row["min_volume"].iloc[0])
+            shapes.append({
+                "type": "line",
+                "xref": "paper",
+                "x0": dom0,
+                "x1": dom1,
+                "yref": "y",
+                "y0": min_v,
+                "y1": min_v,
+                "line": {"color": "green", "width": 2, "dash": "dash"},
+                "opacity": 0.8,
+            })
+        if "max_volume" in row.columns:
+            max_v = float(row["max_volume"].iloc[0])
+            shapes.append({
+                "type": "line",
+                "xref": "paper",
+                "x0": dom0,
+                "x1": dom1,
+                "yref": "y",
+                "y0": max_v,
+                "y1": max_v,
+                "line": {"color": "orange", "width": 2, "dash": "dash"},
+                "opacity": 0.8,
+            })
+
+    fig.update_layout(
+        showlegend=False,
+        shapes=shapes,
+    )
+    fig.update_xaxes(showticklabels=True)
+    fig.update_traces(texttemplate="%{y:.2f}", textposition="outside")
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.caption(
+        "🎬 使用 Step 按钮按帧推进（Step Size 控制步长），每帧显示各 Tank 的液位，"
+        "并在柱体上方绘制 Min/Max 液位参考线（绿色 = Min，橙色 = Max）。"
+    )
 
 def page_raw_table(df: pd.DataFrame):
     show_full_width = st.checkbox("🔍 Use full-width table", value=True)
