@@ -9,7 +9,7 @@ def main():
     scenario = Scenario.OnePulperOneTank
     scenario_value = scenario.value
     setting = SimSetting(sim_start, sim_end)
-    setting.load_scenario_from_file(f'scenario_config_{scenario}.json')
+    setting.load_scenario_from_file(scenario)
 
     get_logger(filename=scenario_value)
     sim = SimManager(setting)

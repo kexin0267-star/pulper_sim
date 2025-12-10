@@ -18,6 +18,7 @@ class Tank(FluidContainer):
         capacity=config.capacity, 
         sim_settings=sim_settings,
         device_type=DeviceType.Tank)
+
         self.config = config
         self.id: TankID = config.device_id
         self.capacity: Decimal = config.capacity
@@ -50,6 +51,8 @@ class Tank(FluidContainer):
         """Set / update downstream linked tanks (e.g. mo_qian -> mo_hou)."""
         self.linked_tanks = linked_tanks or []
 
+    def  set_linked_container_info(self,  value:dict):
+        self.linked_tank_link_info = value
 
     def put(self, source_id, volume: Decimal, source:'FluidContainer' = None):
         """
@@ -62,7 +65,7 @@ class Tank(FluidContainer):
     def _put_process(self, source_id, volume: Decimal, source: 'FluidContainer'):
 
 
-        flow_dealy = source.link_flow_delay[self.id]
+        flow_dealy = source.linked_tank_link_info[self.id]['flow_delay']
         expected_level_after_get = source.container.level - volume
 
         yield source.container.get(volume)
@@ -184,7 +187,8 @@ class Tank(FluidContainer):
                     free_capacity = tank.get_plannable_free_capacity()
                     if free_capacity == ZERO:
                         continue # ignore this tank
-                    flow_rate = self.link_flow_rates[tank.id]
+                    link_info = self.linked_tank_link_info[tank.id.value]
+                    flow_rate = to_decimal(link_info['flow_rate'])
                     if flow_rate == ZERO:
                         continue # ignore this tank
                     planned = to_decimal(flow_rate * to_decimal(dt))

@@ -32,6 +32,7 @@ class FluidContainer:
         self.maximum_level_volume = None
         self.minimum_level_volume = None
         self.container: MinLevelContainer = None
+        self.linked_tank_link_info = {}
 
     def __repr__(self):
         return f"{self.__class__.__name__}(id={self.id!r}, capacity={self.capacity})"
@@ -68,7 +69,8 @@ class FluidContainer:
 
     def  set_linked_container(self,  *args, **kwargs):
         raise NotImplementedError(f"{self.__class__.__name__} does not implement set_linked_container.")
-
+    def  set_linked_container_info(self,  *args, **kwargs):
+        raise NotImplementedError(f"{self.__class__.__name__} does not implement set_linked_container_info.")
     def get_plannable_free_capacity(self,  *args, **kwargs):
         raise NotImplementedError(f"{self.__class__.__name__} does not implement set_linked_container.")
 

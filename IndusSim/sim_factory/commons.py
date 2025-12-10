@@ -196,6 +196,7 @@ class ScenarioDeviceRegistry:
         self._pulpers_by_id = {
             pulper["id"]: pulper for pulper in self._device_info.get("pulpers", [])
         }
+        self._default_link_ids: list[str] = self._device_info.get("default_links", [])
 
         # precompute ScenarioDevices (pulpers/tanks/links used)
         self._scenario_devices = self._build_scenario_devices()
@@ -284,6 +285,27 @@ class ScenarioDeviceRegistry:
         """Return raw pulper dict from device_info.json for a given PulperID."""
         return self._pulpers_by_id[pulper_id.value]
 
+    def get_default_targets_tank_ids(self, from_id: str) -> list[tuple[str, dict]]:
+        """
+        Return all default-links that originate from the given from_id.
+
+        Returns:
+            List[Tuple[target_id: str, link_info: dict]]
+        """
+        results: list[tuple[str, dict]] = []
+
+        for link_id in self._default_link_ids:
+            link = self._links_by_id.get(link_id)
+            if not link:
+                continue
+
+            if link.get("from") == from_id:
+                to_id = link.get("to")
+                # return (target_id, full_link_dict)
+                results.append((to_id, link))
+
+        return results
+
     def get_links_for_routing_plan(
         self, pulper_id: PulperID, plan: RoutingPlanID
     ) -> List[LinkID]:
@@ -292,7 +314,7 @@ class ScenarioDeviceRegistry:
         link_id_strs = plan_dict.get(plan.value, [])
         return [LinkID(lid) for lid in link_id_strs]
 
-    def get_linked_containers(self, container_id: str) -> List[str]:
+    def get_linked_container_ids(self, container_id: str) -> List[str]:
         """
         Return all FluidContainer IDs that the given container_id points TO.
         (Downstream only, direction = link.from -> link.to)
@@ -356,6 +378,56 @@ class ScenarioDeviceRegistry:
             capacity=capacity,
             power=power,
         )
+
+    def get_containers_and_links_for_plan(
+            self,
+            plan: RoutingPlanID,
+            pulper_key: str,
+            source_id: str,
+    ) -> list[tuple[str, dict]]:
+        """
+        For a given routing plan and a source container ID, return a list of tuples:
+            (target_container_id, link_dict)
+
+        - pulper_key: which pulper's routing_presets to look at (e.g. "CQSJ1")
+        - source_id: source container id in this chain (can be pulper or tank)
+
+        Example:
+          routing_presets["CQSJ1"]["plan_cqmq1_cqmh1"] =
+            ["CQSJ1_to_CQMQ1", "CQMQ1_to_CHMH12", "CHMH12_to_ZHIJI12"]
+
+          get_containers_and_links_for_plan(plan_cqmq1_cqmh1, "CQSJ1", "CQSJ1")
+            -> [("CQMQ1", {... CQSJ1_to_CQMQ1 ...})]
+
+          get_containers_and_links_for_plan(plan_cqmq1_cqmh1, "CQSJ1", "CQMQ1")
+            -> [("CHMH12", {... CQMQ1_to_CHMH12 ...})]
+        """
+        plan_key = plan.value
+        results: list[tuple[str, dict]] = []
+
+        # 1) 找到这个 pulper 的 routing 配置
+        plans_dict = self._routing_presets.get(pulper_key)
+        if plans_dict is None:
+            raise KeyError(
+                f"Unknown pulper_key={pulper_key!r} in routing_presets. "
+                f"Available: {list(self._routing_presets.keys())}"
+            )
+
+        # 2) 拿到这个 plan 对应的所有 link id 字符串
+        link_id_strs = plans_dict.get(plan_key, [])
+        if not link_id_strs:
+            return []
+
+        # 3) 在这些 link 里筛选 from == source_id 的，收集 (to_id, link_dict)
+        for lid_str in link_id_strs:
+            link = self._links_by_id[lid_str]  # 来自 device_info.json
+            from_id = link["from"]
+            to_id = link["to"]
+
+            if from_id == source_id:
+                results.append((to_id, link))
+
+        return results
 
 
 def load_scenario_config_from_json(path: str) -> ScenarioConfig:
@@ -463,8 +535,10 @@ if __name__ == "__main__":
     print("Unique Pulpers in scenario:", [p.value for p in registry.get_unique_pulper_ids()])
     print("Unique Tanks in scenario:  ", [t.value for t in registry.get_unique_tank_ids()])
     print("Unique Links in scenario:  ", [l.value for l in registry.get_link_ids()])
-    print("Neighbors of CQMQ1:", registry.get_linked_containers("CQMQ1"))
-    print("Neighbors of CQSJ1:", registry.get_linked_containers("CQSJ1"))
+    print("Neighbors of CQMQ1:", registry.get_linked_container_ids("CQMQ1"))
+    print("Neighbors of CQSJ1:", registry.get_linked_container_ids("CQSJ1"))
+    print("Containers for plan_cqmq1_cqmh1 from CQMJ1:",
+          registry.get_container_ids_for_plan(RoutingPlanID.CQSJ1_PLAN_CQMQ1_CQMH12, "CQSJ1", "CQSJ1"))
 
     pulper_param_example = registry.get_pulper_params_grouped(PulperID.CQSJ1)
     print("PulperParams for CQSJ1:", pulper_param_example)

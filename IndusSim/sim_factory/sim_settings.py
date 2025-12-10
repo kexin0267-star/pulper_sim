@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import datetime,os
-from collections import namedtuple
-
 from .commons import (
     Scenario,
     ScenarioConfig,
@@ -26,7 +24,10 @@ class SimSetting:
 
         :param sim_start_time: datetime.datetime object representing the simulation start time
         """
-        self.sim_start_time = SimTime(sim_start_time)
+        today = datetime.date.today()
+        today_start = datetime.datetime.combine(today, datetime.time(0, 0, 0))
+        self.sim_start_time = SimTime(today_start)
+
         self.sim_end_time = SimTime(sim_end_time)
         self.device_info_path = os.path.join(BASE_DIR, 'input', 'device_info.json')
 
@@ -40,64 +41,16 @@ class SimSetting:
         self.tank_configs = []
         self.scenario_links: list[LinkConfig] = []
 
-    def load_scenario_from_file(self, scenario_json_file: str):
-        scenario_config_path = os.path.join(BASE_DIR, 'input', 'scenario_config_OnePulperOneTank.json')
+        self.instance_dict: dict[str, 'FluidContainer'] = {}
+
+    def load_scenario_from_file(self, scenario: Scenario):
+
+        scenario_config_path = os.path.join(BASE_DIR, 'input', f'scenario_config_{scenario.value}.json')
 
         self.registry = ScenarioDeviceRegistry(self.device_info_path, scenario_config_path)
-
-
-    def load_scenario_from_file_old(self, scenario_json_file: str):
-        scenario_config_path = os.path.join(BASE_DIR, 'input', 'scenario_config_OnePulperOneTank.json')
-
-        self.registry = ScenarioDeviceRegistry(self.device_info_path, scenario_config_path)
-        raw_config_object = ConfigLoader('input', scenario_json_file) # dict
-        raw = raw_config_object.load()
-        start_link_time = raw["start_link_time"]
-        pulpers = [
-            PulperParams(
-                count=p["count"],
-                device_id_prefix=p["device_id_prefix"],
-                process_time=p["process_time"],
-                capacity=p["capacity"],
-                power=p["power"],
-            )
-            for p in raw.get("pulpers", [])
-        ]
-
-        tanks = [
-            TankParams(
-                position=t["position"],
-                device_id_prefix=t["device_id_prefix"],
-                count=t["count"],
-                capacity=t["capacity"],
-                in_flow_rate=t["in_flow_rate"],
-                out_flow_rate=t["out_flow_rate"],
-                min_level=t.get("min_level", 0.0),
-                max_level=t.get("max_level", 1.0),
-                init_volume=t.get("init_volume", 0.0),
-            )
-            for t in raw.get("tanks", [])
-        ]
-
-        links = [
-            LinkConfig(
-                from_id=link["from"],
-                to_id=link["to"],
-                flow_rate=link['flow_rate'],
-                flow_delay = link['flow_delay'],
-            )
-            for link in raw.get("links", [])
-        ]
-
-        scenario_config = ScenarioConfig(
-            scenario_name=raw["scenario_name"],
-            pulpers=pulpers,
-            tanks=tanks,
-            links=links,
-            start_link_time=start_link_time
-        )
-
-        self.load_scenario(scenario_config)
+        self.scenario_value = scenario.value
+        self.start_link_time = 900
+        self.pipe_flow_dt = 1.0
 
     def map_scenario_value_to_enum(self, scenario_value):
         """

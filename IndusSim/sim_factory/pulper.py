@@ -1,6 +1,8 @@
 import datetime
 from decimal import Decimal
 from typing import List
+
+from .device_info import PulperID, RoutingPlanID
 from .sim_settings import SimSetting
 from .commons import DeviceType, PulperParams, PulperStatus, TankRecorder, ZERO, SimTime, to_decimal
 from .custom_store import CustomStore
@@ -19,7 +21,7 @@ class Pulper(FluidContainer):
         capacity=config.capacity, 
         sim_settings=sim_settings,
         device_type=DeviceType.Pulper)
-
+        self.id: PulperID = config.pulper_id
         self.config = config
         self.shifts = config.shifts
         #self.dry_weights = config.dry_weights
@@ -37,14 +39,44 @@ class Pulper(FluidContainer):
 
 
         self.current_volume = ZERO
+ 
+
+    def routing_schedule(self):
+        for idx, (start_time, end_time) in enumerate(self.shifts):
+            offset = start_time - self.sim_settings.sim_start_time
+            routing_plan = self.config.routing_plans[idx]
+            self.env.process(self.schedule_next_batch(offset, routing_plan))
+
+
+    def schedule_next_batch(self, offset, routing_plan: RoutingPlanID):
+        yield self.env.timeout(offset)
+        current_time = self.sim_settings.get_current_time(self.env.now)
+        log(f"[{current_time}] Scheduling next batch for Pulper {self.id} with routing plan {routing_plan}")
+        linked_tank_ids = self.sim_settings.registry.get_containers_and_links_for_plan(routing_plan, self.id.value, self.id.value)
+        linked_tanks: list[FluidContainer] = []
+
+        for (target_id, target_link) in linked_tank_ids:
+            tank_instance = self.sim_settings.instance_dict.get(target_id)
+            assert tank_instance is not None
+            linked_tanks.append(tank_instance)
+            self.linked_tank_link_info[target_id] = target_link
+
+        self.linked_tanks = linked_tanks
+        yield self.env.process(self.pulp_making())
+
+
 
     def set_container(self, container: MinLevelContainer):
+
         self.container = container
+
+    def  set_linked_container_info(self,  value:dict):
+        self.linked_tank_link_info = value
 
     def set_linked_container(self,  linked_containers: List[FluidContainer]):
         self.linked_tanks = linked_containers
 
-    def pulp_making(self, pulper_store: CustomStore):
+    def pulp_making(self):
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} is running")
         yield self.env.timeout(self.process_times[0])
@@ -65,11 +97,11 @@ class Pulper(FluidContainer):
         # transfer made pulp to linked tanks
         yield self.get(volume=self.capacity)
         self.set_last_end_time(self.sim_settings.get_current_time(self.env.now))
-        yield self.env.timeout(self.cool_down_time)
+        yield self.env.timeout(float(self.cool_down_time))
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} is cooled down")
 
-        pulper_store.put(self)
+
 
     def set_current_volume(self, volume: Decimal):
         self.current_volume = volume
@@ -108,7 +140,9 @@ class Pulper(FluidContainer):
                     free_capacity = tank.get_plannable_free_capacity()
                     if free_capacity == ZERO:
                         continue  # ignore this tank
-                    flow_rate = self.link_flow_rates[tank.id]
+
+                    link_info = self.linked_tank_link_info[tank.id.value]
+                    flow_rate = to_decimal(link_info['flow_rate'])
                     if flow_rate == ZERO:
                         continue  # ignore this tank
                     planned = to_decimal(flow_rate * to_decimal(dt))
@@ -236,8 +270,7 @@ class Pulper(FluidContainer):
         return (
             f"Pulper(id={self.id}, "
             f"shifts={self.shifts}, "
-            f"dry_weights(tons)={self.dry_weights}, "
-            f"process_time(min)={self.process_times / 60:.2f}, "
+            f"process_time(min)={self.process_times}, "
             f"capacity(m³)={self.capacity}, "
             f"power(kW)={self.power}, "
             f"cool_down_time(min)={self.cool_down_time / 60:.2f})"
@@ -266,24 +299,20 @@ class Pulper(FluidContainer):
 class PulperStationManager(FluidContainerManager):
     def __init__(self,
                  env: simpy.Environment,
-                 fluid_instances: List[FluidContainer],
+                 fluid_instances: List[Pulper],
                  sim_settings: SimSetting = None):
         super().__init__(env=env,
                          sim_settings=sim_settings,
                          fluid_instances=fluid_instances)
 
         self.pulper_store = CustomStore(self.env, capacity=len(self.fluid_instances))
-        for pulper in self.fluid_instances:
-            self.pulper_store.put(pulper)
+
 
 
     def init_process(self):
-        self.env.process(self.run())
+        for pulper in self.fluid_instances:
+            pulper.routing_schedule()
         self.env.process(self.monitor())
 
-    def run(self):
-        # start pulping
-        while True:
-            pulper = yield self.pulper_store.get()
-            self.env.process(pulper.pulp_making(self.pulper_store))
+
  

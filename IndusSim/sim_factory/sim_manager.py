@@ -7,7 +7,7 @@ from .sim_settings import *
 from .pulper import *
 from .logger import log,get_logger
 from datetime import datetime
-from .commons import ScenarioDeviceRegistry, PulperParams, TankParams, TankPosition, to_decimal
+from .commons import ScenarioDeviceRegistry, PulperParams, TankParams, TankPosition, to_decimal, PulperID, RoutingPlanID
 
 
 class SimManager:
@@ -38,7 +38,9 @@ class SimManager:
         self.tank_instances = []
         tank_ids = registry.get_unique_tank_ids()  # List[TankID]
         for tank_id in tank_ids:
+
             raw = registry.get_tank_info(tank_id)  # 来自 device_info.json 的 dict
+
             sample_tank_config = TankParams(
                 position=TankPosition(raw["position"]),
                 device_id=tank_id,
@@ -57,6 +59,26 @@ class SimManager:
             self.instance_dict[tank.id] = tank
             self.tank_instances.append(tank)
 
+        self.sim_setting.instance_dict = self.instance_dict
+
+        for tank_id in tank_ids:
+            current_tank = self.instance_dict[tank_id]
+             # 获取这个 tank 的默认下游 tanks 列表
+            linked_tanks = []
+            # default_target_ids is now: List[Tuple[target_id: str, link_info: dict]]
+            default_targets = registry.get_default_targets_tank_ids(tank_id)
+
+            log(f"[LINK-DEFAULT] Tank {tank_id} default targets: {default_targets}")
+            linked_tank_link_info = {}
+            for (target_id, link_info) in default_targets:
+                # get actual tank instance
+                target_tank_inst = self.instance_dict[target_id]
+                linked_tanks.append(target_tank_inst)
+                linked_tank_link_info[target_id] = link_info
+
+            current_tank.set_linked_container(linked_tanks)
+            current_tank.set_linked_container_info(linked_tank_link_info)
+            x = 3
         if False:
         # === LINK WIRING: 根据 scenario_links 做 from -> [to...] 绑定 ===
         # 支持多条 link 指向同一个 from_id
@@ -108,10 +130,14 @@ class SimManager:
         sim_settings=self.sim_setting)
 
         self.tank_manager = TankManager(self.tank_instances)
+        # 关键：一个 routing 调度进程
 
         self.init_process()
 
+
+
     def init_process(self):
+
         self.pulper_station_manager.init_process()
         self.tank_manager.init_process()
 
