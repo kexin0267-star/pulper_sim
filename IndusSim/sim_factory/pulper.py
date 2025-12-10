@@ -2,7 +2,7 @@ import datetime
 from decimal import Decimal
 from typing import List
 from .sim_settings import SimSetting
-from .commons import DeviceType, PulperConfig, PulperStatus, TankRecorder, ZERO, SimTime, to_decimal
+from .commons import DeviceType, PulperParams, PulperStatus, TankRecorder, ZERO, SimTime, to_decimal
 from .custom_store import CustomStore
 import simpy
 from .logger import log
@@ -10,20 +10,20 @@ from .fluid_container import FluidContainer, FluidContainerManager
 from .custom_container import MinLevelContainer   # 新增
 
 class Pulper(FluidContainer):
-    def __init__(self, config: PulperConfig,
+    def __init__(self, config: PulperParams,
                  sim_settings: SimSetting,
                  env: simpy.Environment = None,
                  linked_containers: List[FluidContainer] = None):
 
-        super().__init__(device_id=config.device_id, 
+        super().__init__(device_id=config.pulper_id.value,
         capacity=config.capacity, 
         sim_settings=sim_settings,
         device_type=DeviceType.Pulper)
 
         self.config = config
         self.shifts = config.shifts
-        self.dry_weights = config.dry_weights
-        self.process_time = config.process_time
+        #self.dry_weights = config.dry_weights
+        self.process_times = config.process_times
         self.power = config.power       # in kW
 
         self.env = env
@@ -47,7 +47,7 @@ class Pulper(FluidContainer):
     def pulp_making(self, pulper_store: CustomStore):
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} is running")
-        yield self.env.timeout(self.process_time)
+        yield self.env.timeout(self.process_times[0])
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} making is finished")
 
@@ -228,7 +228,7 @@ class Pulper(FluidContainer):
         return self.last_end_time
     
     def get_process_time(self):
-        return self.process_time
+        return self.process_times
     
     def get_cool_down_time(self):
         return self.cool_down_time
@@ -237,7 +237,7 @@ class Pulper(FluidContainer):
             f"Pulper(id={self.id}, "
             f"shifts={self.shifts}, "
             f"dry_weights(tons)={self.dry_weights}, "
-            f"process_time(min)={self.process_time / 60:.2f}, "
+            f"process_time(min)={self.process_times / 60:.2f}, "
             f"capacity(m³)={self.capacity}, "
             f"power(kW)={self.power}, "
             f"cool_down_time(min)={self.cool_down_time / 60:.2f})"

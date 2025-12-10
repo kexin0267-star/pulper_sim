@@ -6,12 +6,12 @@ from IndusSim.sim_factory.logger import get_logger
 
 def main():
     sim_start, sim_end = time_loader()
-    scenario = Scenario.OnePulperTwoTanks.value
-
+    scenario = Scenario.OnePulperOneTank
+    scenario_value = scenario.value
     setting = SimSetting(sim_start, sim_end)
     setting.load_scenario_from_file(f'scenario_config_{scenario}.json')
 
-    get_logger(filename=setting.scenario_value)
+    get_logger(filename=scenario_value)
     sim = SimManager(setting)
 
     sim.run()

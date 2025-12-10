@@ -1,9 +1,28 @@
 import json
-from typing import Tuple, List
-from .sim_time import SimTime
+from typing import Tuple, List, Optional
+import os, sys
+from pyparsing import Enum
 import pandas as pd
 from dataclasses import dataclass
-import os
+
+if __package__ is None or __package__ == "":
+    # add the project root to sys.path
+    file_path = os.path.abspath(__file__)
+    project_root = os.path.abspath(os.path.join(os.path.dirname(file_path), "../../"))
+    sys.path.insert(0, project_root)
+    from IndusSim.sim_factory.data_loader import BASE_DIR
+    from IndusSim.sim_factory.sim_time import SimTime
+    from IndusSim.sim_factory.device_info import PulperID, RoutingPlanID, LinkID, TankID
+
+else:
+
+    from .data_loader import BASE_DIR
+
+    from .sim_time import SimTime
+    from .device_info import PulperID, RoutingPlanID, LinkID, TankID
+
+
+
 from decimal import Decimal, getcontext, ROUND_HALF_UP
 ZERO = Decimal("0")
 # 设置全局精度（可根据业务调整）
@@ -16,11 +35,16 @@ def to_decimal(x) -> Decimal:
         return x.quantize(LEVEL_QUANT)
     return Decimal(str(x)).quantize(LEVEL_QUANT,rounding=ROUND_HALF_UP)
 
+class TankPosition(Enum):
+    MO_QIAN = "mo_qian"     # 磨前池
+    MO_HOU = "mo_hou"       # 磨后池
+    ZHI_JI = "zhi_ji"     # 纸机池
 
 @dataclass
 class LinkConfig:
-    from_id: str
-    to_id: str
+    link_id: Optional[LinkID]
+    from_id: Optional[PulperID | TankID]
+    to_id: TankID
     flow_rate: Decimal
     flow_delay: Decimal
 
@@ -30,12 +54,13 @@ class PulperParams:
     """
     High-level pulper parameters as loaded from JSON.
     """
-    device_id_prefix: str      # e.g. "CQSJ"
-    count: int                 # how many identical pulpers
-    process_time: int          # seconds per batch
+    pulper_id: PulperID        # concrete pulper id, e.g. PulperID.CQSJ1
+    shifts: List[tuple['SimTime','SimTime']]
+    routing_plans: List[RoutingPlanID]  # routing preset name
+    process_times: List[int]          # seconds per batch
     capacity: Decimal          # m³ per batch
     power: Decimal             # kW
-
+    cool_down_time: Decimal = Decimal('150') # seconds, default 150s
 
 @dataclass
 class TankParams:
@@ -43,15 +68,26 @@ class TankParams:
     High-level tank parameters as loaded from JSON.
     position: "mo_qian" / "mo_hou" etc.
     """
-    position: str              # "mo_qian", "mo_hou", ...
-    device_id_prefix: str
-    count: int                 # how many identical tanks at this position
+    position: TankPosition              # "mo_qian", "mo_hou", ...
+    device_id: TankID
     capacity: Decimal          # m³ per tank
     in_flow_rate: Decimal      # m³/s
     out_flow_rate: Decimal     # m³/s
     min_level: Decimal = Decimal("0.0")     # dimensionless 0–1 (or whatever you use)
     max_level: Decimal = Decimal("1.0")
     init_volume: Decimal = Decimal("0.0")   # m³, default 0
+
+
+
+class DeviceType(Enum):
+    Pulper = 'Pulper'
+    Tank = 'Tank'
+
+class PulperStatus(Enum):
+    ON = "On"
+    OFF = "Off"
+
+
 
 @dataclass
 class ScenarioConfig:
@@ -62,6 +98,264 @@ class ScenarioConfig:
     start_link_time: float
 
 
+
+@dataclass
+class TankConfig:
+    device_id: TankID
+    capacity: Decimal  # in m³
+    in_flow_rate: Decimal
+    out_flow_rate: Decimal
+    init_volume: Decimal
+    tank_position: TankPosition
+    min_level: Decimal
+    max_level: Decimal
+
+
+class Scenario(Enum):
+    OnePulperOneTank = "OnePulperOneTank"
+    OnePulperTwoTanks = "OnePulperTwoTanks"
+    TwoPulperOneTank = "TwoPulperOneTank"
+    TwoPulperTwoTanks = "TwoPulperTwoTanks"
+
+
+
+@dataclass
+class PulperRunConfig:
+    """
+    One pulper run in a scenario:
+    - Which pulper
+    - When to start
+    - Which routing plan
+    - Batch-level parameters (process_time, capacity, power)
+    """
+    pulper_id: PulperID
+    start: SimTime
+    routing_plan: RoutingPlanID
+    process_time: int
+    capacity: Decimal
+    power: Decimal
+
+@dataclass
+class ScenarioDevices:
+    """
+    Aggregated view of a scenario:
+    - list of runs
+    - which pulpers / tanks / links are involved
+    """
+    pulper_runs: List[PulperRunConfig]
+    pulper_ids: List[PulperID]
+    tank_ids: List[TankID]
+    link_ids: List[LinkID]
+
+def load_pulper_runs_from_scenario(path: str) -> List[PulperRunConfig]:
+    """
+    Read scenario_config_*.json and turn pulper_runs[]
+    into a list[PulperRunConfig].
+    """
+    with open(path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+
+    runs: List[PulperRunConfig] = []
+    for r in raw.get("pulper_runs", []):
+        runs.append(
+            PulperRunConfig(
+                pulper_id=PulperID(r["pulper_id"]),
+                start=SimTime.from_hm(r["start"]),  # "00:00" -> SimTime
+                routing_plan=RoutingPlanID(r["routing_plan"]),
+                process_time=int(r["process_time"]),
+                capacity=to_decimal(r["capacity"]),
+                power=to_decimal(r["power"]),
+            )
+        )
+
+    return runs
+
+class ScenarioDeviceRegistry:
+    """
+    Load + cache device_info.json and a scenario_config_*.json,
+    and expose convenient query methods.
+    """
+
+    def __init__(self, device_info_path: str, scenario_path: str) -> None:
+        self.device_info_path = device_info_path
+        self.scenario_path = scenario_path
+
+        # raw JSON (device universe)
+        with open(self.device_info_path, "r", encoding="utf-8") as f:
+            self._device_info = json.load(f)
+
+        # pulper_runs for this scenario
+        self.pulper_runs: List[PulperRunConfig] = load_pulper_runs_from_scenario(
+            self.scenario_path
+        )
+
+        # index structures
+        self._routing_presets = self._device_info.get("routing_presets", {})
+        self._links_by_id = {link["id"]: link for link in self._device_info.get("links", [])}
+        self._tanks_by_id = {tank["id"]: tank for tank in self._device_info.get("tanks", [])}
+        self._pulpers_by_id = {
+            pulper["id"]: pulper for pulper in self._device_info.get("pulpers", [])
+        }
+
+        # precompute ScenarioDevices (pulpers/tanks/links used)
+        self._scenario_devices = self._build_scenario_devices()
+
+    # --- internal builder (basically your old build_scenario_devices) ---
+    def _build_scenario_devices(self) -> ScenarioDevices:
+        # which pulpers are directly used
+        pulper_ids = sorted(
+            {run.pulper_id for run in self.pulper_runs},
+            key=lambda x: x.value,
+        )
+
+        # which links are used via routing_plan
+        used_link_ids: set[LinkID] = set()
+        for run in self.pulper_runs:
+            pulper_key = run.pulper_id.value
+            plan_key = run.routing_plan.value
+
+            plan_dict = self._routing_presets.get(pulper_key, {})
+            link_id_strs = plan_dict.get(plan_key, [])
+
+            for lid in link_id_strs:
+                used_link_ids.add(LinkID(lid))
+
+        # which tanks appear at either end of those links
+        tank_ids_set: set[TankID] = set()
+        for lid in used_link_ids:
+            link = self._links_by_id[lid.value]
+            from_id = link["from"]
+            to_id = link["to"]
+
+            if from_id in TankID._value2member_map_:
+                tank_ids_set.add(TankID(from_id))
+            if to_id in TankID._value2member_map_:
+                tank_ids_set.add(TankID(to_id))
+
+        tank_ids = sorted(tank_ids_set, key=lambda x: x.value)
+        link_ids = sorted(used_link_ids, key=lambda x: x.value)
+
+        return ScenarioDevices(
+            pulper_runs=self.pulper_runs,
+            pulper_ids=list(set(pulper_ids)),
+            tank_ids=tank_ids,
+            link_ids=link_ids,
+        )
+
+    # --- convenience accessors ---
+
+    @property
+    def scenario_devices(self) -> ScenarioDevices:
+        """Return the aggregated view (pulpers/tanks/links + runs)."""
+        return self._scenario_devices
+
+    def get_pulper_runs(self, pulper_id: PulperID | None = None) -> List[PulperRunConfig]:
+        """All runs, or runs for a specific pulper."""
+        if pulper_id is None:
+            return list(self.pulper_runs)
+        return [r for r in self.pulper_runs if r.pulper_id == pulper_id]
+
+    def get_pulper_ids(self) -> List[PulperID]:
+        return list(self._scenario_devices.pulper_ids)
+
+    def get_unique_pulper_ids(self) -> List[PulperID]:
+        """Unique pulpers referenced by pulper_runs in the scenario."""
+        return self.get_pulper_ids()
+
+    def get_tank_ids(self) -> List[TankID]:
+        return list(self._scenario_devices.tank_ids)
+
+    def get_unique_tank_ids(self) -> List[TankID]:
+        """Unique tanks that appear in any link used by the scenario."""
+        return self.get_tank_ids()
+
+    def get_link_ids(self) -> List[LinkID]:
+        return list(self._scenario_devices.link_ids)
+
+    def get_link_info(self, link_id: LinkID) -> dict:
+        """Return raw link dict from device_info.json for a given LinkID."""
+        return self._links_by_id[link_id.value]
+
+    def get_tank_info(self, tank_id: TankID) -> dict:
+        """Return raw tank dict from device_info.json for a given TankID."""
+        return self._tanks_by_id[tank_id.value]
+
+    def get_pulper_info(self, pulper_id: PulperID) -> dict:
+        """Return raw pulper dict from device_info.json for a given PulperID."""
+        return self._pulpers_by_id[pulper_id.value]
+
+    def get_links_for_routing_plan(
+        self, pulper_id: PulperID, plan: RoutingPlanID
+    ) -> List[LinkID]:
+        """Return LinkIDs used by a specific routing plan for a specific pulper."""
+        plan_dict = self._routing_presets.get(pulper_id.value, {})
+        link_id_strs = plan_dict.get(plan.value, [])
+        return [LinkID(lid) for lid in link_id_strs]
+
+    def get_linked_containers(self, container_id: str) -> List[str]:
+        """
+        Return all FluidContainer IDs that the given container_id points TO.
+        (Downstream only, direction = link.from -> link.to)
+
+        Example chain:
+            CQSJ1 → CQMQ1 → CHMH12 → ZHIJI12
+
+        get_linked_containers("CQMQ1") → ["CHMH12"]
+        get_linked_containers("CHMH12") → ["ZHIJI12"]
+        get_linked_containers("ZHIJI12") → []
+        """
+        neighbors = set()
+
+        # use only scenario links (not entire universe)
+        for link_id in self.get_link_ids():
+            link = self._links_by_id[link_id.value]
+            from_id = link["from"]
+            to_id = link["to"]
+
+            if from_id == container_id:
+                neighbors.add(to_id)
+
+        return sorted(neighbors)
+
+    def get_pulper_params_grouped(self, pulper_id: PulperID) -> PulperParams:
+        """
+        Group all PulperRunConfig entries for a given pulper_id
+        into one PulperParams object.
+
+        - shifts: [(start, end), ...] for each run
+        - routing_plan: [RoutingPlanID, ...]
+        - process_time: [int, ...]
+        - capacity / power: taken from the first run (assumed constant)
+        """
+        runs = self.get_pulper_runs(pulper_id)
+        if not runs:
+            raise ValueError(f"No pulper runs found for pulper_id={pulper_id}")
+
+        shifts: list[tuple[SimTime, SimTime]] = []
+        routing_plan_list: list[RoutingPlanID] = []
+        process_time_list: list[int] = []
+
+        for run in runs:
+            start = run.start
+            # SimTime has get_time_by_offset in your codebase, so we use it
+            end = start.get_time_by_offset(offset=run.process_time)
+            shifts.append((start, end))
+            routing_plan_list.append(run.routing_plan)
+            process_time_list.append(run.process_time)
+
+        # Assume capacity / power are identical for all runs of this pulper
+        first = runs[0]
+        capacity = first.capacity
+        power = first.power
+
+        return PulperParams(
+            pulper_id=pulper_id,
+            shifts=shifts,
+            routing_plans=routing_plan_list,
+            process_times=process_time_list,
+            capacity=capacity,
+            power=power,
+        )
 
 
 def load_scenario_config_from_json(path: str) -> ScenarioConfig:
@@ -112,127 +406,6 @@ def load_scenario_config_from_json(path: str) -> ScenarioConfig:
     )
 
 
-@dataclass
-class PulperConfig:
-    device_id: str
-    shifts: List[Tuple[SimTime, SimTime]]
-    dry_weights: List[Decimal]
-    process_time: int # in seconds
-    capacity: Decimal # in m³
-    power: Decimal # in kW
-    cool_down_time: int # in seconds
-
-
-
-
-from enum import Enum
-
-class Scenario(Enum):
-    OnePulperOneTank = "OnePulperOneTank"
-    OnePulperTwoTanks = "OnePulperTwoTanks"
-    TwoPulperOneTank = "TwoPulperOneTank"
-    TwoPulperTwoTanks = "TwoPulperTwoTanks"
-
-
-class DeviceType:
-    Pulper = 'Pulper'
-    Tank = 'Tank'
-
-class PulperStatus(Enum):
-    ON = "On"
-    OFF = "Off"
-
-
-
-class MachineCount(Enum):
-    ONE = 1     # 一台纸机
-    TWO = 2     # 两台纸机
-
-class TankPosition(Enum):
-    MO_QIAN = "mo_qian"     # 磨前池
-    MO_HOU = "mo_hou"       # 磨后池
-
-from typing import Optional, Tuple
-class TankLevelRange:
-    def __init__(self, lower: Decimal, upper: Decimal):
-        self.lower = lower
-        self.upper = upper
-
-    def __iter__(self):
-        return iter((self.lower, self.upper))
-
-    def __repr__(self):
-        return f"LevelRange(lower={self.lower}, upper={self.upper})"
-
-class LevelThreshold(Enum):
-    # value: (machine_count, position, lower, upper)
-    MO_QIAN_ONE_MACHINE = (MachineCount.ONE, TankPosition.MO_QIAN, TankLevelRange(Decimal("0.0"), Decimal("1.0")))
-    MO_QIAN_TWO_MACHINE = (MachineCount.TWO, TankPosition.MO_QIAN, TankLevelRange(Decimal("0.0"), Decimal("1.0")))
-
-    MO_HOU_ONE_MACHINE  = (MachineCount.ONE, TankPosition.MO_HOU, TankLevelRange(Decimal("0.20"), Decimal("0.8")))
-    MO_HOU_TWO_MACHINE  = (MachineCount.TWO, TankPosition.MO_HOU, TankLevelRange(Decimal("0.35"), Decimal("0.8")))
-
-    @staticmethod
-    def get_range(
-        machine_count: MachineCount,
-        position: TankPosition
-    ) -> TankLevelRange:
-        for item in LevelThreshold:
-            mc, pos, level_range = item.value
-            if mc == machine_count and pos == position:
-                return level_range
-        return None
-
-@dataclass
-class TankConfig:
-    device_id: str
-    capacity: Decimal  # in m³
-    in_flow_rate: Decimal
-    out_flow_rate: Decimal
-    init_volume: Decimal
-    tank_position: TankPosition
-    machine_count: MachineCount
-    min_level: Decimal
-    max_level: Decimal
-
-def load_tanks_from_json(config_json):
-    tank_list = []
-
-    for t in config_json["tanks"]:
-        position = TankPosition(t["position"])
-        count = t["count"]
-
-        for i in range(count):
-            tank_id = f"{t['position']}_{i+1}"
-
-            # determine threshold automatically OR use json min/max
-            if "min_level" in t and "max_level" in t:
-                min_level = Decimal(str(t["min_level"]))
-                max_level = Decimal(str(t["max_level"]))
-            else:
-                # auto get from LevelThreshold
-                level_range = LevelThreshold.get_range(
-                    machine_count=MachineCount(config_json["pulpers"][0]["count"]),
-                    position=position
-                )
-                min_level, max_level = level_range.lower, level_range.upper
-
-            tank_cfg = TankConfig(
-                device_id=tank_id,
-                capacity=Decimal(str(t["capacity"])),
-                in_flow_rate=Decimal(str(t["in_flow_rate"])),
-                out_flow_rate=Decimal(str(t["out_flow_rate"])),
-                init_volume=Decimal(str(t.get("init_volume", 0.0))),
-                tank_position=position,
-                machine_count=MachineCount(config_json["pulpers"][0]["count"]),
-                min_level=min_level,
-                max_level=max_level
-            )
-
-            tank_list.append(tank_cfg)
-
-    return tank_list
-
 
 class TankRecorder:
     def __init__(self):
@@ -280,3 +453,18 @@ class TankRecorder:
 
         path = os.path.join(os.path.dirname(__file__), 'output',filename)
         df.to_csv(path, index=False)
+
+
+if __name__ == "__main__":
+    device_info_path = os.path.join( BASE_DIR, 'input', 'device_info.json')
+    scenario_config_path = os.path.join( BASE_DIR, 'input', 'scenario_config_OnePulperOneTank.json')
+    registry = ScenarioDeviceRegistry(device_info_path, scenario_config_path)
+
+    print("Unique Pulpers in scenario:", [p.value for p in registry.get_unique_pulper_ids()])
+    print("Unique Tanks in scenario:  ", [t.value for t in registry.get_unique_tank_ids()])
+    print("Unique Links in scenario:  ", [l.value for l in registry.get_link_ids()])
+    print("Neighbors of CQMQ1:", registry.get_linked_containers("CQMQ1"))
+    print("Neighbors of CQSJ1:", registry.get_linked_containers("CQSJ1"))
+
+    pulper_param_example = registry.get_pulper_params_grouped(PulperID.CQSJ1)
+    print("PulperParams for CQSJ1:", pulper_param_example)

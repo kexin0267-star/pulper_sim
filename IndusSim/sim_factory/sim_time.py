@@ -9,7 +9,32 @@ class SimTime:
         :param start_time: datetime.datetime object representing the initial start time
         """
         self.time_value = time_value
-    
+
+    @classmethod
+    def from_hm(cls, hm: str, base_date: datetime.date | None = None) -> "SimTime":
+        """
+        Create a SimTime from a "HH:MM" string.
+        If base_date is not given, use an arbitrary fixed date.
+        """
+        if base_date is None:
+            base_date = datetime.date.today()
+
+        parts = hm.split(":")
+        if len(parts) != 2:
+            raise ValueError(f"Invalid HH:MM format: {hm!r}")
+
+        hour = int(parts[0])
+        minute = int(parts[1])
+
+        dt = datetime.datetime(
+            year=base_date.year,
+            month=base_date.month,
+            day=base_date.day,
+            hour=hour,
+            minute=minute,
+            second=0,
+        )
+        return cls(dt)
 
     def get_time_by_offset(self, offset: int) -> "SimTime":
         """

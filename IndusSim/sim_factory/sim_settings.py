@@ -1,37 +1,23 @@
 
 from __future__ import annotations
 
-import datetime
-from enum import Enum
+import datetime,os
 from collections import namedtuple
 
 from .commons import (
-    PulperConfig,
-    TankConfig,
     Scenario,
     ScenarioConfig,
     PulperParams,
     TankParams,
-    MachineCount,
     TankPosition,
     LinkConfig,
-    load_scenario_config_from_json,
+    ScenarioDeviceRegistry,
+    BASE_DIR,
 )
 from .sim_time import SimTime
 from .data_loader import ConfigLoader, time_loader
 from .logger import log
 
-# Define the named tuple for device data
-DeviceData = namedtuple('DeviceData', ['id', 'type', 'params'])
-
-class EntityType(Enum):
-    PULPER = 'Pulper'
-    TANK = 'Tank'
-    PIPE = 'Pipe'
-    CONVEYOR = 'Conveyor'
-    ENTITY_GENERATOR = 'EntityGenerator'
-    ENTITY_TERMINATOR = 'EntityTerminator'
-    FLUID_PROCESSOR = 'GeneralFluidProcessor'
 
 class SimSetting:
     def __init__(self, sim_start_time, sim_end_time):
@@ -42,26 +28,9 @@ class SimSetting:
         """
         self.sim_start_time = SimTime(sim_start_time)
         self.sim_end_time = SimTime(sim_end_time)
-        device_loader = ConfigLoader('config', 'general_device_parameters_new.json')
-        self.device_info = device_loader.load()
+        self.device_info_path = os.path.join(BASE_DIR, 'input', 'device_info.json')
 
-
-
-        # Initialize a map to store devices by entity type
-        self.entity_type_map = {}
-        for entity_type in EntityType:
-            self.entity_type_map[entity_type] = []
-
-            for device in self.device_info['devices']:
-                device_data = self.device_info['devices'][device]
-                device_id = device_data['id']
-                device_type = device_data['type']
-                device_params = device_data['params']
-
-                # If the device type matches the current entity type, store it in the map
-                if device_type == entity_type.value:
-                    self.entity_type_map[entity_type].append(DeviceData(id=device_id, type=device_type, params=device_params))
-
+        self.registry: ScenarioDeviceRegistry = None
 
         self.nb_moqian_tanks = 1
         self.nb_mohou_tanks = 1
@@ -72,6 +41,15 @@ class SimSetting:
         self.scenario_links: list[LinkConfig] = []
 
     def load_scenario_from_file(self, scenario_json_file: str):
+        scenario_config_path = os.path.join(BASE_DIR, 'input', 'scenario_config_OnePulperOneTank.json')
+
+        self.registry = ScenarioDeviceRegistry(self.device_info_path, scenario_config_path)
+
+
+    def load_scenario_from_file_old(self, scenario_json_file: str):
+        scenario_config_path = os.path.join(BASE_DIR, 'input', 'scenario_config_OnePulperOneTank.json')
+
+        self.registry = ScenarioDeviceRegistry(self.device_info_path, scenario_config_path)
         raw_config_object = ConfigLoader('input', scenario_json_file) # dict
         raw = raw_config_object.load()
         start_link_time = raw["start_link_time"]

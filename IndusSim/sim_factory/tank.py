@@ -1,5 +1,6 @@
 from typing import List
-from .commons import TankConfig, TankRecorder, DeviceType, to_decimal, ZERO
+from .commons import TankParams, TankRecorder, DeviceType, to_decimal, ZERO, TankPosition
+from .device_info import TankID
 from .sim_settings import SimSetting
 import simpy
 from decimal import Decimal
@@ -9,23 +10,22 @@ from .custom_container import MinLevelContainer
 
 class Tank(FluidContainer):
     def __init__(self, sim_settings: SimSetting,
-                 config: TankConfig,
+                 config: TankParams,
                  env: simpy.Environment = None,
                  linked_tanks: List["Tank"] | None = None):
         # 先让父类管理 id & capacity
-        super().__init__(device_id=config.device_id, 
+        super().__init__(device_id=config.device_id.value,
         capacity=config.capacity, 
         sim_settings=sim_settings,
         device_type=DeviceType.Tank)
         self.config = config
-        self.id = config.device_id
-        self.capacity = config.capacity
+        self.id: TankID = config.device_id
+        self.capacity: Decimal = config.capacity
         self.env = env
 
         self.in_flow_rate = config.in_flow_rate
         self.out_flow_rate = config.out_flow_rate
-        self.tank_position = config.tank_position
-        self.machine_count = config.machine_count
+        self.tank_position: TankPosition = config.position
         self.minimum_level_volume = config.min_level * self.capacity
         self.maximum_level_volume = config.max_level * self.capacity
         self.container = MinLevelContainer(env,

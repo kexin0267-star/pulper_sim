@@ -7,7 +7,8 @@ from .sim_settings import *
 from .pulper import *
 from .logger import log,get_logger
 from datetime import datetime
-from .commons import Scenario
+from .commons import ScenarioDeviceRegistry, PulperParams, TankParams, TankPosition, to_decimal
+
 
 class SimManager:
     def __init__(self, sim_setting: SimSetting):
@@ -18,72 +19,86 @@ class SimManager:
         """
         self.sim_setting = sim_setting
         self.env = simpy.Environment()
-        self.instance_dict = {}
+        self.instance_dict: dict[str,FluidContainer] = {}
+        self.pulper_instances : List[Pulper] = []
+        # create device instances based on sim_setting
+        registry: ScenarioDeviceRegistry = self.sim_setting.registry
+        pulper_ids = registry.get_unique_pulper_ids()
+        for pulper_id in pulper_ids:
+            params: PulperParams = registry.get_pulper_params_grouped(pulper_id)
+            pulper = Pulper(
+                sim_settings=self.sim_setting,
+                config=params,
+                env=self.env,
+            )
+            self.pulper_instances.append(pulper)
+            self.instance_dict[pulper.id] = pulper
+
 
         self.tank_instances = []
-        for sample_tank_config in self.sim_setting.tank_configs:
+        tank_ids = registry.get_unique_tank_ids()  # List[TankID]
+        for tank_id in tank_ids:
+            raw = registry.get_tank_info(tank_id)  # 来自 device_info.json 的 dict
+            sample_tank_config = TankParams(
+                position=TankPosition(raw["position"]),
+                device_id=tank_id,
+                capacity=to_decimal(raw["capacity"]),
+                in_flow_rate=to_decimal(raw.get("in_flow_rate", 0)),
+                out_flow_rate=to_decimal(raw.get("out_flow_rate", 0)),
+                min_level=to_decimal(raw.get("min_level", 0)),
+                max_level=to_decimal(raw.get("max_level", 1)),
+                init_volume=to_decimal(raw.get("init_volume", 0)),
+            )
             tank = Tank(
                 sim_settings=self.sim_setting,
                 config=sample_tank_config,
                 env=self.env
             )
-            self.tank_instances.append(tank)
             self.instance_dict[tank.id] = tank
+            self.tank_instances.append(tank)
 
-        # === PULPER 实例化 ===
-        self.pulper_instances = []
-        for sample_pulper_config in self.sim_setting.pulper_configs:
-            pulper = Pulper(
-                sim_settings=self.sim_setting,
-                config=sample_pulper_config,
-                env=self.env,
-                #linked_tanks=self.tank_instances  # 暂时保持原逻辑：都连到所有 tank
-            )
-            self.pulper_instances.append(pulper)
-            # 记录到字典：比如 CQSJ_1
-            self.instance_dict[pulper.id] = pulper
-
+        if False:
         # === LINK WIRING: 根据 scenario_links 做 from -> [to...] 绑定 ===
         # 支持多条 link 指向同一个 from_id
-        links_by_from: dict[str, list[FluidContainer]] = {}
-        flow_rates_cache = {}
-        flow_dealy_cache = {}
-        for link in self.sim_setting.scenario_links:
-            from_id = link.from_id
-            if from_id not in flow_rates_cache:
-                flow_rates_cache[from_id] = {}
-                flow_dealy_cache[from_id] = {}
+            links_by_from: dict[str, list[FluidContainer]] = {}
+            flow_rates_cache = {}
+            flow_dealy_cache = {}
+            for link in self.sim_setting.scenario_links:
+                from_id = link.from_id
+                if from_id not in flow_rates_cache:
+                    flow_rates_cache[from_id] = {}
+                    flow_dealy_cache[from_id] = {}
 
-            to_id = link.to_id
+                to_id = link.to_id
 
-            flow_rates_cache[from_id][to_id] =  link.flow_rate
-            flow_dealy_cache[from_id][to_id] = link.flow_delay
+                flow_rates_cache[from_id][to_id] =  link.flow_rate
+                flow_dealy_cache[from_id][to_id] = link.flow_delay
 
-            from_inst = self.instance_dict.get(from_id)
-            to_inst = self.instance_dict.get(to_id)
+                from_inst = self.instance_dict.get(from_id)
+                to_inst = self.instance_dict.get(to_id)
 
-            if from_inst is None or to_inst is None:
-                log(f"[WARN] Invalid link: {from_id} -> {to_id}, instance not found.")
-                continue
+                if from_inst is None or to_inst is None:
+                    log(f"[WARN] Invalid link: {from_id} -> {to_id}, instance not found.")
+                    continue
 
-            links_by_from.setdefault(from_id, []).append(to_inst)
+                links_by_from.setdefault(from_id, []).append(to_inst)
 
-            # 对每个 from 实例调用 set_linked_container([...])
-        for from_id, targets in links_by_from.items():
-            from_inst = self.instance_dict[from_id]
-            try:
-                from_inst.set_linked_container(targets)
-                link_flow_rates = flow_rates_cache[from_id]
-                # 如果实例上没有这个属性就加一个
-                if not hasattr(from_inst, "link_flow_rates"):
-                    from_inst.link_flow_rates = {}
-                if not hasattr(from_inst, "link_flow_delay"):
-                    from_inst.link_flow_delay = {}
-                from_inst.link_flow_rates.update(link_flow_rates)
-                from_inst.link_flow_delay.update(flow_dealy_cache[from_id])
-                log(f"[LINK] {from_id} -> {[t.id for t in targets]} with flow_rates={link_flow_rates} established.")
-            except NotImplementedError as e:
-                log(f"[WARN] Instance {from_id} does not support set_linked_container: {e}")
+                # 对每个 from 实例调用 set_linked_container([...])
+            for from_id, targets in links_by_from.items():
+                from_inst = self.instance_dict[from_id]
+                try:
+                    from_inst.set_linked_container(targets)
+                    link_flow_rates = flow_rates_cache[from_id]
+                    # 如果实例上没有这个属性就加一个
+                    if not hasattr(from_inst, "link_flow_rates"):
+                        from_inst.link_flow_rates = {}
+                    if not hasattr(from_inst, "link_flow_delay"):
+                        from_inst.link_flow_delay = {}
+                    from_inst.link_flow_rates.update(link_flow_rates)
+                    from_inst.link_flow_delay.update(flow_dealy_cache[from_id])
+                    log(f"[LINK] {from_id} -> {[t.id for t in targets]} with flow_rates={link_flow_rates} established.")
+                except NotImplementedError as e:
+                    log(f"[WARN] Instance {from_id} does not support set_linked_container: {e}")
 
 
         
