@@ -366,9 +366,9 @@ class ScenarioDeviceRegistry:
             process_time_list.append(run.process_time)
 
         # Assume capacity / power are identical for all runs of this pulper
-        first = runs[0]
-        capacity = first.capacity
-        power = first.power
+        pulper_info = self.get_pulper_info(pulper_id)
+        capacity = to_decimal(pulper_info["capacity"])
+        power = pulper_info["power"]
 
         return PulperParams(
             pulper_id=pulper_id,
