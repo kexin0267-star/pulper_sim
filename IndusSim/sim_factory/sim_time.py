@@ -13,18 +13,23 @@ class SimTime:
     @classmethod
     def from_hm(cls, hm: str, base_date: datetime.date | None = None) -> "SimTime":
         """
-        Create a SimTime from a "HH:MM" string.
+        Create a SimTime from a "HH:MM" or "HH:MM:SS" string.
         If base_date is not given, use an arbitrary fixed date.
         """
         if base_date is None:
             base_date = datetime.date.today()
 
-        parts = hm.split(":")
-        if len(parts) != 2:
-            raise ValueError(f"Invalid HH:MM format: {hm!r}")
-
-        hour = int(parts[0])
-        minute = int(parts[1])
+        parts = [p.strip() for p in hm.split(":")]
+        if len(parts) == 2:
+            hour = int(parts[0])
+            minute = int(parts[1])
+            second = 0
+        elif len(parts) == 3:
+            hour = int(parts[0])
+            minute = int(parts[1])
+            second = int(parts[2])
+        else:
+            raise ValueError(f"Invalid time format (expected HH:MM or HH:MM:SS): {hm!r}")
 
         dt = datetime.datetime(
             year=base_date.year,
@@ -32,7 +37,7 @@ class SimTime:
             day=base_date.day,
             hour=hour,
             minute=minute,
-            second=0,
+            second=second,
         )
         return cls(dt)
 

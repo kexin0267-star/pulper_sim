@@ -78,7 +78,7 @@ class Pulper(FluidContainer):
 
     def pulp_making(self):
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Pulper {self.id} is running")
+        log(f"[{current_time}] Pulper {self.id} is running expecting to finish at {self.sim_settings.sim_start_time.get_time_by_offset(self.env.now + self.process_times[0])}")
         yield self.env.timeout(self.process_times[0])
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} making is finished")
