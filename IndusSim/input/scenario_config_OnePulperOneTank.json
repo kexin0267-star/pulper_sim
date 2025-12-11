@@ -4,9 +4,7 @@
       "pulper_id": "CQSJ1",
       "start": "00:00:00",
       "routing_plan": "plan_cqmq1_cqmh1",
-      "process_time": 900,
-      "capacity": 10.0,
-      "power": 11.0
+      "process_time": 900
     }
   ]
 }

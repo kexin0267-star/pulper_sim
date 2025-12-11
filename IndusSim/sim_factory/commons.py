@@ -132,8 +132,6 @@ class PulperRunConfig:
     start: SimTime
     routing_plan: RoutingPlanID
     process_time: int
-    capacity: Decimal
-    power: Decimal
 
 @dataclass
 class ScenarioDevices:
@@ -163,8 +161,6 @@ def load_pulper_runs_from_scenario(path: str) -> List[PulperRunConfig]:
                 start=SimTime.from_hm(r["start"]),  # "00:00" -> SimTime
                 routing_plan=RoutingPlanID(r["routing_plan"]),
                 process_time=int(r["process_time"]),
-                capacity=to_decimal(r["capacity"]),
-                power=to_decimal(r["power"]),
             )
         )
 

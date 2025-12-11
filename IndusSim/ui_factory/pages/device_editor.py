@@ -172,8 +172,22 @@ def main():
             st.json(routing_presets)
 
     st.markdown("---")
-    col_save, col_reload = st.columns([1, 1])
 
+    # 新增：另存为的文件路径输入框
+    default_save_as = os.path.join(
+        os.path.dirname(device_info_path),
+        "device_info_copy.json",
+    )
+    save_as_path = st.text_input(
+        tr("Save as new file (optional)"),
+        value=default_save_as,
+        key="device_info_save_as",
+        help=tr("If set, you can save the current edits to a new JSON file."),
+    )
+
+    col_save, col_save_as, col_reload = st.columns([1, 1, 1])
+
+    # 原来的“覆盖保存”
     with col_save:
         if st.button("💾 " + tr("Save device_info.json"), use_container_width=True):
             try:
@@ -194,9 +208,31 @@ def main():
             except Exception as e:
                 st.error("❌ " + tr("Failed to save device_info.json: ") + str(e))
 
+    # 新增：“另存为”按钮
+    with col_save_as:
+        if st.button("💾 " + tr("Save as new file"), use_container_width=True):
+            if not save_as_path.strip():
+                st.warning(tr("Please provide a valid path for 'Save as'."))
+            else:
+                try:
+                    new_pulpers = edited_pulpers.to_dict(orient="records")
+                    new_tanks = edited_tanks.to_dict(orient="records")
+                    new_links = edited_links.to_dict(orient="records")
+
+                    new_data = device_info.copy()
+                    new_data["pulpers"] = new_pulpers
+                    new_data["tanks"] = new_tanks
+                    new_data["links"] = new_links
+
+                    _save_device_info(save_as_path, new_data)
+
+                    st.success("✅ " + tr("Saved to new file: ") + f"`{save_as_path}`")
+                except Exception as e:
+                    st.error("❌ " + tr("Failed to save as new file: ") + str(e))
+
+    # 原来的“重新加载”
     with col_reload:
         if st.button("🔄 " + tr("Reload from file"), use_container_width=True):
-            # 最简单粗暴：直接 rerun，重新读取文件
             st.rerun()
 
 
