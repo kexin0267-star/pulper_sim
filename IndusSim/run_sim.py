@@ -1,8 +1,8 @@
 # D:\pulper_sim_new\run_sim.py
-from IndusSim.sim_factory.sim_manager import SimManager, SimSetting
-from IndusSim.sim_factory.commons import Scenario
-from IndusSim.sim_factory.data_loader import time_loader
-from IndusSim.sim_factory.logger import get_logger
+from sim_factory.sim_manager import SimManager, SimSetting
+from sim_factory.commons import Scenario
+from sim_factory.data_loader import time_loader
+from sim_factory.logger import get_logger
 
 def main():
     sim_start, sim_end = time_loader()
