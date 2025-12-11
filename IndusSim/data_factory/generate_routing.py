@@ -151,24 +151,24 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     .main-layout { display: flex; gap: 24px; height: calc(100vh - 40px); }
 
     /* === 左侧边栏 === */
-    .sidebar { 
-        flex: 0 0 360px; 
-        background: white; 
-        padding: 24px; 
-        border-radius: 16px; 
+    .sidebar {
+        flex: 0 0 360px;
+        background: white;
+        padding: 24px;
+        border-radius: 16px;
         box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.025);
-        display: flex; 
-        flex-direction: column; 
+        display: flex;
+        flex-direction: column;
         border: 1px solid #e2e8f0;
     }
 
-    .chart-area { 
-        flex: 1; 
-        background: white; 
-        border-radius: 16px; 
+    .chart-area {
+        flex: 1;
+        background: white;
+        border-radius: 16px;
         box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.025);
-        display: flex; 
-        flex-direction: column; 
+        display: flex;
+        flex-direction: column;
         overflow: hidden;
         position: relative;
         border: 1px solid #e2e8f0;
@@ -180,16 +180,16 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     /* 表单区域 */
     .form-group { margin-bottom: 16px; }
     label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 0.85rem; color: #475569; }
-    select { 
-        width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; 
-        background: #fff; color: #1e293b; outline: none; transition: border-color 0.2s; 
+    select {
+        width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px;
+        background: #fff; color: #1e293b; outline: none; transition: border-color 0.2s;
     }
     select:focus { border-color: #3b82f6; ring: 2px solid #bfdbfe; }
 
     .btn-group { display: flex; gap: 12px; margin-top: 8px; margin-bottom: 24px; }
-    button { 
-        flex: 1; padding: 10px; border: none; border-radius: 8px; cursor: pointer; 
-        font-weight: 600; font-size: 0.9rem; transition: all 0.2s; 
+    button {
+        flex: 1; padding: 10px; border: none; border-radius: 8px; cursor: pointer;
+        font-weight: 600; font-size: 0.9rem; transition: all 0.2s;
         display: flex; align-items: center; justify-content: center; gap: 6px;
     }
     .btn-add { background: #3b82f6; color: white; box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.2); }
@@ -203,22 +203,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; margin-bottom: 8px;
     }
     .list-title { font-size: 0.85rem; font-weight: 700; color: #334155; }
-    .list-actions span { 
-        font-size: 0.75rem; color: #64748b; cursor: pointer; margin-left: 8px; padding: 2px 6px; border-radius: 4px; 
+    .list-actions span {
+        font-size: 0.75rem; color: #64748b; cursor: pointer; margin-left: 8px; padding: 2px 6px; border-radius: 4px;
     }
     .list-actions span:hover { background: #f1f5f9; color: #3b82f6; }
 
     /* === ★ V10 列表项核心美化 === */
     #activeList { flex: 1; overflow-y: auto; padding-right: 4px; }
 
-    .list-item { 
-        background: white; 
-        border: 1px solid #e2e8f0; 
-        border-radius: 8px; 
-        margin-bottom: 8px; 
+    .list-item {
+        background: white;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        margin-bottom: 8px;
         padding: 10px 12px;
-        display: flex; 
-        align-items: center; 
+        display: flex;
+        align-items: center;
         gap: 10px;
         cursor: pointer;
         transition: all 0.2s;
@@ -229,8 +229,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
     /* 选中状态 */
     .list-item.selected {
-        background-color: #eff6ff; 
-        border-color: #60a5fa;     
+        background-color: #eff6ff;
+        border-color: #60a5fa;
         box-shadow: 0 0 0 1px #60a5fa;
     }
 
@@ -262,14 +262,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
     /* 第二行：线路名称 */
     .plan-name {
-        font-size: 0.8rem; color: #64748b; 
+        font-size: 0.8rem; color: #64748b;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         display: flex; align-items: center; gap: 4px;
     }
     .arrow-icon { font-size: 10px; color: #94a3b8; }
 
     /* 删除按钮 */
-    .btn-del { 
+    .btn-del {
         width: 24px; height: 24px; border-radius: 4px; border: none; background: transparent;
         color: #94a3b8; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center;
         transition: all 0.2s; flex-shrink: 0;
@@ -280,9 +280,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     #mermaidChart { flex: 1; display: flex; justify-content: center; align-items: center; overflow: auto; padding: 20px; }
 
     /* 状态浮层 */
-    #statusInfo { 
-        position: absolute; top: 16px; right: 16px; font-size: 0.75rem; 
-        background: rgba(255,255,255,0.9); padding: 6px 12px; border-radius: 20px; 
+    #statusInfo {
+        position: absolute; top: 16px; right: 16px; font-size: 0.75rem;
+        background: rgba(255,255,255,0.9); padding: 6px 12px; border-radius: 20px;
         border: 1px solid #e2e8f0; color: #64748b; pointer-events: none;
         box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); backdrop-filter: blur(4px);
     }
@@ -302,11 +302,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="sub-title">最后更新: __TIMESTAMP__</div>
 
         <div class="form-group">
-            <label>1. 选择设备 (Device)</label> 
+            <label>1. 选择设备 (Device)</label>
             <select id="devSel"></select>
         </div>
         <div class="form-group">
-            <label>2. 选择线路 (Plan)</label> 
+            <label>2. 选择线路 (Plan)</label>
             <select id="planSel"></select>
         </div>
 
@@ -345,7 +345,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
     // activeIds: 存储用户在列表中“勾选”了的线路ID（用于过滤显示）
     // 如果此集合为空，逻辑上视为显示全部
-    let activeIds = new Set(); 
+    let activeIds = new Set();
 
     // 初始化 Mermaid 库
     mermaid.initialize({ startOnLoad: false, theme: 'base', flowchart: { curve: 'basis' }, securityLevel: 'loose' });
@@ -393,10 +393,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     }
 
     // 清空所有
-    function clearAll() { 
-        selectedItems = []; 
+    function clearAll() {
+        selectedItems = [];
         activeIds.clear();
-        render(); 
+        render();
     }
 
     // 全选与反选
@@ -513,7 +513,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         listDiv.innerHTML = '';
         if(selectedItems.length === 0) {
             listDiv.innerHTML = '<div style="text-align:center; color:#cbd5e1; padding-top:40px; font-size:0.9rem;">暂无数据<br><span style="font-size:0.75rem; opacity:0.7">请在上方添加线路</span></div>';
-            return; 
+            return;
         }
 
         selectedItems.forEach(item => {
@@ -576,3 +576,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
