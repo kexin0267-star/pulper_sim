@@ -1,21 +1,20 @@
 {
-    "scenario_name": "TwoPulperOneTank",
-    "pulpers": {
-        "count": 2,
-        "device_id_prefix": "CQSJ",
-        "process_time": 900,
-        "capacity": 26.0,
-        "power": 10.0
+  "pulper_runs": [
+    {
+      "pulper_id": "CQSJ1",
+      "start": "00:00:00",
+      "routing_plan": "plan_cqmq1_cqmh1",
+      "process_time": 900,
+      "capacity": 10.0,
+      "power": 11.0
     },
-    "tanks": {
-        "position": "mo_qian",
-        "device_id_prefix": "CQMQ",
-        "count": 1,
-        "capacity": 35.0,
-        "in_flow_rate": 1.5,
-        "out_flow_rate": 1.3,
-        "min_level": 0.0,
-        "max_level": 1.0,
-        "init_volume": 10.0
+    {
+      "pulper_id": "CQSJ2",
+      "start": "00:00:05",
+      "routing_plan": "plan_cqmq1_cqmh1",
+      "process_time": 900,
+      "capacity": 10.0,
+      "power": 11.0
     }
+  ]
 }
