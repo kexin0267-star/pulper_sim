@@ -29,9 +29,27 @@ from typing import Any, Dict
 _DEFAULT_LANG = "zh_CN"
 _CURRENT_LANG = _DEFAULT_LANG
 
-# 翻译文件所在目录（相对 i18n.py 所在路径）
-_TRANSLATIONS_DIR = os.path.join(os.path.dirname(__file__), "translations")
+def _find_project_root(start_path: str, target_folder: str = "translations"):
+    """
+    Walk upward from start_path until we find a folder named `translations`.
+    """
+    current = os.path.abspath(start_path)
 
+    while True:
+        target = os.path.join(current, target_folder)
+        if os.path.isdir(target):
+            return target
+
+        parent = os.path.dirname(current)
+        if parent == current:  # 到了文件系统根目录
+            break
+        current = parent
+
+    return None
+
+# 翻译文件所在目录（相对 i18n.py 所在路径）
+_TRANSLATIONS_DIR = _find_project_root(os.path.dirname(__file__), "translations")
+print(f'translations dir: {_TRANSLATIONS_DIR}')
 
 @lru_cache(maxsize=16)
 def _load_translation(lang: str) -> Dict[str, str]:
