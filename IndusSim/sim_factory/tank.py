@@ -76,7 +76,7 @@ class Tank(FluidContainer):
                                   volume,
                                   current_time,
                                   source.container.capacity,
-                                  source.minimum_level_volume,
+                                  source.container.min_level,
                                   expected_level_after_get,
                                   source.env.now,
                                   source.capacity)
@@ -92,8 +92,8 @@ class Tank(FluidContainer):
                                   source_id, 'put',
                                   volume,
                                   current_time,
-                                  self.maximum_level_volume,
-                                  self.minimum_level_volume,
+                                  self.container.capacity,
+                                  self.container.min_level,
                                   level_after,
                                   self.env.now,
                                   self.capacity)
@@ -132,8 +132,8 @@ class Tank(FluidContainer):
             self.tank_recorder.record(source.id, self.id, 'get',
                                       volume,
                                       current_time,
-                                      source.maximum_level_volume,
-                                      source.minimum_level_volume,
+                                      source.container.capacity,
+                                      source.container.min_level,
                                       expected_level_after_get,
                                       source.env.now,
                                       source.capacity)
@@ -149,8 +149,8 @@ class Tank(FluidContainer):
                                   source_id, 'put',
                                   volume,
                                   current_time,
-                                  self.maximum_level_volume,
-                                  self.minimum_level_volume,
+                                  self.container.capacity,
+                                  self.container.min_level,
                                   level_after,
                                   self.env.now,
                                   self.capacity)

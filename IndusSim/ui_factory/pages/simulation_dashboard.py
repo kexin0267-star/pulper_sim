@@ -4,16 +4,29 @@ import os
 import streamlit
 import streamlit as st
 from IndusSim.ui_factory import tank_ui_core as ui
+from IndusSim.ui_factory.ui_header import language_selector_top
 
-# 🔹 每个页面单独设为 wide
+# Each page uses wide layout
 st.set_page_config(
     page_title="IndusSim – Tank Dashboard",
     layout="wide",
 )
-def main():
-    st.title("📊 Tank Simulation Dashboard")
 
-    # 可选：显示工艺流程图
+
+def main():
+    content_col = language_selector_top()
+
+    with content_col:
+        st.title("📊 Tank Simulation Dashboard")
+        st.markdown(
+            """
+            在左侧选择仿真输出文件，然后在这里查看：
+            - 静态液位曲线（Static Line）
+            - 柱状动画（Bar Animation）
+            - 原始 Tank Recorder 数据（Raw Data）
+            """
+        )
+
     image_path = os.path.join(ui.BASE_DIR, "config", "new_pulp_workflow.png")
     if os.path.exists(image_path):
         with st.expander("System Workflow Diagram", expanded=False):
@@ -23,25 +36,13 @@ def main():
                 use_container_width=True,
             )
 
-    st.markdown(
-        """
-        在左侧选择仿真输出文件，然后在这里查看：
-        - 静态液位曲线（Static Line）
-        - 柱状动画（Bar Animation）
-        - 原始 Tank Recorder 数据（Raw Data）
-        """
-    )
-
-    # 统一目录
     input_dir, output_dir = ui.get_io_dirs()
     streamlit.write(f"**Input Directory:** `{input_dir}`  \n**Output Directory:** `{output_dir}`")
 
-    # Sidebar: 只负责选 CSV
     st.sidebar.header("📊 1. Simulation File")
     csv_path = ui.sidebar_simulation_file_selector(output_dir)
     animation_mode = ui.sidebar_animation_mode_selector()
 
-    # 主区域：仿真可视化
     ui.page_simulation_dashboard(csv_path, animation_mode)
 
 
