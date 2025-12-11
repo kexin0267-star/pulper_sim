@@ -1,0 +1,2550 @@
+[
+  {
+    "time": 0,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 12,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 39,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 42,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 93,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 108,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 117,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 126,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 312,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 327,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 363,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 396,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 507,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 519,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 522,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 573,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 603,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 606,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 660,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 696,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 777,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 807,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 819,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 855,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 861,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 915,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 936,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 996,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1026,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1062,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1143,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1233,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1251,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1260,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1266,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1302,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1308,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1311,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1386,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1422,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1581,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1614,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1635,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1698,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1716,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1728,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1833,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 1848,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 1917,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2016,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2040,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2139,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2154,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2157,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2235,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2244,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2259,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2280,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2352,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2373,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2418,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2517,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2694,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2697,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2715,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2718,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2796,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2910,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2925,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 2934,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 2994,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3051,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3066,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3114,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3135,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3198,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3219,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3261,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3279,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3360,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3381,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3399,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3432,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3483,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3513,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3561,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3672,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3756,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3777,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3780,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3789,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3822,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 3906,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3912,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 3924,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4005,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4053,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4068,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4074,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4089,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4158,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4236,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4287,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4311,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4320,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4347,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4395,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4416,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4428,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4467,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4494,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4527,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4548,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4608,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4629,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4641,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4710,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4767,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4785,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4836,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4839,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4866,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4872,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4887,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 4926,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 4974,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5037,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5070,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5118,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5181,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5223,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5394,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2CQMJ",
+        "params": {
+          "status": true
+        }
+      },
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5439,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5442,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5454,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5502,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5661,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5748,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5769,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5823,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      },
+      {
+        "event_type": "end",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5829,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5871,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5883,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 5964,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 5970,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6021,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6057,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6114,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6138,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6147,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6204,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6222,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6279,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6303,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6321,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6351,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6393,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6474,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6528,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6534,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6573,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6615,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6627,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6654,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6666,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6744,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6747,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6777,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6822,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6855,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6858,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 6900,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 6936,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7011,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7095,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7104,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7137,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7167,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7176,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7212,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7257,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7308,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7392,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7473,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7491,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7506,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7554,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7563,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7575,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7656,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7665,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7758,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7812,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7827,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7839,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7854,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 7890,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7926,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 7983,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "3CQMJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 8007,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 8097,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1CQMJ",
+        "params": {
+          "status": false
+        }
+      },
+      {
+        "event_type": "start",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 8109,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 8112,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 8160,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 8190,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "CQSJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 8247,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 8442,
+    "events": [
+      {
+        "event_type": "start",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": true
+        }
+      }
+    ]
+  },
+  {
+    "time": 8520,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "GNMJ1",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  },
+  {
+    "time": 8637,
+    "events": [
+      {
+        "event_type": "end",
+        "deviceID": "2CQMJ",
+        "params": {
+          "status": false
+        }
+      },
+      {
+        "event_type": "end",
+        "deviceID": "1DQSJ",
+        "params": {
+          "status": false
+        }
+      }
+    ]
+  }
+]
