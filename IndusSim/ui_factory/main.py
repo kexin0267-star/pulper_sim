@@ -1,5 +1,6 @@
 # ui_factory/main.py
 import streamlit as st
+from IndusSim.ui_factory.i18n import tr, set_language, available_languages
 
 
 def main():
@@ -8,8 +9,19 @@ def main():
         layout="wide",
     )
 
-    st.title("IndusSim – Simulation UI")
+    # --- Language Selector ---
+    lang_choice = st.sidebar.radio(
+        "Language 语言",
+        ["English", "中文"],
+        index=0   # 默认 English
+    )
 
+    if lang_choice == "中文":
+        set_language("zh_CN")   # 使用翻译 JSON
+    else:
+        set_language(None)      # 设置为 None 表示不翻译，保持英文原文
+
+    st.title("IndusSim – Simulation UI")
     st.markdown(
         """
         这是主入口页面，你可以从左侧 **Pages** 菜单切换到：

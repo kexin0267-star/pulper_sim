@@ -8,6 +8,7 @@ from IndusSim.sim_factory.sim_settings import SimSetting
 from IndusSim.sim_factory.sim_manager import SimManager
 from IndusSim.sim_factory.data_loader import time_loader
 from IndusSim.sim_factory.commons import ScenarioConfig, Scenario, PulperParams, TankParams
+from IndusSim.ui_factory.i18n import tr   # 👈 新增这一行
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
@@ -59,51 +60,66 @@ def load_tank_data(csv_path: str) -> pd.DataFrame:
             pass
     return df
 
-
 def sidebar_simulation_file_selector(output_dir: str):
     """Sidebar section 1: Select simulation output file"""
 
-
     options = list_tank_files(output_dir)
     if not options:
-        st.sidebar.warning("No tank_recorder_*.csv files found.")
+        st.sidebar.warning(tr("No tank_recorder_*.csv files found."))
         return None
 
     labels = [o[0] for o in options]
     paths = {o[0]: o[1] for o in options}
 
-    selected_label = st.sidebar.selectbox("Select tank recorder file", labels)
+    selected_label = st.sidebar.selectbox(tr("Select tank recorder file"), labels)
     csv_path = paths[selected_label]
 
-    st.sidebar.info(f"Loaded: `{selected_label}`")
+    st.sidebar.info(tr("Loaded: ") + f"`{selected_label}`")
     return csv_path
-
 
 def sidebar_animation_mode_selector():
     """Sidebar: choose how the bar chart animation behaves."""
+
     st.sidebar.markdown("---")
-    st.sidebar.markdown("### 🎬 Bar Animation Mode")
+    st.sidebar.markdown("### 🎬 " + tr("Bar Animation Mode"))
+
+    # 固定英文作为内部选项
     options = ["autoplay", "step"]
+
+    # 中文（或其他语言）仅用于显示
     labels = {
-        "autoplay": "Autoplay (animated)",
-        "step": "Step mode (manual)",
+        "autoplay": tr("Autoplay (animated)"),
+        "step": tr("Step mode (manual)"),
     }
+
     selected = st.sidebar.radio(
-        "Select animation playback",
+        tr("Select animation playback"),
         options=options,
-        format_func=lambda opt: labels.get(opt, opt),
-        index=0 if "bar_animation_mode" not in st.session_state else options.index(
-            st.session_state.get("bar_animation_mode", "autoplay")
-        ),
+        format_func=lambda opt: labels.get(opt, opt),  # UI 显示中文
+        index=0
+        if "bar_animation_mode" not in st.session_state
+        else options.index(st.session_state.get("bar_animation_mode", "autoplay")),
         key="bar_animation_mode",
     )
-    return selected
+
+    return selected   # 始终返回英文
+
 
 
 def sidebar_scenario_config(input_dir: str, output_dir: str):
-    """Sidebar section 2: Select scenario config and run simulation"""
+    """
+    Sidebar area:
+       - scenario config selector
+       - "Run simulation" button
+    Returns:
+       (scenario_path, sim_output_dir) or (None, None)
+    """
+
     st.sidebar.markdown("---")
 
+    # 1. 找 scenario_config 文件
+    pattern = os.path.join(input_dir, "scenario_config_*.json")
+    scenario_files = glob.glob(pattern)
 
     scenario_files = list_scenario_files(input_dir)
     if not scenario_files:
@@ -114,7 +130,7 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
     paths = {o[0]: o[1] for o in scenario_files}
 
     selected_scenario_label = st.sidebar.selectbox(
-        "Select scenario config",
+        tr("Select scenario config"),
         labels,
         key="scenario_selector"
     )
@@ -123,15 +139,15 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
     with open(scenario_path, 'r') as f:
         config_data = json.load(f)
 
-    st.sidebar.info(f"📝 Selected: `{selected_scenario_label}`")
+    st.sidebar.info(f"📝 {tr('Selected:')} `{selected_scenario_label}`")
 
     # Run Simulation Button in Sidebar
     st.sidebar.markdown("---")
-    st.sidebar.markdown("### ▶️ Run Simulation")
+    st.sidebar.markdown("### ▶️ " + tr("Run Simulation"))
 
-    if st.sidebar.button("Run Simulation", key="run_sim_sidebar", use_container_width=True, type="primary"):
+    if st.sidebar.button(tr("Run Simulation"), key="run_sim_sidebar", use_container_width=True, type="primary"):
         try:
-            with st.spinner("🔄 Running simulation..."):
+            with st.spinner("🔄 " + tr("Running simulation...")):
                 sim_start, sim_end = time_loader()
 
                 # ✅ 直接用 SimSetting 的 JSON 加载函数，避免这里再手工解析
@@ -145,12 +161,12 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
                 sim_manager.run()
                 sim_manager.show_info()
 
-                st.sidebar.success("✅ Simulation completed!")
-                st.sidebar.info(f"📁 Output: `{output_dir}`")
+                st.sidebar.success("✅ " + tr("Simulation completed!"))
+                st.sidebar.info(f"📁 {tr('Output:')} `{output_dir}`")
                 st.rerun()
 
         except Exception as e:
-            st.sidebar.error(f"❌ Simulation failed: {str(e)}")
+            st.sidebar.error(f"❌ {tr('Simulation failed:')} {str(e)}")
             with st.sidebar.expander("Show error details"):
                 st.exception(e)
 
@@ -161,7 +177,7 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
 def page_simulation_dashboard(csv_path: str, animation_mode: str = "autoplay"):
     """主区域：Tank 仿真可视化页面（静态线 / 动画 / 原始表）"""
     if not csv_path:
-        st.info("No simulation output file selected.")
+        st.info(tr("No simulation output file selected."))
         return
 
     df = load_tank_data(csv_path)
@@ -170,9 +186,10 @@ def page_simulation_dashboard(csv_path: str, animation_mode: str = "autoplay"):
     with st.expander("Filters", expanded=True):
         df_filtered = tank_and_action_filters(df)
 
-    animation_tab_label = "🎞 Bar Animation" if animation_mode != "step" else "⏭ Step Animation"
+    animation_tab_label = "🎞 " + tr("Bar Animation") if animation_mode != "step" else "⏭ " + tr("Step Animation")
 
-    tab1, tab2, tab3 = st.tabs(["📈 Static Line", animation_tab_label, "📋 Raw Data"])
+
+    tab1, tab2, tab3 = st.tabs([f"📈 {tr('Static Line')}", animation_tab_label, f"📋 {tr('Raw Data')}"])
 
     with tab1:
         page_static_line(df_filtered)
@@ -190,12 +207,12 @@ def page_simulation_dashboard(csv_path: str, animation_mode: str = "autoplay"):
 def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, input_dir: str, scenario_label: str):
     """Display scenario config editor on main page (compatible with pulpers[] / tanks[])."""
 
-    st.subheader("⚙️ Scenario Configuration Editor")
+    st.subheader("⚙️ " + tr("Scenario Configuration Editor"))
 
     # Show raw JSON for reference
-    with st.expander("📄 View JSON Configuration", expanded=False):
+    with st.expander(tr("📄 View JSON Configuration"), expanded=False):
         st.json(config_data)
-    st.info(f"Editing: `{os.path.basename(scenario_path)}`")
+    st.info(f"{tr('Editing:')} `{os.path.basename(scenario_path)}`")
 
     # ---- Ensure nested structures exist ----
     # pulpers: 支持两种格式：
@@ -253,7 +270,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             current_scenario = valid_scenarios[0]
 
         config_data["scenario_name"] = st.selectbox(
-            "Scenario Name",
+            tr("Scenario Name"),
             options=valid_scenarios,
             index=valid_scenarios.index(current_scenario),
             key=f"{scenario_label}_scenario_name",
@@ -263,7 +280,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         st.markdown("#### 🧯 Pulper Parameters")
 
         pulpers_cfg["count"] = st.number_input(
-            "Number of Pulpers",
+            tr("Number of Pulpers"),
             min_value=1,
             max_value=10,
             value=int(pulpers_cfg.get("count", 1)),
@@ -272,14 +289,14 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         pulpers_cfg["device_id_prefix"] = st.text_input(
-            "Pulper ID Prefix",
+            tr("Pulper ID Prefix"),
             value=pulpers_cfg.get("device_id_prefix", "CQSJ"),
             key=f"{scenario_label}_pulper_prefix",
             help="Prefix for pulper device IDs (e.g. CQSJ → CQSJ_1, CQSJ_2...)",
         )
 
         pulpers_cfg["process_time"] = st.number_input(
-            "Process Time per Batch (sec)",
+            tr("Process Time per Batch (sec)")       ,
             min_value=1,
             max_value=36000,
             value=int(pulpers_cfg.get("process_time", 900)),
@@ -288,7 +305,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         pulpers_cfg["capacity"] = st.number_input(
-            "Pulper Capacity (m³ per batch)",
+            tr("Pulper Capacity (m³ per batch)"),
             min_value=0.1,
             max_value=100.0,
             value=float(pulpers_cfg.get("capacity", 10.0)),
@@ -298,7 +315,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         pulpers_cfg["power"] = st.number_input(
-            "Pulper Power (kW)",
+            tr("Pulper Power (kW)"),
             min_value=0.1,
             max_value=1000.0,
             value=float(pulpers_cfg.get("power", 10.0)),
@@ -312,7 +329,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         st.markdown("#### 🏞 Tank Parameters")
 
         tanks_cfg["position"] = st.selectbox(
-            "Tank Position",
+            tr("Tank Position"),
             options=["mo_qian", "mo_hou"],
             index=["mo_qian", "mo_hou"].index(tanks_cfg.get("position", "mo_qian"))
             if tanks_cfg.get("position", "mo_qian") in ["mo_qian", "mo_hou"] else 0,
@@ -321,14 +338,14 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         tanks_cfg["device_id_prefix"] = st.text_input(
-            "Tank ID Prefix",
+            tr("Tank ID Prefix"),
             value=tanks_cfg.get("device_id_prefix", "CQMQ"),
             key=f"{scenario_label}_tank_prefix",
             help="Prefix for tank IDs (e.g. CQMQ → CQMQ_1, CQMQ_2...)",
         )
 
         tanks_cfg["count"] = st.number_input(
-            "Number of Tanks at this Position",
+            tr("Number of Tanks at this Position"),
             min_value=1,
             max_value=10,
             value=int(tanks_cfg.get("count", 1)),
@@ -337,7 +354,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         tanks_cfg["capacity"] = st.number_input(
-            "Tank Capacity (m³ per tank)",
+            tr("Tank Capacity (m³ per tank)"),
             min_value=0.1,
             max_value=100.0,
             value=float(tanks_cfg.get("capacity", 3.0)),
@@ -347,7 +364,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         tanks_cfg["in_flow_rate"] = st.number_input(
-            "Tank In Flow Rate (m³/s)",
+            tr("Tank In Flow Rate (m³/s)"),
             min_value=0.01,
             max_value=100.0,
             value=float(tanks_cfg.get("in_flow_rate", 1.5)),
@@ -357,7 +374,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         tanks_cfg["out_flow_rate"] = st.number_input(
-            "Tank Out Flow Rate (m³/s)",
+            tr("Tank Out Flow Rate (m³/s)"),
             min_value=0.01,
             max_value=100.0,
             value=float(tanks_cfg.get("out_flow_rate", 1.3)),
@@ -367,7 +384,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         tanks_cfg["min_level"] = st.number_input(
-            "Min Level (fraction 0–1)",
+            tr("Min Level (fraction 0–1)"),
             min_value=0.0,
             max_value=1.0,
             value=float(tanks_cfg.get("min_level", 0.0)),
@@ -377,7 +394,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         )
 
         tanks_cfg["max_level"] = st.number_input(
-            "Max Level (fraction 0–1)",
+            tr("Max Level (fraction 0–1)"),
             min_value=0.0,
             max_value=1.0,
             value=float(tanks_cfg.get("max_level", 1.0)),
@@ -389,7 +406,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
         # Optional: init volume
         tanks_cfg["init_volume"] = float(
             st.number_input(
-                "Initial Volume (m³)",
+                tr("Initial Volume (m³)"),
                 min_value=0.0,
                 max_value=float(tanks_cfg.get("capacity", 3.0)),
                 value=float(tanks_cfg.get("init_volume", 0.0)),
@@ -399,7 +416,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             )
         )
     # ===== LINKS: Show config_data["links"] on UI =====
-    st.markdown("#### 🔗 Links (From → To)")
+    st.markdown("#### 🔗 " + tr("Links (From → To)"))
 
     links_list = config_data.get("links", [])
 
@@ -426,7 +443,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
     st.markdown("---")
     col_save, col_dummy = st.columns([1, 3])
     with col_save:
-        if st.button("💾 Save Configuration", use_container_width=True, key=f"{scenario_label}_save_cfg"):
+        if st.button("💾 " + tr("Save Configuration"), use_container_width=True, key=f"{scenario_label}_save_cfg"):
             # 写回 list 的第一个元素，并保存到文件
             pulpers_list[0] = pulpers_cfg
             tanks_list[0] = tanks_cfg
@@ -436,9 +453,9 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
             try:
                 with open(scenario_path, "w", encoding="utf-8") as f:
                     json.dump(config_data, f, indent=4, ensure_ascii=False)
-                st.success("✅ Configuration saved successfully.")
+                st.success("✅ " + tr("Configuration saved successfully."))
             except Exception as e:
-                st.error(f"❌ Failed to save configuration: {e}")
+                st.error(f"❌ {tr('Failed to save configuration:')} {e}")
 
 
 def tank_and_action_filters(df: pd.DataFrame):
@@ -446,16 +463,16 @@ def tank_and_action_filters(df: pd.DataFrame):
     tank_ids = sorted(df["tank_id"].unique().tolist()) if "tank_id" in df.columns else []
     if tank_ids:
         selected_tanks = st.multiselect(
-            "Select Tank(s)", tank_ids, default=tank_ids
+            tr("Select Tank(s)"), tank_ids, default=tank_ids
         )
         df = df[df["tank_id"].isin(selected_tanks)]
     else:
-        st.warning("No tank_id column found in data.")
+        st.warning(tr("No tank_id column found in data."))
 
     # action 过滤
     if "action" in df.columns:
         action_options = ["All"] + sorted(df["action"].unique().tolist())
-        selected_action = st.selectbox("Filter by Action", action_options)
+        selected_action = st.selectbox(tr("Filter by Action"), action_options)
         if selected_action != "All":
             df = df[df["action"] == selected_action]
 
@@ -469,7 +486,7 @@ def tank_and_action_filters(df: pd.DataFrame):
         else:
             step = max((sim_max - sim_min) / 100.0, 0.1)
             selected_range = st.slider(
-                "Sim Time Range",
+                tr("Sim Time Range"),
                 min_value=sim_min,
                 max_value=sim_max,
                 value=(sim_min, sim_max),
@@ -482,7 +499,7 @@ def tank_and_action_filters(df: pd.DataFrame):
     if "source_id" in df.columns:
         source_ids = sorted(df["source_id"].dropna().unique())
         selected_sources = st.multiselect(
-            "Source ID",
+            tr("Source ID"),
             options=source_ids,
             default=source_ids
         )
@@ -493,10 +510,10 @@ def tank_and_action_filters(df: pd.DataFrame):
 
 
 def page_static_line(df: pd.DataFrame):
-    st.subheader("Tank Level Over Time (Static Line)")
+    st.subheader(tr("Tank Level Over Time (Static Line)"))
 
     if not {"timestamp", "current_level", "tank_id"}.issubset(df.columns):
-        st.info("Columns ['timestamp', 'current_level', 'tank_id'] not all present.")
+        st.info(tr("Columns ['timestamp', 'current_level', 'tank_id'] not all present."))
         return
 
     fig = px.line(
@@ -504,7 +521,7 @@ def page_static_line(df: pd.DataFrame):
         x="timestamp",
         y="current_level",
         color="tank_id",
-        title="Tank Level Over Time",
+        title=tr("Tank Level Over Time"),
         labels={
             "timestamp": "Timestamp",
             "current_level": "Tank Level (m³)",
@@ -516,7 +533,9 @@ def page_static_line(df: pd.DataFrame):
 
 
 def page_bar_animation(df: pd.DataFrame):
-    st.subheader("Tank Level Animation (Vertical Containers, Monitored Only)")
+    from IndusSim.ui_factory.i18n import tr as tr  # 👈 新增这一行
+
+    st.subheader(tr("Tank Level Animation (Vertical Containers, Monitored Only)"))
 
     # Initialize session state for animation reset
     if "animation_reset_counter" not in st.session_state:
@@ -538,9 +557,10 @@ def page_bar_animation(df: pd.DataFrame):
     # 默认下限为 890，如果数据还没跑到 890，就退回到真实最小值
     default_min = 890.0 if sim_max >= 890.0 else sim_min
 
-    st.markdown("#### ⏱ Sim Time Filter")
+    # Heading for the sim time filter (translated)
+    st.markdown(f"#### ⏱ {tr('Sim Time Filter')}")
     min_sim_filter = st.slider(
-        "Min sim_time to show",
+        tr("Min sim_time to show"),
         min_value=sim_min,
         max_value=sim_max,
         value=default_min,
@@ -567,11 +587,11 @@ def page_bar_animation(df: pd.DataFrame):
 
     # Add animation controls
     col1, col2, col3, col4 = st.columns([2, 2, 2, 2])
-
     with col1:
         # Frame sampling - reduce frames for better performance
+
         max_frames = st.slider(
-            "Max Frames",
+            tr("Max Frames"),
             min_value=10,
             max_value=total_frames,
             value=min(100, total_frames),
@@ -582,7 +602,7 @@ def page_bar_animation(df: pd.DataFrame):
     with col2:
         # Animation speed
         frame_duration = st.slider(
-            "Frame Duration (ms)",
+            tr("Frame Duration (ms)"),
             min_value=1,
             max_value=1000,
             value=200,
@@ -591,7 +611,7 @@ def page_bar_animation(df: pd.DataFrame):
         )
 
     with col3:
-        st.metric("Total Data Points", total_frames, help="Total simulation snapshots available")
+        st.metric(tr("Total Data Points"), total_frames, help="Total simulation snapshots available")
 
     with col4:
         # Add reset button
@@ -622,7 +642,7 @@ def page_bar_animation(df: pd.DataFrame):
         color="tank_id",
         animation_frame="sim_time_str",
         range_y=[0, global_capacity * 1.1],
-        title="Tank Level Animation (Monitored Only, Multiple Tanks)",
+        title=tr("Tank Level Animation (Monitored Only, Multiple Tanks)"),
         labels={
             "current_level": "Tank Level (m³)",
             "tank_id": "Tank ID",
@@ -758,7 +778,7 @@ def page_bar_step_mode(df: pd.DataFrame):
 
     st.markdown("#### ⏱ Sim Time Filter")
     min_sim_filter = st.slider(
-        "Min sim_time to show",
+        tr("Min sim_time to show"),
         min_value=sim_min,
         max_value=sim_max,
         value=default_min,
@@ -919,7 +939,7 @@ def page_bar_step_mode(df: pd.DataFrame):
 def page_raw_table(df: pd.DataFrame):
     show_full_width = st.checkbox("🔍 Use full-width table", value=True)
 
-    st.subheader("📋 Raw Tank Recorder Data")
+    st.subheader(f"📋 {tr('Raw Tank Recorder Data')}")
 
     if df is None or df.empty:
         st.info("No data available.")
@@ -937,7 +957,7 @@ def page_raw_table(df: pd.DataFrame):
     st.info(f"📊 Showing {len(df):,} records (after global filters)")
 
     # 显示表格
-    st.markdown("### 📊 Data Table")
+    st.markdown(f"### 📊 Data Table")
     st.dataframe(df, use_container_width=show_full_width, height=400)
 
     # ===== Tank Volume Summary（只看 action = put / get）=====
@@ -1017,4 +1037,4 @@ def page_raw_table(df: pd.DataFrame):
         st.dataframe(compliance_stats, use_container_width=True)
 
         overall_compliance = (df['level_in_range'].sum() / len(df) * 100)
-        st.metric("Overall Level Compliance", f"{overall_compliance:.2f}%")
+        st.metric(tr("Overall Level Compliance"), f"{overall_compliance:.2f}%")
