@@ -1,1 +1,0 @@
-python -m streamlit run IndusSim/ui_factory/main.py
