@@ -1,48 +1,7 @@
-
-"""
-产线排程仿真工具(Production Scheduling Simulation System) V25.0
-
-【系统简介】
-    这是一个基于 Streamlit 的交互式 Web 应用程序，用于模拟工厂生产线的设备路由连接与生产任务排程。
-    系统集成了数据解析、静态拓扑可视化、动态甘特图调度、冲突检测以及本地数据导出等核心功能。
-
-【核心功能模块】
-    1. 数据源管理 (Sidebar):
-       - 支持加载本地默认 `device_info.json` 或用户上传配置文件。
-       - 侧边栏提供静态路由的组合拼装与列表管理（支持多选/删除）。
-
-    2. 路由组合视图 (Tab 1):
-       - 根据侧边栏选中的线路组合，动态生成 Mermaid.js 流程图。
-       - 使用 iframe 封装渲染，确保图表居中且自适应缩放。
-
-    3. 生产排程甘特图 (Tab 2):
-       - 全局排班设置：自定义排班日期与起止时间，锁定时间轴范围。
-       - 任务调度控制台：支持设备/线路选择、时间设定。
-       - **智能冲突检测**：下发任务时自动检测同一设备的时间占用冲突，防止重叠。
-       - 交互式甘特图：基于 Plotly 绘制，支持点击任务条查看详情。
-       - UI 深度美化：采用柔和配色、去文字化条形图、自适应高度布局。
-
-    4. 数据导出与管理:
-       - 支持单任务删除与全局清空。
-       - **本地保存**：集成 Tkinter 调用系统原生“另存为”对话框，将排程数据导出为标准 JSON 格式。
-
-【依赖库】
-    - streamlit: Web 应用框架
-    - pandas: 数据处理
-    - plotly.express: 交互式甘特图绘制
-    - streamlit.components.v1: 嵌入 HTML/JS (Mermaid)
-    - tkinter: 本地文件保存对话框
-
-【版本信息】
-    Version: 25.0 (Final Complete Edition)
-    Last Updated: 2025,12/12
-    Author: yao
-"""
 import sys
 import os
 from pathlib import Path
-
-# ================== 0. 路径修复 ==================
+# ==================  路径自动修复 (保持不变) ==================
 current_path = Path(__file__).resolve()
 project_root = current_path
 while project_root.name != 'IndusSim':
@@ -57,7 +16,7 @@ if project_root.name == 'IndusSim':
 else:
     print("⚠️ Path warning: 'IndusSim' folder not found.")
 
-# ================== 1. 正常导入 ==================
+# ================== 正常导入 ==================
 import streamlit as st
 import json
 import streamlit.components.v1 as components
@@ -77,7 +36,7 @@ except ImportError as e:
 
 # ================== 2. 基础配置 ==================
 st.set_page_config(
-    page_title="Production Scheduling System V28.0",
+    page_title="Production Scheduling System V34.1 (Visual Constraints)",
     page_icon="🏭",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -85,8 +44,7 @@ st.set_page_config(
 
 DEFAULT_JSON_PATH = Path(r"C:\Users\msr\Desktop\working_Codex\pulper_sim_new\IndusSim\input\device_info.json")
 
-
-# ================== 3. 数据处理 ==================
+# ================== 数据处理 ==================
 def process_raw_data(raw_json_dict):
     if not raw_json_dict: return {}
     raw_presets = raw_json_dict.get("routing_presets", {})
@@ -127,7 +85,7 @@ def load_data_from_path(json_path):
         st.error(f"Read Error: {e}"); return None
 
 
-# ================== 4. 可视化生成 ==================
+# ================== 可视化生成 ==================
 def generate_mermaid_code(items_to_render, data_source):
     if not items_to_render: return None
     graph_def = ["graph LR;"]
@@ -175,8 +133,7 @@ def render_mermaid_html(mermaid_code, height=500):
     html = f"""<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script><script>mermaid.initialize({{ startOnLoad: true, theme: 'base', flowchart: {{ curve: 'basis' }} }});</script><style>body {{ margin:0; padding:0; display:flex; justify-content:center; align-items:center; min-height:100vh; background-color:#fff; font-family:sans-serif; overflow:hidden; }} #graphDiv {{ width:100%; display:flex; justify-content:center; }} svg {{ max-width:90% !important; height:auto !important; max-height:90vh !important; }}</style></head><body><div class="mermaid" id="graphDiv">{mermaid_code}</div></body></html>"""
     components.html(html, height=height, scrolling=False)
 
-
-# ================== 5. 文件保存 ==================
+# ================== 文件保存 ==================
 def save_file_dialog(json_data):
     try:
         root = tk.Tk();
@@ -193,13 +150,34 @@ def save_file_dialog(json_data):
         return f"Error: {e}"
     return None
 
-
-# ================== 6. 主程序 ==================
+# ================== 主程序 ==================
 def main():
     language_selector_top()
     if "routes" not in st.session_state: st.session_state.routes = []
     if "counter" not in st.session_state: st.session_state.counter = 0
     if "schedule_tasks" not in st.session_state: st.session_state.schedule_tasks = []
+    if "schedule_constraints" not in st.session_state: st.session_state.schedule_constraints = []
+
+    # 状态初始化标记
+    if 'is_init_done' not in st.session_state:
+        st.session_state.is_init_done = False
+
+    # 核心修改：使用标记注入可删除的默认约束 (只在首次启动时执行)
+    if not st.session_state.is_init_done:
+        default_start = time(11, 30)
+        default_end = time(12, 30)
+        today = datetime.now().date()
+
+        st.session_state.schedule_constraints.append({
+            "id": str(uuid.uuid4()),
+            "start_time": default_start,
+            "end_time": default_end,
+            "start_dt": datetime.combine(today, default_start),
+            "end_dt": datetime.combine(today, default_end),
+            "name": tr("Default Break"),
+            "is_default": False
+        })
+        st.session_state.is_init_done = True
 
     with st.sidebar:
         st.markdown(f'<div class="sidebar-header">{tr("Config Center")}</div>', unsafe_allow_html=True)
@@ -225,12 +203,12 @@ def main():
         s_plan = st.selectbox(tr("Select Route"), plan_list, key="sb_plan")
 
         c1, c2 = st.columns(2)
-        if c1.button(""+ tr("Add"), use_container_width=True):
+        if c1.button("➕ " + tr("Add"), use_container_width=True):
             if not any(r["dev"] == s_dev and r["plan"] == s_plan for r in st.session_state.routes):
                 st.session_state.routes.append(
                     {"id": st.session_state.counter, "dev": s_dev, "plan": s_plan, "active": True})
                 st.session_state.counter += 1
-        if c2.button("" + tr("Clear"), use_container_width=True): st.session_state.routes = []; st.rerun()
+        if c2.button("🗑️ " + tr("Clear"), use_container_width=True): st.session_state.routes = []; st.rerun()
 
         if st.session_state.routes:
             st.markdown(f"##### {tr('Selected List')}")
@@ -250,7 +228,6 @@ def main():
     st.title("🏭 " + tr("Smart Production Scheduling"))
     tab1, tab2 = st.tabs(["🧩 " + tr("Routing View"), "📅 " + tr("Gantt Schedule")])
 
-    # === Tab 1 ===
     with tab1:
         st.subheader(tr("Static Route Preview"))
         active = [r for r in st.session_state.routes if r["active"]]
@@ -263,25 +240,89 @@ def main():
             with st.container(border=True):
                 if code: render_mermaid_html(code, height=600)
 
-    # === Tab 2 ===
     with tab2:
+        # ★★★ 1. 全局排班设置和多约束添加界面 ★★★
         with st.expander(f"⚙️ {tr('Global Schedule Settings')}", expanded=True):
-            cols = st.columns(4)
-            schedule_date = cols[0].date_input(tr("Schedule Date"), datetime.now())
-            start_time = cols[1].time_input(tr("Shift Start"), time(8, 0))
-            end_time = cols[2].time_input(tr("Shift End"), time(20, 0))
+            r1c1, r1c2, r1c3, r1c4 = st.columns(4)
+            schedule_date = r1c1.date_input(tr("Schedule Date"), datetime.now())
+            start_time = r1c2.time_input(tr("Shift Start"), time(8, 0))
+            end_time = r1c3.time_input(tr("Shift End"), time(20, 0))
+
             global_start = datetime.combine(schedule_date, start_time)
             global_end = datetime.combine(schedule_date, end_time)
             if global_end < global_start: global_end += timedelta(days=1)
-            cols[3].metric(tr("Total Duration"), f"{(global_end - global_start).total_seconds() / 3600:.1f} H")
 
-        st.subheader("✍️" + tr("Task Dispatch Console"))
+            r1c4.metric(tr("Total Duration"), f"{(global_end - global_start).total_seconds() / 3600:.1f} H")
+
+            st.markdown("---")
+            st.caption(f"🚫 **{tr('Define Breaks')}**")
+
+            # 约束输入区
+            r2c1, r2c2, r2c3, r2c4 = st.columns([1, 1, 1, 0.5])
+
+            new_break_name = r2c1.text_input(tr("Break Name"), tr("Custom Break"), key="input_new_break_name")
+            new_break_start = r2c2.time_input(tr("Break Start"), time(13, 0), key="input_new_break_start_time")
+            new_break_end = r2c3.time_input(tr("Break End"), time(14, 0), key="input_new_break_end_time")
+
+            if r2c4.button("➕ " + tr("Add"), key="btn_add_break"):
+                if new_break_start >= new_break_end:
+                    st.error("❌ " + tr("Break Start Time Error"))
+                else:
+                    new_constraint = {
+                        "id": str(uuid.uuid4()),
+                        "start_time": new_break_start,
+                        "end_time": new_break_end,
+                        "start_dt": datetime.combine(schedule_date, new_break_start),
+                        "end_dt": datetime.combine(schedule_date, new_break_end),
+                        "name": new_break_name or tr("Custom Break"),
+                        "is_default": False
+                    }
+
+                    is_overlap = False
+                    for c in st.session_state.schedule_constraints:
+                        c_new_start_dt = datetime.combine(schedule_date, new_break_start)
+                        c_new_end_dt = datetime.combine(schedule_date, new_break_end)
+                        if c_new_end_dt < c_new_start_dt: c_new_end_dt += timedelta(days=1)
+
+                        if max(c_new_start_dt, c['start_dt']) < min(c_new_end_dt, c['end_dt']):
+                            is_overlap = True
+                            break
+
+                    if is_overlap:
+                        st.error("❌ " + tr("Constraint Overlap Error"))
+                    else:
+                        st.session_state.schedule_constraints.append(new_constraint)
+                        st.rerun()
+
+            # 约束列表展示和删除
+            if st.session_state.schedule_constraints:
+                st.markdown("##### 🚫 **" + tr("Existing Constraints") + "**")
+                remove_id = None
+
+                sorted_constraints = sorted(st.session_state.schedule_constraints, key=lambda c: c['start_time'])
+
+                for constraint in sorted_constraints:
+                    d_col1, d_col2, d_col3 = st.columns([1.5, 1, 0.2])
+
+                    d_col1.markdown(f"**{constraint['name']}**")
+                    d_col2.markdown(
+                        f"{constraint['start_time'].strftime('%H:%M')} - {constraint['end_time'].strftime('%H:%M')}")
+
+                    with d_col3:
+                        if st.button("✖", key=f"del_break_{constraint['id']}", help=tr("Delete")):
+                            remove_id = constraint['id']
+
+                if remove_id:
+                    st.session_state.schedule_constraints = [c for c in st.session_state.schedule_constraints if
+                                                             c['id'] != remove_id]
+                    st.rerun()
+
+        st.subheader("✍️ " + tr("Task Dispatch Console"))
         with st.container(border=True):
             r1c1, r1c2 = st.columns(2)
             sch_dev = r1c1.selectbox(f"{tr('Select Device')}", sorted(list(data.keys())), key="sch_dev")
             sch_plan = r1c2.selectbox(f"{tr('Select Route')}", sorted(list(data[sch_dev].keys())) if sch_dev else [],
                                       key="sch_plan")
-
             r2c1, r2c2 = st.columns(2)
             task_start_time = r2c1.time_input(f"{tr('Start Time')}", start_time)
             task_duration = r2c2.number_input(f"{tr('Duration (mins)')}", 30, 480, 60, step=10)
@@ -294,13 +335,29 @@ def main():
 
                 is_conflict = False
                 conflict_msg = ""
-                for task in st.session_state.schedule_tasks:
-                    if task['Resource'] == sch_dev:
-                        if t_start < task['Finish'] and task['Start'] < t_end:
-                            is_conflict = True
-                            conflict_msg = tr("Conflict Error", device=sch_dev, start=task['Start'].strftime('%H:%M'),
-                                              end=task['Finish'].strftime('%H:%M'))
-                            break
+
+                # 检查所有约束时段冲突
+                for constraint in st.session_state.schedule_constraints:
+                    c_start_dt = datetime.combine(schedule_date, constraint['start_time'])
+                    c_end_dt = datetime.combine(schedule_date, constraint['end_time'])
+                    if c_end_dt < c_start_dt: c_end_dt += timedelta(days=1)
+
+                    if max(t_start, c_start_dt) < min(t_end, c_end_dt):
+                        is_conflict = True
+                        conflict_msg = tr("Break Conflict", start=constraint['start_time'].strftime('%H:%M'),
+                                          end=constraint['end_time'].strftime('%H:%M'))
+                        break
+
+                # 检查设备冲突
+                if not is_conflict:
+                    for task in st.session_state.schedule_tasks:
+                        if task['Resource'] == sch_dev:
+                            if t_start < task['Finish'] and task['Start'] < t_end:
+                                is_conflict = True
+                                conflict_msg = tr("Conflict Error", device=sch_dev,
+                                                  start=task['Start'].strftime('%H:%M'),
+                                                  end=task['Finish'].strftime('%H:%M'))
+                                break
 
                 if is_conflict:
                     st.error("❌ " + conflict_msg)
@@ -317,8 +374,10 @@ def main():
         with col_tools:
             b1, b2 = st.columns([1, 1])
             with b1:
-                if st.button("" + tr("Clear All"), type="secondary", use_container_width=True):
+                if st.button("🗑️ " + tr("Clear All"), type="secondary", use_container_width=True):
                     st.session_state.schedule_tasks = [];
+                    st.session_state.schedule_constraints = [];
+                    st.session_state.is_init_done = False  # 重置初始化标记
                     st.rerun()
             with b2:
                 if st.session_state.schedule_tasks:
@@ -351,6 +410,22 @@ def main():
                 [{"Resource": d, "Start": global_start, "Finish": global_start} for d in sorted(list(data.keys()))]),
                               x_start="Start", x_end="Finish", y="Resource")
             fig.update_traces(opacity=0)
+
+        # ★★★ 核心修改：恢复绘制休息时间灰色遮罩的代码 ★★★
+        for constraint in st.session_state.schedule_constraints:
+            c_start_dt = datetime.combine(schedule_date, constraint['start_time'])
+            c_end_dt = datetime.combine(schedule_date, constraint['end_time'])
+            if c_end_dt < c_start_dt: c_end_dt += timedelta(days=1)
+
+            fig.add_vrect(
+                x0=c_start_dt, x1=c_end_dt,
+                fillcolor="#333333", opacity=0.15,
+                layer="below", line_width=0,
+                annotation_text=f"🚫 {constraint['name']}",
+                annotation_position="top left",
+                annotation_font_color="#777777",
+                annotation_font_size=12
+            )
 
         dynamic_height = max(300, 120 + (len(list(data.keys())) * 60))
         fig.update_layout(
