@@ -62,7 +62,7 @@ def load_tank_data(csv_path: str) -> pd.DataFrame:
 
 def sidebar_simulation_file_selector(output_dir: str):
     """Sidebar section 1: Select simulation output file"""
-
+    st.sidebar.header("📊 1."+ tr('Simulation File'))
     options = list_tank_files(output_dir)
     if not options:
         st.sidebar.warning(tr("No tank_recorder_*.csv files found."))
@@ -145,7 +145,7 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
     st.sidebar.markdown("---")
     st.sidebar.markdown("### ▶️ " + tr("Run Simulation"))
 
-    if st.sidebar.button(tr("Run Simulation"), key="run_sim_sidebar", use_container_width=True, type="primary"):
+    if st.sidebar.button(tr("Run Simulation"), key="run_sim_sidebar", width='stretch', type="primary"):
         try:
             with st.spinner("🔄 " + tr("Running simulation...")):
                 sim_start, sim_end = time_loader()
@@ -432,7 +432,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
 
         st.dataframe(
             df_links,
-            use_container_width=True,
+            width='stretch',
             height=200
         )
         st.caption("当前场景中定义的设备连接关系（只读显示）。")
@@ -443,7 +443,7 @@ def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, i
     st.markdown("---")
     col_save, col_dummy = st.columns([1, 3])
     with col_save:
-        if st.button("💾 " + tr("Save Configuration"), use_container_width=True, key=f"{scenario_label}_save_cfg"):
+        if st.button("💾 " + tr("Save Configuration"), width='stretch', key=f"{scenario_label}_save_cfg"):
             # 写回 list 的第一个元素，并保存到文件
             pulpers_list[0] = pulpers_cfg
             tanks_list[0] = tanks_cfg
@@ -529,7 +529,7 @@ def page_static_line(df: pd.DataFrame):
         },
     )
     fig.update_layout(hovermode="x unified")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width='stretch')
 
 
 def page_bar_animation(df: pd.DataFrame):
@@ -616,7 +616,7 @@ def page_bar_animation(df: pd.DataFrame):
     with col4:
         # Add reset button
         st.write("")  # Spacing
-        if st.button("🔄 Stop & Reset", key="reset_animation", use_container_width=True,
+        if st.button("🔄 Stop & Reset", key="reset_animation", width='stretch',
                      help="Reset animation to beginning"):
             st.session_state.animation_reset_counter += 1
             st.rerun()
@@ -750,7 +750,7 @@ def page_bar_animation(df: pd.DataFrame):
     # Use unique key based on reset counter to force re-render
     st.plotly_chart(
         fig,
-        use_container_width=True,
+        width='stretch',
         key=f"animation_chart_{st.session_state.animation_reset_counter}"
     )
 
@@ -830,14 +830,14 @@ def page_bar_step_mode(df: pd.DataFrame):
 
     with col2:
         st.write("")  # spacing
-        if st.button("▶ Step", use_container_width=True,
+        if st.button("▶ Step", width='stretch',
                      help="按照 Step Size 前进若干帧，并停在该帧"):
             new_idx = st.session_state.current_frame_idx + st.session_state.step_size
             st.session_state.current_frame_idx = min(new_idx, total_frames - 1)
 
     with col3:
         st.write("")  # spacing
-        if st.button("⏮ Reset", use_container_width=True,
+        if st.button("⏮ Reset", width='stretch',
                      help="回到第一帧 (最小 sim_time)"):
             st.session_state.current_frame_idx = 0
 
@@ -929,7 +929,7 @@ def page_bar_step_mode(df: pd.DataFrame):
     fig.update_xaxes(showticklabels=True)
     fig.update_traces(texttemplate="%{y:.2f}", textposition="outside")
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width='stretch')
 
     st.caption(
         "🎬 使用 Step 按钮按帧推进（Step Size 控制步长），每帧显示各 Tank 的液位，"
@@ -958,7 +958,7 @@ def page_raw_table(df: pd.DataFrame):
 
     # 显示表格
     st.markdown(f"### 📊 Data Table")
-    st.dataframe(df, use_container_width=show_full_width, height=400)
+    st.dataframe(df, width='stretch', height=400)
 
     # ===== Tank Volume Summary（只看 action = put / get）=====
     if {'action', 'volume', 'tank_id'}.issubset(df.columns):
@@ -1003,7 +1003,7 @@ def page_raw_table(df: pd.DataFrame):
         ]
 
         st.markdown("**Per Tank:**")
-        st.dataframe(summary_per_tank, use_container_width=True)
+        st.dataframe(summary_per_tank, width='stretch')
 
         # Overall totals（同样只基于 put/get）
         st.markdown("**Overall Totals:**")
@@ -1034,7 +1034,7 @@ def page_raw_table(df: pd.DataFrame):
                 compliance_stats['In Range Count'] / compliance_stats['Total Records'] * 100
         ).round(2)
 
-        st.dataframe(compliance_stats, use_container_width=True)
+        st.dataframe(compliance_stats, width='stretch')
 
         overall_compliance = (df['level_in_range'].sum() / len(df) * 100)
         st.metric(tr("Overall Level Compliance"), f"{overall_compliance:.2f}%")

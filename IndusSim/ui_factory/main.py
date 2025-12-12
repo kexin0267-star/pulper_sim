@@ -1,28 +1,50 @@
 # ui_factory/main.py
 import streamlit as st
 from IndusSim.ui_factory.ui_header import language_selector_top
+from IndusSim.ui_factory.i18n import tr
+# 全局页面配置，只在这里调用一次
+st.set_page_config(
+    page_title="IndusSim UI",
+    page_icon="🧪",
+    layout="wide",
+)
+
+#set_language(st.session_state["language_code"])
+
+
+# 定义导航页面（仍然用脚本路径）
+dashboard_page = st.Page(
+    "pages/Simulation_Dashboard.py",
+    title=("Simulation Dashboard"),
+    icon="📊",
+)
+
+scenario_page = st.Page(
+    "pages/Scenario_Config_Editor.py",
+    title="Scenario Config & Run",
+    icon="🔧",
+)
+
+device_page = st.Page(
+    "pages/Device_Editor.py",
+    title="Device Info Editor",
+    icon="🧱",
+)
+
+navigation = st.navigation(
+    {
+        "🏭 IndusSim": [
+            dashboard_page,
+            scenario_page,
+            device_page,
+        ]
+    }
+)
 
 
 def main():
-    st.set_page_config(
-        page_title="IndusSim UI",
-        layout="wide",
-    )
 
-    content_col = language_selector_top()
-
-    with content_col:
-        st.title("IndusSim – Simulation UI")
-        st.markdown(
-            """
-            这是主入口页面，你可以从左侧 **Pages** 菜单切换到：
-
-            - **📊 Simulation Dashboard**：查看 Tank 仿真曲线 / 动画 / 原始数据  
-            - **🔧 Scenario Config & Run**：编辑场景配置，运行仿真
-            """
-        )
-
-        st.info("从左侧导航选择一个页面开始吧。")
+    navigation.run()
 
 
 if __name__ == "__main__":

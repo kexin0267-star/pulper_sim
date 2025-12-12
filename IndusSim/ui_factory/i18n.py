@@ -26,7 +26,7 @@ from typing import Any, Dict
 
 
 # 默认语言，可以在程序启动时改掉
-_DEFAULT_LANG = "zh_CN"
+_DEFAULT_LANG = None
 _CURRENT_LANG = _DEFAULT_LANG
 
 def _find_project_root(start_path: str, target_folder: str = "translations"):
