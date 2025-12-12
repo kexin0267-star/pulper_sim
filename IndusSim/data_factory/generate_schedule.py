@@ -139,7 +139,7 @@ def save_file_dialog(json_data):
         root = tk.Tk();
         root.attributes('-topmost', True);
         root.withdraw()
-        default_name = f"schedule_{datetime.now().strftime('%Y%m%d_%H%M')}.json"
+        default_name = f"scenario_config.json"
         path = filedialog.asksaveasfilename(title="Save As", initialfile=default_name, defaultextension=".json",
                                             filetypes=[("JSON", "*.json")])
         root.destroy()
