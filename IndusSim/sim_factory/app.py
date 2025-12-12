@@ -83,7 +83,7 @@ def show_machine_operation(setting, id_to_name):
             df_schedule["Name (CN)"] = df_schedule["Device ID"].map(lambda x: id_to_name.get(x, "N/A"))
             df_schedule = df_schedule[["Device ID", "Name (CN)", "Start Time", "End Time", "Duration (min)"]]
 
-            st.dataframe(df_schedule, use_container_width=True)
+            st.dataframe(df_schedule, width='stretch')
 
             st.subheader("Duration Distribution by Device")
             df_chart = df_schedule.dropna(subset=["Duration (min)"])
@@ -121,7 +121,7 @@ def show_device_map(setting, id_to_name):
     with st.expander("View Device ID Mapping (Chinese Names)"):
         if id_to_name:
             df_mapping = pd.DataFrame(list(id_to_name.items()), columns=["Device ID", "Chinese Name"])
-            st.dataframe(df_mapping, use_container_width=True)
+            st.dataframe(df_mapping, width='stretch')
         else:
             st.info("No mapping data available.")
 
@@ -153,7 +153,7 @@ def show_device_map(setting, id_to_name):
                 cols = ['ID', 'Name (CN)'] + [c for c in df_devices.columns if c not in ['ID', 'Name (CN)']]
                 df_devices = df_devices[cols]
 
-                st.dataframe(df_devices, use_container_width=True)
+                st.dataframe(df_devices, width='stretch')
             else:
                 st.info("No devices of this type.")
 
@@ -215,7 +215,7 @@ def show_tank_recorder(setting):
                 if selected_source_id != 'All':
                     df_tank_display = df_tank_display[df_tank_display['source_id'] == selected_source_id]
 
-            st.dataframe(df_tank_display, use_container_width=True)
+            st.dataframe(df_tank_display, width='stretch')
 
             # Summary
             if {'action', 'volume', 'tank_id'}.issubset(df_tank.columns):
@@ -238,7 +238,7 @@ def show_tank_recorder(setting):
                 summary_per_tank = summary_per_tank[['Tank ID', 'Total Put (m³)', 'Total Get (m³)']]
 
                 st.write("**Per Tank:**")
-                st.dataframe(summary_per_tank, use_container_width=True)
+                st.dataframe(summary_per_tank, width='stretch')
 
                 total_put = df_tank[df_tank['action'] == 'put']['volume'].sum()
                 total_get = df_tank[df_tank['action'] == 'get']['volume'].sum()
@@ -274,7 +274,7 @@ def show_tank_recorder(setting):
                         }
                     )
                     fig.update_layout(hovermode='x unified')
-                    st.plotly_chart(fig, use_container_width=True)
+                    st.plotly_chart(fig, width='stretch')
         except Exception as e:
             st.error(f"Error loading tank recorder data: {e}")
     else:
@@ -291,7 +291,7 @@ def main():
     image_path = os.path.join(os.path.dirname(__file__), 'config', 'new_pulp_workflow.png')
     if os.path.exists(image_path):
         with st.expander("System Workflow Diagram", expanded=True):
-            st.image(image_path, caption="Pulp Production Workflow", use_container_width=True)
+            st.image(image_path, caption="Pulp Production Workflow", width='stretch')
 
     # Initialize Simulation Settings
     try:

@@ -113,7 +113,7 @@ def main():
         edited_pulpers = st.data_editor(
             df_pulpers,
             num_rows="dynamic",
-            use_container_width=True,
+            width='stretch',
             key="device_info_pulpers_editor",
         )
 
@@ -130,7 +130,7 @@ def main():
         edited_tanks = st.data_editor(
             df_tanks,
             num_rows="dynamic",
-            use_container_width=True,
+            width='stretch',
             key="device_info_tanks_editor",
         )
 
@@ -154,7 +154,7 @@ def main():
         edited_links = st.data_editor(
             df_links,
             num_rows="dynamic",
-            use_container_width=True,
+            width='stretch',
             key="device_info_links_editor",
         )
 
@@ -189,7 +189,7 @@ def main():
 
     # 原来的“覆盖保存”
     with col_save:
-        if st.button("💾 " + tr("Save device_info.json"), use_container_width=True):
+        if st.button("💾 " + tr("Save device_info.json"), width='stretch'):
             try:
                 # 把编辑后的 DataFrame 转回 list[dict]
                 new_pulpers = edited_pulpers.to_dict(orient="records")
@@ -210,7 +210,7 @@ def main():
 
     # 新增：“另存为”按钮
     with col_save_as:
-        if st.button("💾 " + tr("Save as new file"), use_container_width=True):
+        if st.button("💾 " + tr("Save as new file"), width='stretch'):
             if not save_as_path.strip():
                 st.warning(tr("Please provide a valid path for 'Save as'."))
             else:
@@ -232,7 +232,7 @@ def main():
 
     # 原来的“重新加载”
     with col_reload:
-        if st.button("🔄 " + tr("Reload from file"), use_container_width=True):
+        if st.button("🔄 " + tr("Reload from file"), width='stretch'):
             st.rerun()
 
 

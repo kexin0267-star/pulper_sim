@@ -104,5 +104,8 @@
 
   "Min Volume": "最小液位",
   "Max Volume": "最大液位",
-  "Min / Max Level": "最小/最大液位"
+  "Min / Max Level": "最小/最大液位",
+  "Simulation Dashboard": "仿真看板",
+  "Select tank recorder file": "选择储浆罐记录文件",
+  "Simulation File": "仿真文件"
 }
