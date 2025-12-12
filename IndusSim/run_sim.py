@@ -1,11 +1,14 @@
 # D:\pulper_sim_new\run_sim.py
+import time
+
 from sim_factory.sim_manager import SimManager, SimSetting
 from sim_factory.commons import Scenario
 from sim_factory.data_loader import time_loader
 from sim_factory.logger import get_logger
 
 def main():
-
+    print("Starting IndusSim simulation...")
+    start_time = time.time()
     scenario = Scenario.TwoPulperOneTank
     scenario_value = scenario.value
     setting = SimSetting()
@@ -16,6 +19,9 @@ def main():
 
     sim.run()
     sim.show_info()
-
+    print("Finished IndusSim simulation.")
+    end_time = time.time()
+    elapsed_time = end_time - start_time
+    print(f'elapsed_time time is ', elapsed_time/60, 'minutes')
 if __name__ == "__main__":
     main()

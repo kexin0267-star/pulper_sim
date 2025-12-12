@@ -106,122 +106,51 @@ def sidebar_animation_mode_selector():
 def sidebar_scenario_config(input_dir: str, output_dir: str):
     """
     Sidebar area:
-       - Show current_sim.json info
        - scenario config selector
        - "Run simulation" button
     Returns:
-       (config_data, scenario_path, selected_scenario_label) or (None, None, None)
+       (config_data, scenario_path, scenario_label) or (None, None, None)
     """
 
     st.sidebar.markdown("---")
-
-    # ===== 0. 显示 current_sim.json 信息 =====
-    st.sidebar.markdown("### 🧩 " + tr("Current Simulation (current_sim.json)"))
-
-    current_cfg = None
-    try:
-        current_cfg = load_current_sim_config()   # 从 sim_factory 的 BASE_DIR/input 读取
-        # 基本字段
-        st.sidebar.markdown(
-            f"- **{tr('Scenario Name')}**: `{current_cfg.scenario_name}`"
-        )
-        st.sidebar.markdown(
-            f"- **{tr('Scenario File')}**: `{current_cfg.scenario_file}`"
-        )
-        st.sidebar.markdown(
-            f"- **{tr('Device Info File')}**: `{current_cfg.device_info_file}`"
-        )
-
-        # 尝试检查文件是否存在（同时看 sim_factory 和 ui_factory 两边）
-        sim_scenario_exists = os.path.exists(current_cfg.scenario_path)
-        ui_scenario_path = os.path.join(input_dir, current_cfg.scenario_file)
-        ui_scenario_exists = os.path.exists(ui_scenario_path)
-
-        status_lines = []
-        status_lines.append(
-            ("✅ " if sim_scenario_exists else "⚠️ ")
-            + tr("Sim factory scenario file")
-            + f": `{current_cfg.scenario_file}`"
-        )
-        status_lines.append(
-            ("✅ " if ui_scenario_exists else "⚠️ ")
-            + tr("UI input scenario file")
-            + f": `{os.path.basename(ui_scenario_path)}`"
-        )
-
-        st.sidebar.caption("<br>".join(status_lines), unsafe_allow_html=True)
-
-    except FileNotFoundError:
-        st.sidebar.warning(
-            tr("No current_sim.json found. Please create it before running simulation.")
-        )
-    except Exception as e:
-        st.sidebar.error(tr("Failed to load current_sim.json"))
-        with st.sidebar.expander(tr("Show error details")):
-            st.exception(e)
-
-    # ===== 1. 列出 scenario_config_*.json，供编辑/选择 =====
-    st.sidebar.markdown("---")
     st.sidebar.markdown("### ⚙️ " + tr("Scenario Config Files"))
 
+    # 1. 列出 scenario_config_*.json
     scenario_files = list_scenario_files(input_dir)
     if not scenario_files:
         st.sidebar.warning("No scenario_config_*.json files found.")
         return None, None, None
 
-    labels = [o[0] for o in scenario_files]
-    paths = {o[0]: o[1] for o in scenario_files}
+    labels = [label for (label, path) in scenario_files]
+    paths = {label: path for (label, path) in scenario_files}
 
+    # 2. 看看有没有 main page 那边建议的目标文件（例如 current_sim Tab 改过的）
+    desired_label = st.session_state.get("scenario_selector_sync")
+
+    if desired_label in labels:
+        default_index = labels.index(desired_label)
+    else:
+        # 如果没有 sync，保留原来的默认（你也可以用 0 或回读 scenario_selector 的旧值）
+        default_index = 0
+
+    # 3. 真正的侧边栏选择器（唯一拥有 key="scenario_selector" 的 widget）
     selected_scenario_label = st.sidebar.selectbox(
         tr("Select scenario config"),
         labels,
-        key="scenario_selector"
+        index=default_index,
+        key="scenario_selector",
     )
+
+    # 4. 双向同步：无论是 sidebar 改，还是 current_sim Tab 改，都以这个为最终真相
+    st.session_state["scenario_selector_sync"] = selected_scenario_label
+
     scenario_path = paths[selected_scenario_label]
 
+    # 5. 读 JSON
     with open(scenario_path, "r", encoding="utf-8") as f:
         config_data = json.load(f)
 
-    # 基本信息（来自 scenario_config_*.json）
-    scenario_file_name = os.path.basename(scenario_path)
-    scenario_name_in_file = config_data.get("scenario_name", "N/A")
-    pulper_runs_count = len(config_data.get("pulper_runs", []))
-    links_count = len(config_data.get("links", []))
-
-    # ===== 2. 关联展示：当前选中的场景 vs current_sim.json =====
-    st.sidebar.markdown("### ℹ️ " + tr("Selected Scenario Info"))
-
-    st.sidebar.info(
-        f"📝 {tr('Selected file')}: `{selected_scenario_label}`"
-    )
-
-    st.sidebar.markdown(
-        f"- **{tr('Scenario Name in file')}**: `{scenario_name_in_file}`"
-    )
-    st.sidebar.markdown(
-        f"- **pulper_runs**: `{pulper_runs_count}`"
-    )
-    st.sidebar.markdown(
-        f"- **links**: `{links_count}`"
-    )
-
-    # 比较：当前选中的 scenario_file 和 current_sim.json 里的是否一致
-    if current_cfg is not None:
-        if scenario_file_name == current_cfg.scenario_file:
-            st.sidebar.success(
-                "✅ " + tr("This scenario file matches current_sim.json")
-            )
-        else:
-            st.sidebar.warning(
-                "⚠️ "
-                + tr("This scenario is different from current_sim.json")
-                + f"<br/>"
-                + tr("CurrentSim uses")
-                + f": `{current_cfg.scenario_file}`",
-                unsafe_allow_html=True,
-            )
-
-    # ===== 3. Run Simulation Button =====
+        # ===== 3. Run Simulation Button =====
     st.sidebar.markdown("---")
     st.sidebar.markdown("### ▶️ " + tr("Run Simulation"))
 
@@ -242,8 +171,6 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
             st.sidebar.error(f"❌ {tr('Simulation failed:')} {str(e)}")
             with st.sidebar.expander("Show error details"):
                 st.exception(e)
-
-    # 返回给主页面做 editor 用
     return config_data, scenario_path, selected_scenario_label
 
 
@@ -279,239 +206,473 @@ def page_simulation_dashboard(csv_path: str, animation_mode: str = "autoplay"):
 
 def page_config_editor(config_data: dict, scenario_path: str, output_dir: str, input_dir: str, scenario_label: str):
     """
-    Config page with two tabs:
-      - Tab 1: Edit current_sim.json (CurrentSimConfig)
-      - Tab 2: Manage scenario_config_*.json (select, edit raw JSON, save / save as new)
-    Old per-field pulper/tank editing is removed; user edits raw JSON instead.
+    主页面：配置编辑器
+    - 上：展示 current_sim.json 与当前 scenario_config_* 对应关系
+    - 下：两个 Tab
+        1) current_sim.json 编辑（场景名 / 场景文件 / device_info 文件）
+        2) scenario_config_*.json 中 pulper_runs 编辑（结构化表单 + Save / Save As New）
     """
-    st.subheader("⚙️ " + tr("Configuration Center"))
 
-    tab_current, tab_scenario = st.tabs(
-        ["🧩 " + tr("Current Simulation"), "📝 " + tr("Scenario Files")]
-    )
+    st.subheader("⚙️ " + tr("Scenario Configuration Editor"))
 
-    # =====================================================================
-    # TAB 1: current_sim.json editor
-    # =====================================================================
-    with tab_current:
-        st.markdown("### 🧩 " + tr("Current Simulation (current_sim.json)"))
+    # ===== TOP: current_sim.json vs selected scenario_config_*.json =====
+    col_left, col_right = st.columns(2)
 
-        # Determine sim_factory input dir where current_sim.json lives
-        sim_input_dir = os.path.join(sim_commons.PULP_BASE_DIR, "input")
-        current_sim_path = os.path.join(sim_input_dir, "current_sim.json")
+    # --- LEFT: current_sim.json info ---
+    current_cfg = None
+    with col_left:
+        st.markdown("#### 🧩 " + tr("Current Simulation (current_sim.json)"))
 
-        # Initialize state once
-        if "current_sim_inited" not in st.session_state:
-            try:
-                cur_cfg = load_current_sim_config()
-                st.session_state["current_sim_scenario_name"] = cur_cfg.scenario_name
-                st.session_state["current_sim_scenario_file"] = cur_cfg.scenario_file
-                st.session_state["current_sim_device_file"] = cur_cfg.device_info_file
-            except Exception:
-                # Fallback defaults
-                st.session_state["current_sim_scenario_name"] = ""
-                st.session_state["current_sim_scenario_file"] = "scenario_config_OnePulperOneTank.json"
-                st.session_state["current_sim_device_file"] = "device_info.json"
-            st.session_state["current_sim_inited"] = True
+        try:
+            current_cfg = load_current_sim_config()   # sim_factory BASE_DIR/input/current_sim.json
+            st.markdown(f"- **{tr('Scenario Name')}**: `{current_cfg.scenario_name}`")
+            st.markdown(f"- **{tr('Scenario File')}**: `{current_cfg.scenario_file}`")
+            st.markdown(f"- **{tr('Device Info File')}**: `{current_cfg.device_info_file}`")
 
-        # Editable fields
-        st.text_input(
-            tr("Scenario Name"),
-            key="current_sim_scenario_name",
-            help="Name used for display/logging; should match scenario_config if possible.",
-        )
-        st.text_input(
-            tr("Scenario File (JSON)"),
-            key="current_sim_scenario_file",
-            help="File relative to sim_factory input/, e.g. scenario_config_OnePulperOneTank.json",
-        )
-        st.text_input(
-            tr("Device Info File (JSON)"),
-            key="current_sim_device_file",
-            help="File relative to sim_factory input/, e.g. device_info.json",
-        )
+            # sim_factory 侧路径
+            sim_scenario_exists = os.path.exists(current_cfg.scenario_path)
+            sim_device_exists = os.path.exists(current_cfg.device_info_path)
 
-        st.caption(
-            tr("Sim factory input directory")
-            + f": `{sim_input_dir}`<br/>current_sim.json → `{current_sim_path}`",
-            unsafe_allow_html=True,
-        )
+            # ui_factory/input 侧 scenario 路径
+            ui_scenario_path = os.path.join(input_dir, current_cfg.scenario_file)
+            ui_scenario_exists = os.path.exists(ui_scenario_path)
 
-        # Quick status of paths
-        scenario_abs = os.path.join(sim_input_dir, st.session_state["current_sim_scenario_file"])
-        device_abs = os.path.join(sim_input_dir, st.session_state["current_sim_device_file"])
-
-        lines = []
-        lines.append(
-            ("✅ " if os.path.exists(scenario_abs) else "⚠️ ")
-            + tr("Scenario JSON path")
-            + f": `{scenario_abs}`"
-        )
-        lines.append(
-            ("✅ " if os.path.exists(device_abs) else "⚠️ ")
-            + tr("Device info JSON path")
-            + f": `{device_abs}`"
-        )
-        for line in lines:
-            st.caption(line)
-
-        st.markdown("---")
-        col_save_cur, col_reload_cur = st.columns(2)
-
-        with col_save_cur:
-            if st.button("💾 " + tr("Save current_sim.json"), key="btn_save_current_sim", use_container_width=True):
-                payload = {
-                    "scenario_name": st.session_state["current_sim_scenario_name"],
-                    "scenario_file": st.session_state["current_sim_scenario_file"],
-                    "device_info_file": st.session_state["current_sim_device_file"],
-                }
-                try:
-                    os.makedirs(sim_input_dir, exist_ok=True)
-                    with open(current_sim_path, "w", encoding="utf-8") as f:
-                        json.dump(payload, f, indent=4, ensure_ascii=False)
-                    st.success("✅ " + tr("current_sim.json saved."))
-                except Exception as e:
-                    st.error("❌ " + tr("Failed to save current_sim.json") + f": {e}")
-
-        with col_reload_cur:
-            if st.button("🔄 " + tr("Reload from disk"), key="btn_reload_current_sim", use_container_width=True):
-                try:
-                    cur_cfg = load_current_sim_config()
-                    st.session_state["current_sim_scenario_name"] = cur_cfg.scenario_name
-                    st.session_state["current_sim_scenario_file"] = cur_cfg.scenario_file
-                    st.session_state["current_sim_device_file"] = cur_cfg.device_info_file
-                    st.success("✅ " + tr("Reloaded from current_sim.json"))
-                except Exception as e:
-                    st.error("❌ " + tr("Failed to reload current_sim.json") + f": {e}")
-
-    # =====================================================================
-    # TAB 2: scenario_config_*.json editor (raw JSON)
-    # =====================================================================
-    with tab_scenario:
-        st.markdown("### 📝 " + tr("Scenario File Editor"))
-
-        scenario_files = list_scenario_files(input_dir)
-        if not scenario_files:
-            st.warning(tr("No scenario_config_*.json files found in input/"))
-            return
-
-        labels = [o[0] for o in scenario_files]
-        paths = {o[0]: o[1] for o in scenario_files}
-
-        # Use existing scenario_path as default selection if possible
-        default_index = 0
-        if scenario_path:
-            base_name = os.path.basename(scenario_path)
-            if base_name in labels:
-                default_index = labels.index(base_name)
-
-        selected_label = st.selectbox(
-            tr("Select scenario file to edit"),
-            labels,
-            index=default_index,
-            key="scenario_editor_select",
-        )
-        selected_path = paths[selected_label]
-
-        # Track selection change to reload text safely
-        prev_label = st.session_state.get("scenario_editor_selected_label")
-        if prev_label != selected_label:
-            try:
-                with open(selected_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                st.session_state["scenario_editor_text"] = json.dumps(
-                    data, indent=4, ensure_ascii=False
-                )
-            except Exception as e:
-                st.session_state["scenario_editor_text"] = f"// ERROR loading JSON: {e}"
-            st.session_state["scenario_editor_selected_label"] = selected_label
-
-        st.caption(tr("Editing file") + f": `{selected_label}`")
-        st.caption(tr("UI input directory") + f": `{input_dir}`")
-
-        # Raw JSON editor
-        st.markdown("#### " + tr("Raw JSON"))
-        scenario_json_str = st.text_area(
-            "",
-            key="scenario_editor_text",
-            height=420,
-        )
-
-        # Save & Save As New
-        st.markdown("---")
-        col_save, col_save_as = st.columns(2)
-
-        sim_input_dir = os.path.join(sim_commons.PULP_BASE_DIR, "input")
-
-        with col_save:
-            if st.button("💾 " + tr("Save"), key="btn_save_scenario", use_container_width=True):
-                try:
-                    parsed = json.loads(scenario_json_str)
-                except json.JSONDecodeError as e:
-                    st.error("❌ " + tr("Invalid JSON") + f": {e}")
-                else:
-                    try:
-                        # Save to UI input/
-                        with open(selected_path, "w", encoding="utf-8") as f:
-                            json.dump(parsed, f, indent=4, ensure_ascii=False)
-
-                        # Optional: keep sim_factory copy in sync if path differs
-                        sim_target = os.path.join(sim_input_dir, os.path.basename(selected_path))
-                        try:
-                            os.makedirs(sim_input_dir, exist_ok=True)
-                            with open(sim_target, "w", encoding="utf-8") as f2:
-                                json.dump(parsed, f2, indent=4, ensure_ascii=False)
-                        except Exception as e2:
-                            st.warning(
-                                tr("Saved to UI input/, but failed to sync to sim_factory input/: ")
-                                + str(e2)
-                            )
-
-                        st.success("✅ " + tr("Scenario file saved."))
-                    except Exception as e:
-                        st.error("❌ " + tr("Failed to save scenario file") + f": {e}")
-
-        with col_save_as:
-            new_name_default = f"{os.path.splitext(selected_label)[0]}_copy.json"
-            new_name = st.text_input(
-                tr("New file name (Save As)"),
-                value=new_name_default,
-                key="scenario_save_as_name",
-                help="Must be a .json file, typically starting with 'scenario_config_'.",
+            lines = []
+            lines.append(
+                ("✅ " if sim_scenario_exists else "⚠️ ")
+                + tr("Sim scenario path")
+                + f": `{current_cfg.scenario_path}`"
+            )
+            lines.append(
+                ("✅ " if ui_scenario_exists else "⚠️ ")
+                + tr("UI scenario path")
+                + f": `{ui_scenario_path}`"
+            )
+            lines.append(
+                ("✅ " if sim_device_exists else "⚠️ ")
+                + tr("Device info path")
+                + f": `{current_cfg.device_info_path}`"
             )
 
-            if st.button("📁 " + tr("Save As New"), key="btn_save_as_new_scenario", use_container_width=True):
-                new_name_clean = new_name.strip()
-                if not new_name_clean.endswith(".json"):
-                    st.error(tr("File name must end with .json"))
+            for line in lines:
+                st.caption(line)
+
+        except FileNotFoundError:
+            st.warning(tr("current_sim.json not found. Simulation will fail until it is created."))
+        except Exception as e:
+            st.error(tr("Failed to load current_sim.json"))
+            with st.expander(tr("Show error details")):
+                st.exception(e)
+
+    # --- RIGHT: selected scenario_config_* info ---
+    with col_right:
+        st.markdown("#### 📝 " + tr("Selected Scenario File"))
+
+        scenario_file_name = os.path.basename(scenario_path)
+        scenario_name_in_file = config_data.get("scenario_name", "N/A")
+
+        pulper_runs_count = len(config_data.get("pulper_runs", []))
+        links_count = len(config_data.get("links", []))
+
+        st.markdown(f"- **{tr('File Name')}**: `{scenario_file_name}`")
+        st.markdown(f"- **{tr('Scenario Name in file')}**: `{scenario_name_in_file}`")
+        st.markdown(f"- **pulper_runs[]**: `{pulper_runs_count}`")
+        st.markdown(f"- **links[]**: `{links_count}`")
+
+        # Compare with current_sim.json
+        if current_cfg is not None:
+            if scenario_file_name == current_cfg.scenario_file:
+                st.success("✅ " + tr("This scenario file matches current_sim.json"))
+            else:
+                st.warning(
+                    "⚠️ "
+                    + tr("This scenario is different from current_sim.json")
+                    + "<br/>"
+                    + tr("CurrentSim uses")
+                    + f": `{current_cfg.scenario_file}`",
+                )
+
+    # ===== Raw JSON 仅做参考，不再直接编辑 =====
+    with st.expander(tr("📄 View JSON Configuration (read-only)"), expanded=False):
+        st.json(config_data)
+
+    st.info(f"{tr('Editing:')} `{os.path.basename(scenario_path)}`")
+
+    st.markdown("---")
+
+    # ===== TABS: 1) current_sim.json 2) scenario_config_* pulper_runs =====
+    tab_current_sim, tab_scenario = st.tabs([
+        "🧩 " + tr("Edit current_sim.json"),
+        "📝 " + tr("Edit scenario_config (pulper_runs)")
+    ])
+
+    # ---------------------------------------------------------------------
+    # TAB 1: current_sim.json 编辑
+    # ---------------------------------------------------------------------
+    with tab_current_sim:
+        st.markdown("### 🧩 " + tr("Edit current_sim.json"))
+
+        # 从 sim_factory 的 commons 重新加载，保证是最新
+        cfg = None
+        try:
+            cfg = load_current_sim_config()
+        except FileNotFoundError:
+            st.warning(tr("current_sim.json does not exist yet. You can create a new one below."))
+        except Exception as e:
+            st.error(tr("Failed to load current_sim.json"))
+            with st.expander(tr("Show error details")):
+                st.exception(e)
+
+        # 列出 UI input_dir 下所有 scenario_config_*.json，作为可选场景文件
+        scenario_files = list_scenario_files(input_dir)
+        scenario_labels = [os.path.basename(p) for (_, p) in scenario_files]
+        scenario_label_to_path = {os.path.basename(p): p for (_, p) in scenario_files}
+
+        # 默认值
+        default_scenario_file = cfg.scenario_file if cfg else (
+            scenario_labels[0] if scenario_labels else ""
+        )
+        if default_scenario_file not in scenario_labels and scenario_labels:
+            default_scenario_file = scenario_labels[0]
+
+        default_scenario_index = scenario_labels.index(default_scenario_file) if default_scenario_file in scenario_labels else 0
+
+        scenario_name_value = st.text_input(
+            tr("Scenario Name"),
+            value=(cfg.scenario_name if cfg else "DefaultScenario"),
+            key="current_sim_scenario_name",
+        )
+
+        selected_scenario_file = st.selectbox(
+            tr("Scenario File (scenario_config_*.json)"),
+            options=scenario_labels or [tr("No scenario_config_*.json found")],
+            index=default_scenario_index if scenario_labels else 0,
+            key="current_sim_scenario_file",
+        )
+        if scenario_labels:
+            st.session_state["scenario_selector_sync"] = selected_scenario_file
+
+        device_info_value = st.text_input(
+            tr("Device Info File"),
+            value=(cfg.device_info_file if cfg else "device_info.json"),
+            key="current_sim_device_info_file",
+            help="File name under sim_factory BASE_DIR/input",
+        )
+
+        # 保存按钮：写入 sim_factory/input/current_sim.json
+        sim_input_dir = os.path.join(PULP_BASE_DIR, "input")
+        current_sim_path = os.path.join(sim_input_dir, "current_sim.json")
+
+        if st.button("💾 " + tr("Save current_sim.json"), key="btn_save_current_sim"):
+            payload = {
+                "scenario_name": scenario_name_value,
+                "scenario_file": selected_scenario_file,
+                "device_info_file": device_info_value,
+            }
+            try:
+                os.makedirs(sim_input_dir, exist_ok=True)
+                with open(current_sim_path, "w", encoding="utf-8") as f:
+                    json.dump(payload, f, indent=4, ensure_ascii=False)
+                st.success("✅ " + tr("current_sim.json saved to sim_factory input directory."))
+                st.caption(f"`{current_sim_path}`")
+
+            except Exception as e:
+                st.error("❌ " + tr("Failed to save current_sim.json"))
+                with st.expander(tr("Show error details")):
+                    st.exception(e)
+
+    # ---------------------------------------------------------------------
+    # TAB 2: scenario_config_* 中 pulper_runs 编辑（基于 device_info.json 可能的 routing_plan）
+    # ---------------------------------------------------------------------
+    with tab_scenario:
+        st.markdown("### 📝 " + tr("Edit pulper_runs in scenario_config_*"))
+
+        # ---------- 1) 从 sim_factory 的 device_info.json 读取 pulpers & routing_presets ----------
+        # 优先用 current_sim.json 里的 device_info_file，否则回退到 device_info.json
+        sim_input_dir = os.path.join(PULP_BASE_DIR, "input")
+        device_info_file = None
+        if current_cfg is not None:
+            device_info_file = current_cfg.device_info_file
+        if not device_info_file:
+            device_info_file = "device_info.json"
+
+        device_info_path = os.path.join(sim_input_dir, device_info_file)
+
+        pulper_ids: list[str] = []
+        plans_by_pulper: dict[str, list[str]] = {}
+        process_time_by_pulper: dict[str, int] = {}
+
+        try:
+            with open(device_info_path, "r", encoding="utf-8") as f:
+                device_info = json.load(f)
+
+            # pulpers: [{"id": "CQSJ1", "capacity":..., "power":..., "process_time":...}, ...]
+            for p in device_info.get("pulpers", []):
+                pid = p.get("id")
+                if not pid:
+                    continue
+                pulper_ids.append(pid)
+                process_time_by_pulper[pid] = int(p.get("process_time", 900))
+
+            # routing_presets: { "CQSJ1": { "plan_xxx": [...links...] }, "CQSJ2": {...}, "all": [...] }
+            raw_presets = device_info.get("routing_presets", {})
+            for pid, plans in raw_presets.items():
+                if isinstance(plans, dict):
+                    plans_by_pulper[pid] = sorted(plans.keys())
+
+        except FileNotFoundError:
+            st.error(tr("device_info.json not found in sim_factory input directory."))
+            return
+        except Exception as e:
+            st.error(tr("Failed to load device_info.json"))
+            with st.expander(tr("Show error details")):
+                st.exception(e)
+            return
+
+        if not pulper_ids:
+            st.warning(tr("No pulpers defined in device_info.json; cannot build pulper_runs editor."))
+            return
+
+        # ---------- 2) 场景名（保存在 scenario_config_* 里） ----------
+        scenario_file_name = os.path.basename(scenario_path)
+        state_prefix = f"scenario_runs_{scenario_file_name}"
+
+        scenario_name_default = config_data.get("scenario_name", os.path.splitext(scenario_file_name)[0])
+        scenario_name_input = st.text_input(
+            tr("Scenario Name in scenario_config"),
+            value=scenario_name_default,
+            key=f"{state_prefix}_scenario_name",
+        )
+
+        st.markdown("#### 📋 " + tr("Pulper Runs"))
+
+        st.caption(
+            tr("Each row represents one job of a pulper: select pulper, start time, routing plan, and process time.")
+        )
+
+        # 初始 pulper_runs 放入 session_state，之后只通过表单修改
+        if state_prefix not in st.session_state:
+            runs_raw = config_data.get("pulper_runs", [])
+            if not runs_raw:
+                # 创建一个默认 run
+                default_pulper = pulper_ids[0]
+                default_plans = plans_by_pulper.get(default_pulper, [])
+                default_plan = default_plans[0] if default_plans else ""
+                default_pt = process_time_by_pulper.get(default_pulper, 900)
+
+                runs_raw = [{
+                    "pulper_id": default_pulper,
+                    "start": "00:00:00",
+                    "routing_plan": default_plan,
+                    "process_time": default_pt,
+                }]
+            st.session_state[state_prefix] = runs_raw
+
+        runs_state: list[dict] = st.session_state[state_prefix]
+
+        # ---------- 3) 表格形式渲染 pulper_runs ----------
+        for idx, run in enumerate(runs_state):
+            st.markdown(f"**Run #{idx + 1}**")
+            c1, c2, c3, c4, c_del = st.columns([1.2, 1.2, 1.6, 1.0, 0.4])
+
+            # 主要 key 前缀
+            k_pulper = f"{state_prefix}_pulper_{idx}"
+            k_start = f"{state_prefix}_start_{idx}"
+            k_plan = f"{state_prefix}_plan_{idx}"
+            k_pt = f"{state_prefix}_ptime_{idx}"
+            k_del_btn = f"{state_prefix}_del_{idx}"
+
+            # pulper_id
+            current_pulper = run.get("pulper_id") or pulper_ids[0]
+            if current_pulper not in pulper_ids:
+                current_pulper = pulper_ids[0]
+
+            with c1:
+                sel_pulper = st.selectbox(
+                    tr("Pulper"),
+                    options=pulper_ids,
+                    index=pulper_ids.index(current_pulper),
+                    key=k_pulper,
+                )
+
+            # start time
+            with c2:
+                start_val = run.get("start", "00:00:00")
+                st.text_input(
+                    tr("Start (HH:MM:SS)"),
+                    value=start_val,
+                    key=k_start,
+                    help="e.g. 00:00:00, 00:15:00, 01:30:00",
+                )
+
+            # routing_plan depends on pulper
+            plan_options = plans_by_pulper.get(sel_pulper, [])
+            cur_plan = run.get("routing_plan") or (plan_options[0] if plan_options else "")
+            if plan_options and cur_plan not in plan_options:
+                cur_plan = plan_options[0]
+
+            with c3:
+                if plan_options:
+                    st.selectbox(
+                        tr("Routing Plan"),
+                        options=plan_options,
+                        index=plan_options.index(cur_plan),
+                        key=k_plan,
+                    )
                 else:
-                    new_ui_path = os.path.join(input_dir, new_name_clean)
-                    new_sim_path = os.path.join(sim_input_dir, new_name_clean)
+                    st.text_input(
+                        tr("Routing Plan"),
+                        value=cur_plan,
+                        key=k_plan,
+                        help="No routing_presets defined for this pulper in device_info.json",
+                    )
+
+            # process_time
+            default_pt = run.get("process_time", process_time_by_pulper.get(sel_pulper, 900))
+            with c4:
+                st.number_input(
+                    tr("Process Time (sec)"),
+                    min_value=1,
+                    max_value=36000,
+                    value=int(default_pt),
+                    step=30,
+                    key=k_pt,
+                )
+
+            # delete row
+            with c_del:
+                if st.button("🗑", key=k_del_btn, help=tr("Delete this run")):
+                    # 删除后重新写回并 rerun
+                    new_list = [r for j, r in enumerate(runs_state) if j != idx]
+                    if not new_list:
+                        # 保证至少留一行
+                        default_pulper = pulper_ids[0]
+                        default_plans = plans_by_pulper.get(default_pulper, [])
+                        default_plan = default_plans[0] if default_plans else ""
+                        default_pt2 = process_time_by_pulper.get(default_pulper, 900)
+                        new_list = [{
+                            "pulper_id": default_pulper,
+                            "start": "00:00:00",
+                            "routing_plan": default_plan,
+                            "process_time": default_pt2,
+                        }]
+                    st.session_state[state_prefix] = new_list
+                    st.rerun()
+
+            st.markdown("---")
+
+        # “Add run” 按钮：在列表末尾追加一行
+        if st.button("➕ " + tr("Add run"), key=f"{state_prefix}_add_run"):
+            default_pulper = pulper_ids[0]
+            default_plans = plans_by_pulper.get(default_pulper, [])
+            default_plan = default_plans[0] if default_plans else ""
+            default_pt = process_time_by_pulper.get(default_pulper, 900)
+            runs_state.append({
+                "pulper_id": default_pulper,
+                "start": "00:00:00",
+                "routing_plan": default_plan,
+                "process_time": default_pt,
+            })
+            st.session_state[state_prefix] = runs_state
+            st.rerun()
+
+        st.markdown("---")
+
+        # ---------- 4) SAVE / SAVE AS NEW ----------
+        # 用表单里的值重建 pulper_runs
+        reconstructed_runs: list[dict] = []
+        for idx in range(len(runs_state)):
+            k_pulper = f"{state_prefix}_pulper_{idx}"
+            k_start = f"{state_prefix}_start_{idx}"
+            k_plan = f"{state_prefix}_plan_{idx}"
+            k_pt = f"{state_prefix}_ptime_{idx}"
+
+            pulper_val = st.session_state.get(k_pulper, pulper_ids[0])
+            start_val = st.session_state.get(k_start, "00:00:00")
+            plan_val = st.session_state.get(k_plan, "")
+            pt_val = int(st.session_state.get(k_pt, process_time_by_pulper.get(pulper_val, 900)))
+
+            reconstructed_runs.append(
+                {
+                    "pulper_id": pulper_val,
+                    "start": start_val,
+                    "routing_plan": plan_val,
+                    "process_time": pt_val,
+                }
+            )
+
+        # 准备要写回的 config JSON
+        config_to_save = dict(config_data)  # 复制一份，保留其它字段（例如 links）
+        config_to_save["scenario_name"] = scenario_name_input
+        config_to_save["pulper_runs"] = reconstructed_runs
+
+        col_save, col_save_as = st.columns(2)
+
+        # 目标：ui_factory/input & sim_factory/input 各一份
+        ui_scenario_path = scenario_path
+        sim_scenario_path = os.path.join(sim_input_dir, scenario_file_name)
+
+        # --- Save（覆盖当前文件名） ---
+        with col_save:
+            if st.button("💾 " + tr("Save scenario file"), key=f"{state_prefix}_save"):
+                try:
+                    # 写 ui 侧
+                    os.makedirs(os.path.dirname(ui_scenario_path), exist_ok=True)
+                    with open(ui_scenario_path, "w", encoding="utf-8") as f:
+                        json.dump(config_to_save, f, indent=4, ensure_ascii=False)
+
+                    # 写 sim_factory 侧（同名）
+                    os.makedirs(os.path.dirname(sim_scenario_path), exist_ok=True)
+                    with open(sim_scenario_path, "w", encoding="utf-8") as f:
+                        json.dump(config_to_save, f, indent=4, ensure_ascii=False)
+
+                    st.success("✅ " + tr("Scenario configuration saved (UI & Sim input)."))
+                    st.caption(f"UI: `{ui_scenario_path}`")
+                    st.caption(f"Sim: `{sim_scenario_path}`")
+                except Exception as e:
+                    st.error("❌ " + tr("Failed to save scenario configuration"))
+                    with st.expander(tr("Show error details")):
+                        st.exception(e)
+
+        # --- Save As New ---
+        with col_save_as:
+            new_name = st.text_input(
+                tr("New scenario file name (without path)"),
+                value=scenario_file_name,
+                key=f"{state_prefix}_new_name",
+                help="e.g. scenario_config_MyNewPlan.json",
+            )
+
+            if st.button("🧬 " + tr("Save As New"), key=f"{state_prefix}_save_as"):
+                name = new_name.strip()
+                if not name:
+                    st.error(tr("New file name cannot be empty."))
+                else:
+                    # 自动补后缀 & 前缀
+                    if not name.endswith(".json"):
+                        name = name + ".json"
+                    if not name.startswith("scenario_config_"):
+                        name = "scenario_config_" + name
+
+                    new_ui_path = os.path.join(input_dir, name)
+                    new_sim_path = os.path.join(sim_input_dir, name)
+
                     try:
-                        parsed = json.loads(scenario_json_str)
-                    except json.JSONDecodeError as e:
-                        st.error("❌ " + tr("Invalid JSON") + f": {e}")
-                    else:
-                        try:
-                            # Save new file to UI input/
-                            with open(new_ui_path, "w", encoding="utf-8") as f:
-                                json.dump(parsed, f, indent=4, ensure_ascii=False)
+                        os.makedirs(input_dir, exist_ok=True)
+                        os.makedirs(sim_input_dir, exist_ok=True)
 
-                            # Optional sync to sim_factory
-                            try:
-                                os.makedirs(sim_input_dir, exist_ok=True)
-                                with open(new_sim_path, "w", encoding="utf-8") as f2:
-                                    json.dump(parsed, f2, indent=4, ensure_ascii=False)
-                            except Exception as e2:
-                                st.warning(
-                                    tr("Saved new file to UI input/, but failed to sync to sim_factory input/: ")
-                                    + str(e2)
-                                )
+                        with open(new_ui_path, "w", encoding="utf-8") as f:
+                            json.dump(config_to_save, f, indent=4, ensure_ascii=False)
+                        with open(new_sim_path, "w", encoding="utf-8") as f:
+                            json.dump(config_to_save, f, indent=4, ensure_ascii=False)
 
-                            st.success("✅ " + tr("Saved as new scenario file") + f": `{new_name_clean}`")
-                            st.experimental_rerun()
-                        except Exception as e:
-                            st.error("❌ " + tr("Failed to save new scenario file") + f": {e}")
+                        st.success("✅ " + tr("Scenario saved as new file (UI & Sim input)."))
+                        st.caption(f"UI: `{new_ui_path}`")
+                        st.caption(f"Sim: `{new_sim_path}`")
+                    except Exception as e:
+                        st.error("❌ " + tr("Failed to save new scenario file"))
+                        with st.expander(tr("Show error details")):
+                            st.exception(e)
 
 def tank_and_action_filters(df: pd.DataFrame):
     # Tank 过滤
@@ -532,7 +693,31 @@ def tank_and_action_filters(df: pd.DataFrame):
             df = df[df["action"] == selected_action]
 
     # sim_time 过滤
-    if "sim_time" in df.columns and not df.empty:
+    # 时间过滤：优先用 timestamp 作为 UI 展示，如果没有就退回 sim_time 数值
+    if "timestamp" in df.columns and not df.empty:
+        ts_min_raw = df["timestamp"].min()
+        ts_max_raw = df["timestamp"].max()
+
+        # 转成 Python datetime，避免 Pandas Timestamp 触发 Streamlit 的 KeyError
+        ts_min = ts_min_raw.to_pydatetime() if hasattr(ts_min_raw, "to_pydatetime") else ts_min_raw
+        ts_max = ts_max_raw.to_pydatetime() if hasattr(ts_max_raw, "to_pydatetime") else ts_max_raw
+
+        if ts_min == ts_max:
+            selected_range = (ts_min, ts_max)
+        else:
+            selected_range = st.slider(
+                tr("Time Range"),
+                min_value=ts_min,
+                max_value=ts_max,
+                value=(ts_min, ts_max),
+                format="YYYY-MM-DD HH:mm:ss",
+                help=tr("Restrict records to a specific timestamp window."),
+            )
+
+        start_dt, end_dt = selected_range
+        df = df[(df["timestamp"] >= start_dt) & (df["timestamp"] <= end_dt)]
+
+    elif "sim_time" in df.columns and not df.empty:
         sim_min = float(df["sim_time"].min())
         sim_max = float(df["sim_time"].max())
 
@@ -600,30 +785,11 @@ def page_bar_animation(df: pd.DataFrame):
     if "action" in df.columns:
         df = df[df["action"] == "monitor"].copy()
 
-    needed = {"sim_time", "current_level", "tank_id"}
+    needed = { "current_level", "tank_id"}
     if not needed.issubset(df.columns):
         st.info(f"Columns {needed} not all present.")
         return
 
-    # ===== 🔹 新增：sim_time 下限过滤器 =====
-    sim_min = float(df["sim_time"].min())
-    sim_max = float(df["sim_time"].max())
-
-    # 默认下限为 890，如果数据还没跑到 890，就退回到真实最小值
-    default_min = 890.0 if sim_max >= 890.0 else sim_min
-
-    # Heading for the sim time filter (translated)
-    st.markdown(f"#### ⏱ {tr('Sim Time Filter')}")
-    min_sim_filter = st.slider(
-        tr("Min sim_time to show"),
-        min_value=sim_min,
-        max_value=sim_max,
-        value=default_min,
-        step=max((sim_max - sim_min) / 100.0, 0.1),
-        help="只显示 sim_time ≥ 这里设置值 的帧（默认 890）",
-    )
-
-    df = df[df["sim_time"] >= min_sim_filter].copy()
 
     if df.empty:
         st.info("No 'monitor' records found to animate (check filters).")
@@ -820,28 +986,11 @@ def page_bar_step_mode(df: pd.DataFrame):
     if "action" in df.columns:
         df = df[df["action"] == "monitor"].copy()
 
-    needed = {"sim_time", "current_level", "tank_id"}
+    needed = {"current_level", "tank_id"}
     if not needed.issubset(df.columns):
         st.info(f"Columns {needed} not all present.")
         return
 
-    # ===== 🔹 sim_time 下限过滤器（和原来保持一致）=====
-    sim_min = float(df["sim_time"].min())
-    sim_max = float(df["sim_time"].max())
-
-    default_min = 890.0 if sim_max >= 890.0 else sim_min
-
-    st.markdown("#### ⏱ Sim Time Filter")
-    min_sim_filter = st.slider(
-        tr("Min sim_time to show"),
-        min_value=sim_min,
-        max_value=sim_max,
-        value=default_min,
-        step=max((sim_max - sim_min) / 100.0, 0.1),
-        help="只显示 sim_time ≥ 这里设置值 的帧（默认 890）",
-    )
-
-    df = df[df["sim_time"] >= min_sim_filter].copy()
 
     if df.empty:
         st.info("No 'monitor' records found to animate (check filters).")

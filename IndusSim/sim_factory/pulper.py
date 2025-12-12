@@ -45,10 +45,11 @@ class Pulper(FluidContainer):
         for idx, (start_time, end_time) in enumerate(self.shifts):
             offset = start_time - self.sim_settings.sim_start_time
             routing_plan = self.config.routing_plans[idx]
-            self.env.process(self.schedule_next_batch(offset, routing_plan))
+            process_time = self.process_times[idx]
+            self.env.process(self.schedule_next_batch(offset, routing_plan, process_time))
 
 
-    def schedule_next_batch(self, offset, routing_plan: RoutingPlanID):
+    def schedule_next_batch(self, offset, routing_plan: RoutingPlanID, process_time: Decimal):
         yield self.env.timeout(offset)
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Scheduling next batch for Pulper {self.id} with routing plan {routing_plan}")
@@ -62,7 +63,7 @@ class Pulper(FluidContainer):
             self.linked_tank_link_info[target_id] = target_link
 
         self.linked_tanks = linked_tanks
-        yield self.env.process(self.pulp_making())
+        yield self.env.process(self.pulp_making(process_time))
 
 
 
@@ -76,10 +77,10 @@ class Pulper(FluidContainer):
     def set_linked_container(self,  linked_containers: List[FluidContainer]):
         self.linked_tanks = linked_containers
 
-    def pulp_making(self):
+    def pulp_making(self, process_time: Decimal):
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} is running expecting to finish at {self.sim_settings.sim_start_time.get_time_by_offset(self.env.now + self.process_times[0])}")
-        yield self.env.timeout(self.process_times[0])
+        yield self.env.timeout(process_time)
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Pulper {self.id} making is finished")
 

@@ -142,7 +142,7 @@ class SimManager:
         self.tank_manager.init_process()
 
     def run(self):
-        self.env.run(until=19*60)
+        self.env.run(until=60*60*24)
 
     def merge_recorders(self) -> pd.DataFrame:
         """
