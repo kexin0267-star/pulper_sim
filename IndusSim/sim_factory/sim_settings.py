@@ -5,12 +5,12 @@ import datetime,os
 from .commons import (
     Scenario,
     ScenarioConfig,
-    PulperParams,
-    TankParams,
+    load_current_sim_config,
     TankPosition,
     LinkConfig,
     ScenarioDeviceRegistry,
-    BASE_DIR,
+    PULP_BASE_DIR,
+    CurrentSimConfig
 )
 from .sim_time import SimTime
 from .data_loader import ConfigLoader, time_loader
@@ -18,18 +18,21 @@ from .logger import log
 
 
 class SimSetting:
-    def __init__(self, sim_start_time, sim_end_time):
+    def __init__(self, sim_start_time=None, sim_end_time=None, device_info_file='device_info.json'):
         """
         Initialize SimSetting with the simulation start time.
 
         :param sim_start_time: datetime.datetime object representing the simulation start time
         """
         today = datetime.date.today()
-        today_start = datetime.datetime.combine(today, datetime.time(0, 0, 0))
-        self.sim_start_time = SimTime(today_start)
+        if sim_start_time is None:
+            today_start = datetime.datetime.combine(today, datetime.time(0, 0, 0))
+            self.sim_start_time = SimTime(today_start)
 
-        self.sim_end_time = SimTime(sim_end_time)
-        self.device_info_path = os.path.join(BASE_DIR, 'input', 'device_info.json')
+            default_end = self.sim_start_time.time_value + datetime.timedelta(days=1)
+
+            self.sim_end_time = SimTime(sim_end_time)
+        self.device_info_path = os.path.join(PULP_BASE_DIR, 'input', device_info_file)
 
         self.registry: ScenarioDeviceRegistry = None
 
@@ -43,12 +46,20 @@ class SimSetting:
 
         self.instance_dict: dict[str, 'FluidContainer'] = {}
 
-    def load_scenario_from_file(self, scenario: Scenario):
+        self.cfg:CurrentSimConfig = None
 
-        scenario_config_path = os.path.join(BASE_DIR, 'input', f'scenario_config_{scenario.value}.json')
+        self.load_current_sim()
 
-        self.registry = ScenarioDeviceRegistry(self.device_info_path, scenario_config_path)
-        self.scenario_value = scenario.value
+    def load_current_sim(self):
+        self.cfg = load_current_sim_config()
+        # load scenario file
+        self.load_scenario_from_file()
+
+
+    def load_scenario_from_file(self):
+
+        self.registry = ScenarioDeviceRegistry(self.cfg.device_info_path, self.cfg.scenario_path)
+        self.scenario_value = self.cfg.scenario_name
         self.start_link_time = 900
         self.pipe_flow_dt = 1.0
 

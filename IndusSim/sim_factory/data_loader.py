@@ -2,12 +2,11 @@ import os
 import datetime
 import json
 from decimal import Decimal
-
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+from IndusSim.common.paths import PULP_BASE_DIR
 
 def time_loader(config_folder="config", filename="duration.json"):
 
-    config_path = os.path.join(BASE_DIR, config_folder, filename)
+    config_path = os.path.join(PULP_BASE_DIR, config_folder, filename)
     with open(config_path) as f:
         duration_conf = json.load(f)
     sim_start_str = duration_conf.get("start_time")
@@ -22,7 +21,7 @@ class ConfigLoader:
     def __init__(self, config_path: str, file_name:str):
         self.config_path = config_path
         self.file_name = file_name
-        self.config_path = os.path.join(BASE_DIR, self.config_path, self.file_name)
+        self.config_path = os.path.join(PULP_BASE_DIR, self.config_path, self.file_name)
 
     def load(self) -> dict:
         try:

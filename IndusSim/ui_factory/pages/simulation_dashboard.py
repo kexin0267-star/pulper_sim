@@ -28,7 +28,7 @@ def main():
             """
         )
 
-    image_path = os.path.join(ui.BASE_DIR, "config", "new_pulp_workflow.png")
+    image_path = os.path.join(ui.PULP_BASE_DIR, "config", "new_pulp_workflow.png")
     if os.path.exists(image_path):
         with st.expander("System Workflow Diagram", expanded=False):
             st.image(

@@ -23,32 +23,15 @@ import json
 import os
 from functools import lru_cache
 from typing import Any, Dict
-
+from IndusSim.common.paths import PULP_BASE_DIR
 
 # 默认语言，可以在程序启动时改掉
 _DEFAULT_LANG = None
 _CURRENT_LANG = _DEFAULT_LANG
 
-def _find_project_root(start_path: str, target_folder: str = "translations"):
-    """
-    Walk upward from start_path until we find a folder named `translations`.
-    """
-    current = os.path.abspath(start_path)
-
-    while True:
-        target = os.path.join(current, target_folder)
-        if os.path.isdir(target):
-            return target
-
-        parent = os.path.dirname(current)
-        if parent == current:  # 到了文件系统根目录
-            break
-        current = parent
-
-    return None
 
 # 翻译文件所在目录（相对 i18n.py 所在路径）
-_TRANSLATIONS_DIR = _find_project_root(os.path.dirname(__file__), "translations")
+_TRANSLATIONS_DIR = os.path.join(PULP_BASE_DIR, "translations")
 print(f'translations dir: {_TRANSLATIONS_DIR}')
 
 @lru_cache(maxsize=16)

@@ -5,11 +5,11 @@ from sim_factory.data_loader import time_loader
 from sim_factory.logger import get_logger
 
 def main():
-    sim_start, sim_end = time_loader()
+
     scenario = Scenario.TwoPulperOneTank
     scenario_value = scenario.value
-    setting = SimSetting(sim_start, sim_end)
-    setting.load_scenario_from_file(scenario)
+    setting = SimSetting()
+
 
     get_logger(filename=scenario_value)
     sim = SimManager(setting)

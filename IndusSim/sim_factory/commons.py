@@ -1,5 +1,5 @@
 import json
-from typing import Tuple, List, Optional
+from typing import List, Optional
 import os, sys
 from pyparsing import Enum
 import pandas as pd
@@ -10,13 +10,17 @@ if __package__ is None or __package__ == "":
     file_path = os.path.abspath(__file__)
     project_root = os.path.abspath(os.path.join(os.path.dirname(file_path), "../../"))
     sys.path.insert(0, project_root)
-    from IndusSim.sim_factory.data_loader import BASE_DIR
+    from IndusSim.common.paths import PULP_BASE_DIR
     from IndusSim.sim_factory.sim_time import SimTime
     from IndusSim.sim_factory.device_info import PulperID, RoutingPlanID, LinkID, TankID
 
 else:
 
-    from .data_loader import BASE_DIR
+    current_dir = os.path.dirname(os.path.abspath(__file__))        # .../IndusSim/sim_factory
+    parent_dir = os.path.dirname(current_dir)                       # .../IndusSim
+    if parent_dir not in sys.path:
+        sys.path.insert(0, parent_dir)
+    from IndusSim.common.paths import PULP_BASE_DIR
 
     from .sim_time import SimTime
     from .device_info import PulperID, RoutingPlanID, LinkID, TankID
@@ -132,6 +136,43 @@ class PulperRunConfig:
     start: SimTime
     routing_plan: RoutingPlanID
     process_time: int
+
+
+@dataclass
+class CurrentSimConfig:
+    """
+    Unified entry for a simulation run.
+    This is loaded from current_sim.json.
+    """
+    scenario_name: str
+    scenario_file: str
+    device_info_file: str
+
+    @property
+    def scenario_path(self) -> str:
+        return os.path.join(PULP_BASE_DIR, "input", self.scenario_file)
+
+    @property
+    def device_info_path(self) -> str:
+        return os.path.join(PULP_BASE_DIR, "input", self.device_info_file)
+
+def load_current_sim_config(path: str = None) -> CurrentSimConfig:
+    """
+    Load current_sim.json into a strongly typed dataclass object.
+
+    Default location: BASE_DIR/input/current_sim.json.
+    """
+    if path is None:
+        path = os.path.join(PULP_BASE_DIR, "input", "current_sim.json")
+
+    with open(path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+
+    return CurrentSimConfig(
+        scenario_name = raw["scenario_name"],
+        scenario_file = raw["scenario_file"],
+        device_info_file = raw["device_info_file"]
+    )
 
 @dataclass
 class ScenarioDevices:
@@ -524,8 +565,8 @@ class TankRecorder:
 
 
 if __name__ == "__main__":
-    device_info_path = os.path.join( BASE_DIR, 'input', 'device_info.json')
-    scenario_config_path = os.path.join( BASE_DIR, 'input', 'scenario_config_OnePulperOneTank.json')
+    device_info_path = os.path.join(PULP_BASE_DIR, 'input', 'device_info.json')
+    scenario_config_path = os.path.join(PULP_BASE_DIR, 'input', 'scenario_config_OnePulperOneTank.json')
     registry = ScenarioDeviceRegistry(device_info_path, scenario_config_path)
 
     print("Unique Pulpers in scenario:", [p.value for p in registry.get_unique_pulper_ids()])
@@ -533,8 +574,6 @@ if __name__ == "__main__":
     print("Unique Links in scenario:  ", [l.value for l in registry.get_link_ids()])
     print("Neighbors of CQMQ1:", registry.get_linked_container_ids("CQMQ1"))
     print("Neighbors of CQSJ1:", registry.get_linked_container_ids("CQSJ1"))
-    print("Containers for plan_cqmq1_cqmh1 from CQMJ1:",
-          registry.get_container_ids_for_plan(RoutingPlanID.CQSJ1_PLAN_CQMQ1_CQMH12, "CQSJ1", "CQSJ1"))
 
     pulper_param_example = registry.get_pulper_params_grouped(PulperID.CQSJ1)
     print("PulperParams for CQSJ1:", pulper_param_example)

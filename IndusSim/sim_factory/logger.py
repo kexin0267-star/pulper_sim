@@ -1,7 +1,7 @@
 import logging
 import os
 from datetime import datetime
-from .data_loader import BASE_DIR
+from .data_loader import PULP_BASE_DIR
 class ColorFormatter(logging.Formatter):
     COLORS = {
         logging.DEBUG:    "\033[36m",  # Cyan
@@ -34,7 +34,7 @@ class SimLogger:
     def __init__(self, log_filename: str = None):
         if not SimLogger._initialized:
 
-            output_dir = os.path.join(BASE_DIR, 'output')
+            output_dir = os.path.join(PULP_BASE_DIR, 'output')
             os.makedirs(output_dir, exist_ok=True)
             # Use custom filename if provided
             if log_filename is not None:
