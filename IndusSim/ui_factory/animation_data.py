@@ -1,14 +1,16 @@
 # animation_data.py
 from __future__ import annotations
-import pandas as pd
+
 from dataclasses import dataclass
-from typing import List, Dict, Optional
+from typing import List, Optional
+
+import pandas as pd
 
 
 @dataclass
 class FrameData:
     sim_time: float
-    # 每个 tank 对应 index（0,1,2,...）上的数值
+    timestamp_str: Optional[str]  # 用于在状态栏显示的时间戳
     levels: List[float]
     min_levels: List[Optional[float]]
     max_levels: List[Optional[float]]
@@ -17,10 +19,13 @@ class FrameData:
 
 class TankAnimationData:
     """
-    把 tank_recorder_*.csv 整理成帧序列，逻辑对应 streamlit 的 page_bar_animation。
+    把 tank_recorder_*.csv 整理成帧序列。
+    max_frames:
+        - None 或 >= 总帧数：不采样，使用整张 df
+        - 否则：按 max_frames 做均匀采样
     """
 
-    def __init__(self, csv_path: str, max_frames: int = 200):
+    def __init__(self, csv_path: str, max_frames: Optional[int] = None):
         self.csv_path = csv_path
         self.max_frames = max_frames
         self.df = self._load_and_preprocess(csv_path)
@@ -49,18 +54,19 @@ class TankAnimationData:
         df = self.df
         tank_ids = self.tank_ids
 
-        # 所有帧时间
         all_times = sorted(df["sim_time"].unique().tolist())
         total_frames = len(all_times)
 
-        # 采样（对应 streamlit 里的 max_frames slider）
-        if total_frames > self.max_frames:
+        # ------------ max_frames 逻辑 ------------
+        if self.max_frames is None or self.max_frames >= total_frames:
+            # 不采样，整张 df
+            sampled_times = all_times
+        else:
             step = max(total_frames // self.max_frames, 1)
             sampled_times = all_times[::step][: self.max_frames]
-        else:
-            sampled_times = all_times
+        # -------------------------------------
 
-        # 全局 capacity（如果有 capacity 列，用全局最大；否则用 level max * 1.2）
+        # capacity：有 capacity 列用其最大值，否则用 current_level 的 1.2 倍
         if "capacity" in df.columns:
             global_capacity = float(df["capacity"].max())
         else:
@@ -71,14 +77,20 @@ class TankAnimationData:
         for t in sampled_times:
             fdf = df[df["sim_time"] == t].copy()
 
-            levels = []
-            min_levels = []
-            max_levels = []
+            levels: List[float] = []
+            min_levels: List[Optional[float]] = []
+            max_levels: List[Optional[float]] = []
+
+            # 这一帧的 timestamp（取该时刻的第一条记录）
+            if "timestamp" in fdf.columns:
+                ts_val = fdf["timestamp"].iloc[0]
+                ts_str = str(ts_val)
+            else:
+                ts_str = None
 
             for tank in tank_ids:
                 row = fdf[fdf["tank_id"] == tank]
                 if row.empty:
-                    # 没有记录就当 0
                     levels.append(0.0)
                     min_levels.append(None)
                     max_levels.append(None)
@@ -98,6 +110,7 @@ class TankAnimationData:
             frames.append(
                 FrameData(
                     sim_time=float(t),
+                    timestamp_str=ts_str,
                     levels=levels,
                     min_levels=min_levels,
                     max_levels=max_levels,

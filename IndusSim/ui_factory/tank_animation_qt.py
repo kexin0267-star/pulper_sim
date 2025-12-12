@@ -1,5 +1,6 @@
 # tank_animation_qt.py
 from __future__ import annotations
+
 import sys
 from pathlib import Path
 from typing import Optional
@@ -19,6 +20,7 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QComboBox,
     QGroupBox,
+    QSlider,
 )
 
 from animation_data import TankAnimationData, FrameData
@@ -81,7 +83,6 @@ class TankAnimationWidget(pg.PlotWidget):
         for i in range(n):
             if frame.min_levels[i] is not None:
                 y = frame.min_levels[i]
-                # 在该 bar 的左右画一段小横线
                 line = pg.PlotDataItem(
                     x=[i - 0.3, i + 0.3],
                     y=[y, y],
@@ -109,6 +110,10 @@ class MainWindow(QMainWindow):
         self.data: Optional[TankAnimationData] = None
         self.current_index: int = 0
 
+        # 时间过滤范围（基于 frames 的 index）
+        self.start_index: int = 0
+        self.end_index: int = 0
+
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._on_timer)
 
@@ -119,62 +124,88 @@ class MainWindow(QMainWindow):
         # ===== 控制区 =====
         ctrl_group = QGroupBox("Controls")
         main_layout.addWidget(ctrl_group)
-        ctrl_layout = QHBoxLayout(ctrl_group)
+
+        # 外层垂直布局，两行控件
+        ctrl_layout = QVBoxLayout()
+        ctrl_group.setLayout(ctrl_layout)
+
+        # 第一行：文件 / 模式 / 速度 / 帧数 / step / 播放控制 / 状态
+        ctrl_row1 = QHBoxLayout()
+        ctrl_layout.addLayout(ctrl_row1)
 
         # 选择文件
         self.btn_open = QPushButton("Open tank_recorder_*.csv")
         self.btn_open.clicked.connect(self.open_csv)
-        ctrl_layout.addWidget(self.btn_open)
+        ctrl_row1.addWidget(self.btn_open)
 
         # 模式：Autoplay / Step
         self.mode_combo = QComboBox()
         self.mode_combo.addItems(["Autoplay", "Step"])
-        ctrl_layout.addWidget(QLabel("Mode:"))
-        ctrl_layout.addWidget(self.mode_combo)
+        ctrl_row1.addWidget(QLabel("Mode:"))
+        ctrl_row1.addWidget(self.mode_combo)
 
         # 帧间隔（ms）
         self.spin_interval = QSpinBox()
         self.spin_interval.setRange(10, 2000)
         self.spin_interval.setValue(200)
-        ctrl_layout.addWidget(QLabel("Frame interval (ms):"))
-        ctrl_layout.addWidget(self.spin_interval)
+        ctrl_row1.addWidget(QLabel("Frame interval (ms):"))
+        ctrl_row1.addWidget(self.spin_interval)
 
-        # max frames（采样）
+        # max frames（采样）——默认 0，表示整张 df（在 open_csv 里用 None 调 TankAnimationData）
         self.spin_max_frames = QSpinBox()
-        self.spin_max_frames.setRange(10, 1000)
-        self.spin_max_frames.setValue(100)
-        ctrl_layout.addWidget(QLabel("Max frames:"))
-        ctrl_layout.addWidget(self.spin_max_frames)
+        self.spin_max_frames.setRange(0, 1000000)
+        self.spin_max_frames.setValue(0)  # 0 => use full df
+        ctrl_row1.addWidget(QLabel("Max frames (0 = full):"))
+        ctrl_row1.addWidget(self.spin_max_frames)
 
         # Step 大小（只在 Step 模式用）
         self.spin_step = QSpinBox()
         self.spin_step.setRange(1, 500)
         self.spin_step.setValue(1)
-        ctrl_layout.addWidget(QLabel("Step size:"))
-        ctrl_layout.addWidget(self.spin_step)
+        ctrl_row1.addWidget(QLabel("Step size:"))
+        ctrl_row1.addWidget(self.spin_step)
 
         # 按钮：Play / Stop / Step / Reset
         self.btn_play = QPushButton("▶ Play")
         self.btn_play.clicked.connect(self.play)
-        ctrl_layout.addWidget(self.btn_play)
+        ctrl_row1.addWidget(self.btn_play)
 
         self.btn_stop = QPushButton("⏸ Stop")
         self.btn_stop.clicked.connect(self.stop)
-        ctrl_layout.addWidget(self.btn_stop)
+        ctrl_row1.addWidget(self.btn_stop)
 
         self.btn_step = QPushButton("Step ▶")
         self.btn_step.clicked.connect(self.step_once)
-        ctrl_layout.addWidget(self.btn_step)
+        ctrl_row1.addWidget(self.btn_step)
 
         self.btn_reset = QPushButton("⏮ Reset")
         self.btn_reset.clicked.connect(self.reset)
-        ctrl_layout.addWidget(self.btn_reset)
+        ctrl_row1.addWidget(self.btn_reset)
 
         # 当前帧信息
         self.label_status = QLabel("No data loaded.")
-        ctrl_layout.addWidget(self.label_status)
+        ctrl_row1.addWidget(self.label_status)
 
-        ctrl_layout.addStretch()
+        ctrl_row1.addStretch()
+
+        # 第二行：时间过滤滑块（起始 / 结束）
+        ctrl_row2 = QHBoxLayout()
+        ctrl_layout.addLayout(ctrl_row2)
+
+        self.slider_start = QSlider(Qt.Orientation.Horizontal)
+        self.slider_end = QSlider(Qt.Orientation.Horizontal)
+        self.slider_start.setEnabled(False)
+        self.slider_end.setEnabled(False)
+
+        self.slider_start.valueChanged.connect(self.on_start_slider_changed)
+        self.slider_end.valueChanged.connect(self.on_end_slider_changed)
+
+        ctrl_row2.addWidget(QLabel("Start frame:"))
+        ctrl_row2.addWidget(self.slider_start)
+        ctrl_row2.addWidget(QLabel("End frame:"))
+        ctrl_row2.addWidget(self.slider_end)
+
+        ctrl_row2.addStretch()
 
         # ===== 动画画布 =====
         self.anim_widget = TankAnimationWidget()
@@ -192,25 +223,78 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            max_frames = self.spin_max_frames.value()
+            max_frames_val = self.spin_max_frames.value()
+            if max_frames_val == 0:
+                max_frames = None  # 默认：整张 df
+            else:
+                max_frames = max_frames_val
+
             self.data = TankAnimationData(path, max_frames=max_frames)
             self.current_index = 0
 
+            # 初始化过滤范围为 0 ~ 最后
+            total = len(self.data.frames)
+            self.start_index = 0
+            self.end_index = total - 1
+
             self.anim_widget.set_tank_ids(self.data.tank_ids)
             self._update_frame()
+
+            # 初始化滑块范围
+            self.slider_start.setRange(0, total - 1)
+            self.slider_end.setRange(0, total - 1)
+            self.slider_start.setValue(self.start_index)
+            self.slider_end.setValue(self.end_index)
+            self.slider_start.setEnabled(True)
+            self.slider_end.setEnabled(True)
+
+            # 更新 max_frames 显示为当前帧数（方便查看）
+            if max_frames is None:
+                self.spin_max_frames.setMaximum(max(self.spin_max_frames.maximum(), total))
+                self.spin_max_frames.setValue(total)
+
             self.label_status.setText(
-                f"Loaded {Path(path).name} | {len(self.data.frames)} frames | Tanks: {', '.join(self.data.tank_ids)}"
+                f"Loaded {Path(path).name} | {len(self.data.frames)} frames | "
+                f"Tanks: {', '.join(self.data.tank_ids)}"
             )
         except Exception as e:
             self.label_status.setText(f"Failed to load CSV: {e}")
             self.data = None
+
+    # ---------- 时间过滤滑块回调 ----------
+    def on_start_slider_changed(self, value: int):
+        if not self.data:
+            return
+        # 保证 start <= end
+        if value > self.end_index:
+            self.end_index = value
+            self.slider_end.blockSignals(True)
+            self.slider_end.setValue(value)
+            self.slider_end.blockSignals(False)
+        self.start_index = value
+        self.current_index = self.start_index
+        self._update_frame()
+
+    def on_end_slider_changed(self, value: int):
+        if not self.data:
+            return
+        # 保证 end >= start
+        if value < self.start_index:
+            self.start_index = value
+            self.slider_start.blockSignals(True)
+            self.slider_start.setValue(value)
+            self.slider_start.blockSignals(False)
+        self.end_index = value
+        # 结束滑块改变时，如果当前 index 超出范围，也拉回
+        if self.current_index > self.end_index:
+            self.current_index = self.end_index
+        self._update_frame()
 
     # ---------- 播放控制 ----------
     def play(self):
         if not self.data:
             return
         if self.mode_combo.currentText() != "Autoplay":
-            # 切模式也可以想做别的，这里简单处理
             self.mode_combo.setCurrentText("Autoplay")
         interval = self.spin_interval.value()
         self.timer.start(interval)
@@ -221,16 +305,18 @@ class MainWindow(QMainWindow):
     def reset(self):
         if not self.data:
             return
-        self.current_index = 0
+        # 回到过滤后的起始帧
+        self.current_index = self.start_index
         self._update_frame()
 
     def step_once(self):
         if not self.data:
             return
-        # Step 模式按 step_size 前进
+        # Step 模式按 step_size 前进，但不超过 end_index
         step = self.spin_step.value()
         self.current_index = min(
-            self.current_index + step, len(self.data.frames) - 1
+            self.current_index + step,
+            self.end_index,
         )
         self._update_frame()
 
@@ -239,9 +325,9 @@ class MainWindow(QMainWindow):
             self.timer.stop()
             return
         self.current_index += 1
-        if self.current_index >= len(self.data.frames):
+        if self.current_index > self.end_index:
             self.timer.stop()
-            self.current_index = len(self.data.frames) - 1
+            self.current_index = self.end_index
         self._update_frame()
 
     # ---------- 更新图像 ----------
@@ -250,16 +336,29 @@ class MainWindow(QMainWindow):
             return
         frame = self.data.frames[self.current_index]
         self.anim_widget.set_frame(frame)
-        self.label_status.setText(
-            f"Frame {self.current_index+1}/{len(self.data.frames)} | sim_time={frame.sim_time:.2f}s"
+
+        # 优先显示 timestamp，没有就显示 sim_time
+        if frame.timestamp_str is not None:
+            time_part = f"timestamp={frame.timestamp_str}"
+        else:
+            time_part = f"sim_time={frame.sim_time:.2f}s"
+
+        progress_text = (
+            f"Frame {self.current_index + 1}/{len(self.data.frames)} "
+            f"| {time_part} | range=[{self.start_index + 1}, {self.end_index + 1}]"
         )
 
+        self.label_status.setText(progress_text)
+
+        # 播放时让滑块同步当前位置（只更新 start 不动，end 不动）
+        # 这里用 start slider 当“当前位置”也可以新增单独 scrubber，这里简单些就不动滑块
+        # 如果想加 scrubber，可以另外加一个 QSlider 只跟 current_index 绑定。
 
 def main():
     app = QApplication(sys.argv)
     win = MainWindow()
-    win.resize(1100, 700)
-    win.show()
+    win.showMaximized()  # 全屏（保留标题栏）
+    # win.showFullScreen()  # 真全屏（隐藏标题栏），按 Esc 退出
     sys.exit(app.exec())
 
 
