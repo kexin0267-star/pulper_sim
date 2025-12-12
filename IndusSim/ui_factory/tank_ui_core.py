@@ -237,7 +237,6 @@ def sidebar_scenario_config(input_dir: str, output_dir: str):
 
                 st.sidebar.success("✅ " + tr("Simulation completed!"))
                 st.sidebar.info(f"📁 {tr('Output:')} `{output_dir}`")
-                st.rerun()
 
         except Exception as e:
             st.sidebar.error(f"❌ {tr('Simulation failed:')} {str(e)}")
