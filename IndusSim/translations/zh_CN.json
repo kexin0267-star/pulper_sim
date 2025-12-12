@@ -147,7 +147,9 @@
   "Time": "时间",
   "Route": "线路",
   "Delete Task": "删除此任务",
-  "Click Hint": "点击图表中的色块可查看详细路由图或删除任务"
-
+  "Click Hint": "点击图表中的色块可查看详细路由图或删除任务",
+  "Simulation Dashboard": "仿真看板",
+  "Select tank recorder file": "选择储浆罐记录文件",
+  "Simulation File": "仿真文件"
 
 }
