@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QGroupBox,
     QSlider,
+    QSplitter,
 )
 
 from animation_data import TankAnimationData, FrameData
@@ -155,7 +156,7 @@ class TankAnimationWidget(pg.PlotWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Tank Level Bar Animation (PyQt)")
+        self.setWindowTitle("IndusSim Tank Dashboard (PyQt Animation)")
 
         self.data: Optional[TankAnimationData] = None
         self.current_index: int = 0
@@ -168,70 +169,89 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        main_layout = QVBoxLayout(central)
+        root_layout = QHBoxLayout(central)
 
-        # ===== 控制区 =====
-        ctrl_group = QGroupBox("Controls")
-        main_layout.addWidget(ctrl_group)
+        # ====== 左侧：Sidebar 风格控制面板 ======
+        self.sidebar = QWidget()
+        sidebar_layout = QVBoxLayout(self.sidebar)
+        sidebar_layout.setContentsMargins(8, 8, 8, 8)
+        sidebar_layout.setSpacing(10)
 
-        ctrl_layout = QVBoxLayout()
-        ctrl_group.setLayout(ctrl_layout)
-
-        # 第一行：文件 / 模式 / 速度 / 帧数 / step / 播放控制 / 状态
-        ctrl_row1 = QHBoxLayout()
-        ctrl_layout.addLayout(ctrl_row1)
+        # --- Simulation Output ---
+        file_group = QGroupBox("1. Simulation Output")
+        file_layout = QVBoxLayout(file_group)
 
         self.btn_open = QPushButton("Open tank_recorder_*.csv")
         self.btn_open.clicked.connect(self.open_csv)
-        ctrl_row1.addWidget(self.btn_open)
+        file_layout.addWidget(self.btn_open)
 
+        self.label_file = QLabel("No file loaded.")
+        self.label_file.setWordWrap(True)
+        file_layout.addWidget(self.label_file)
+
+        sidebar_layout.addWidget(file_group)
+
+        # --- Playback Settings ---
+        playback_group = QGroupBox("2. Playback Settings")
+        playback_layout = QVBoxLayout(playback_group)
+
+        row_mode = QHBoxLayout()
+        row_mode.addWidget(QLabel("Mode:"))
         self.mode_combo = QComboBox()
         self.mode_combo.addItems(["Autoplay", "Step"])
-        ctrl_row1.addWidget(QLabel("Mode:"))
-        ctrl_row1.addWidget(self.mode_combo)
+        row_mode.addWidget(self.mode_combo)
+        row_mode.addStretch()
+        playback_layout.addLayout(row_mode)
 
+        row_interval = QHBoxLayout()
+        row_interval.addWidget(QLabel("Frame interval (ms):"))
         self.spin_interval = QSpinBox()
         self.spin_interval.setRange(10, 2000)
         self.spin_interval.setValue(200)
-        ctrl_row1.addWidget(QLabel("Frame interval (ms):"))
-        ctrl_row1.addWidget(self.spin_interval)
+        row_interval.addWidget(self.spin_interval)
+        playback_layout.addLayout(row_interval)
 
+        row_max_frames = QHBoxLayout()
+        row_max_frames.addWidget(QLabel("Max frames (0 = full df):"))
         self.spin_max_frames = QSpinBox()
-        self.spin_max_frames.setRange(0, 1000000)
-        self.spin_max_frames.setValue(0)  # 0 => full df
-        ctrl_row1.addWidget(QLabel("Max frames (0 = full):"))
-        ctrl_row1.addWidget(self.spin_max_frames)
+        self.spin_max_frames.setRange(0, 1_000_000)
+        self.spin_max_frames.setValue(0)
+        row_max_frames.addWidget(self.spin_max_frames)
+        playback_layout.addLayout(row_max_frames)
 
+        row_step = QHBoxLayout()
+        row_step.addWidget(QLabel("Step size:"))
         self.spin_step = QSpinBox()
         self.spin_step.setRange(1, 500)
         self.spin_step.setValue(1)
-        ctrl_row1.addWidget(QLabel("Step size:"))
-        ctrl_row1.addWidget(self.spin_step)
+        row_step.addWidget(self.spin_step)
+        playback_layout.addLayout(row_step)
 
+        # 按钮行
+        row_buttons = QHBoxLayout()
         self.btn_play = QPushButton("▶ Play")
         self.btn_play.clicked.connect(self.play)
-        ctrl_row1.addWidget(self.btn_play)
+        row_buttons.addWidget(self.btn_play)
 
         self.btn_pause = QPushButton("⏸ Pause")
         self.btn_pause.clicked.connect(self.pause)
-        ctrl_row1.addWidget(self.btn_pause)
+        row_buttons.addWidget(self.btn_pause)
 
         self.btn_step = QPushButton("Step ▶")
         self.btn_step.clicked.connect(self.step_once)
-        ctrl_row1.addWidget(self.btn_step)
+        row_buttons.addWidget(self.btn_step)
 
         self.btn_reset = QPushButton("⏮ Reset")
         self.btn_reset.clicked.connect(self.reset)
-        ctrl_row1.addWidget(self.btn_reset)
+        row_buttons.addWidget(self.btn_reset)
 
-        self.label_status = QLabel("No data loaded.")
-        ctrl_row1.addWidget(self.label_status)
+        playback_layout.addLayout(row_buttons)
 
-        ctrl_row1.addStretch()
+        sidebar_layout.addWidget(playback_group)
 
-        # 第二行：时间过滤滑块（起始 / 结束）
-        ctrl_row2 = QHBoxLayout()
-        ctrl_layout.addLayout(ctrl_row2)
+        # --- Time Filter ---
+        time_group = QGroupBox("3. Time / Frame Filter")
+        time_layout = QVBoxLayout(time_group)
 
         self.slider_start = QSlider(Qt.Orientation.Horizontal)
         self.slider_end = QSlider(Qt.Orientation.Horizontal)
@@ -241,16 +261,56 @@ class MainWindow(QMainWindow):
         self.slider_start.valueChanged.connect(self.on_start_slider_changed)
         self.slider_end.valueChanged.connect(self.on_end_slider_changed)
 
-        ctrl_row2.addWidget(QLabel("Start frame:"))
-        ctrl_row2.addWidget(self.slider_start)
-        ctrl_row2.addWidget(QLabel("End frame:"))
-        ctrl_row2.addWidget(self.slider_end)
+        row_start = QVBoxLayout()
+        row_start.addWidget(QLabel("Start frame:"))
+        row_start.addWidget(self.slider_start)
+        time_layout.addLayout(row_start)
 
-        ctrl_row2.addStretch()
+        row_end = QVBoxLayout()
+        row_end.addWidget(QLabel("End frame:"))
+        row_end.addWidget(self.slider_end)
+        time_layout.addLayout(row_end)
 
-        # ===== 动画画布 =====
+        # 显示当前过滤窗口对应的时间戳
+        self.label_time_range = QLabel("Range: [N/A → N/A]")
+        self.label_time_range.setWordWrap(True)
+        time_layout.addWidget(self.label_time_range)
+
+        sidebar_layout.addWidget(time_group)
+
+        # --- Info / Status ---
+        info_group = QGroupBox("4. Info")
+        info_layout = QVBoxLayout(info_group)
+
+        self.label_status = QLabel("No data loaded.")
+        self.label_status.setWordWrap(True)
+        info_layout.addWidget(self.label_status)
+
+        self.label_summary = QLabel("Frames: 0 | Tanks: 0")
+        self.label_summary.setWordWrap(True)
+        info_layout.addWidget(self.label_summary)
+
+        sidebar_layout.addWidget(info_group)
+
+        sidebar_layout.addStretch()
+
+        # ====== 右侧：Plot 区域 ======
+        right_panel = QWidget()
+        right_layout = QVBoxLayout(right_panel)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+
         self.anim_widget = TankAnimationWidget()
-        main_layout.addWidget(self.anim_widget)
+        right_layout.addWidget(self.anim_widget)
+
+        # ====== Splitter 布局：左侧控件 + 右侧图像 ======
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(self.sidebar)
+        splitter.addWidget(right_panel)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([320, 1000])
+
+        root_layout.addWidget(splitter)
 
     # ---------- 文件加载 ----------
     def open_csv(self):
@@ -289,12 +349,13 @@ class MainWindow(QMainWindow):
             self.slider_end.setEnabled(True)
 
             if max_frames is None:
-                self.spin_max_frames.setMaximum(max(self.spin_max_frames.maximum(), total))
+                self.spin_max_frames.setMaximum(
+                    max(self.spin_max_frames.maximum(), total)
+                )
                 self.spin_max_frames.setValue(total)
 
-            self.label_status.setText(
-                f"Loaded {Path(path).name} | {len(self.data.frames)} frames"
-            )
+            self.label_file.setText(f"Loaded: {Path(path).name}")
+            self._update_summary()
 
         except Exception as e:
             self.label_status.setText(f"Failed to load CSV: {e}")
@@ -365,6 +426,35 @@ class MainWindow(QMainWindow):
             self.current_index = self.end_index
         self._update_frame()
 
+    # ---------- 辅助：更新 summary ----------
+    def _update_summary(self):
+        if not self.data:
+            self.label_summary.setText("Frames: 0 | Tanks: 0")
+            return
+        total_frames = len(self.data.frames)
+        tank_count = len(self.data.tank_ids)
+        self.label_summary.setText(
+            f"Frames: {total_frames} | Tanks: {tank_count} | "
+            f"Range frames: [{self.start_index + 1} → {self.end_index + 1}]"
+        )
+
+    def _update_time_range_label(self):
+        if not self.data:
+            self.label_time_range.setText("Range: [N/A → N/A]")
+            return
+
+        start_frame = self.data.frames[self.start_index]
+        end_frame = self.data.frames[self.end_index]
+
+        def ts_of(f: FrameData):
+            if f.timestamp_str is not None:
+                return f.timestamp_str
+            return f"sim={f.sim_time:.2f}s"
+
+        start_ts = ts_of(start_frame)
+        end_ts = ts_of(end_frame)
+        self.label_time_range.setText(f"Range: [{start_ts} → {end_ts}]")
+
     # ---------- 更新图像 ----------
     def _update_frame(self):
         if not self.data:
@@ -390,12 +480,12 @@ class MainWindow(QMainWindow):
         end_ts = ts_of(end_frame)
 
         progress_text = (
-            f"Frame {self.current_index + 1}/{len(self.data.frames)} "
-            f"| {time_part} "
-            f"| range=[{start_ts} → {end_ts}]"
+            f"Frame {self.current_index + 1}/{len(self.data.frames)} | "
+            f"{time_part} | Range=[{start_ts} → {end_ts}]"
         )
-
         self.label_status.setText(progress_text)
+        self._update_summary()
+        self._update_time_range_label()
 
 
 def main():
