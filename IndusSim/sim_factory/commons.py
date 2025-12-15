@@ -520,6 +520,7 @@ class TankRecorder:
     def __init__(self):
         # Columns: tank_id, action, volume, timestamp
         self.records = []
+        self.record_put_get = False
 
     def record(self, tank_id,
                source_id,
@@ -545,24 +546,74 @@ class TankRecorder:
             'capacity': capacity
         })
 
+    @classmethod
+    def from_dataframe(cls, df: pd.DataFrame) -> "TankRecorder":
+        """
+        用一个现成的 DataFrame 构造 TankRecorder，
+        方便后面直接复用 save() 的分片逻辑。
+        """
+        rec = cls()
+        # 注意：这里假设 df 已经是你想要的列结构
+        rec.records = df.to_dict(orient="records")
+        return rec
+
     def to_dataframe(self):
         return pd.DataFrame(self.records)
 
-    def save(self, filename):
+    def save(self, filename: str, split_by_hour: bool = True):
         """
-        Save the recorded tank data to a CSV file in the input/ directory.
+        保存记录到 CSV。
 
-        :param filename: Name of the CSV file to save (string)
+        - 如果 split_by_hour=False：保持原来行为，保存成一个大文件
+        - 如果 split_by_hour=True（默认）：
+            基于 sim_time (秒) 计算 hour_index = sim_time // seconds_per_hour，
+            并按 hour_index 切成多个文件，每个文件 1 小时的数据。
         """
+        seconds_per_hour = 3600
         df = self.to_dataframe()
+
+        # 可选：去掉不需要的列
         if 'source_id' in df.columns and False:
             df = df.drop(columns=['source_id'])
-        if not filename.endswith('.csv'):
-            filename += '.csv'
 
-        path = os.path.join(os.path.dirname(__file__), 'output',filename)
-        df.to_csv(path, index=False)
+        # 基础文件名处理（去掉 .csv 后缀，便于加小时后缀）
+        base_name = filename
+        if base_name.endswith('.csv'):
+            base_name = base_name[:-4]
 
+        output_dir = os.path.join(PULP_BASE_DIR, 'output')
+        os.makedirs(output_dir, exist_ok=True)
+
+        # 不分片：保持旧行为
+        if (not split_by_hour) or ('sim_time' not in df.columns):
+            full_path = os.path.join(output_dir, base_name + '.csv')
+            df.to_csv(full_path, index=False)
+            print(f"[TankRecorder] Saved full CSV to: {full_path}")
+            return
+
+        # ===== 分小时切片 =====
+        # 1) 计算 hour_index（第几小时，从 0 开始）
+        df['hour_index'] = (df['sim_time'] // seconds_per_hour).astype(int)
+
+        min_hour = int(df['hour_index'].min())
+        max_hour = int(df['hour_index'].max())
+
+        print(f"[TankRecorder] Splitting into hours: {min_hour} .. {max_hour}")
+
+        for h in range(min_hour, max_hour + 1):
+            part = df[df['hour_index'] == h].copy()
+            if part.empty:
+                continue
+
+            # 可选：不把 hour_index 写进文件，可以删掉
+            part = part.drop(columns=['hour_index'])
+
+            # 文件名示例：tank_recorder_XXXX_h000.csv
+            part_filename = f"{base_name}_h{h:03d}.csv"
+            part_path = os.path.join(output_dir, part_filename)
+            part.to_csv(part_path, index=False)
+
+            print(f"[TankRecorder] Saved hour {h} to: {part_path}")
 
 if __name__ == "__main__":
     device_info_path = os.path.join(PULP_BASE_DIR, 'input', 'device_info.json')

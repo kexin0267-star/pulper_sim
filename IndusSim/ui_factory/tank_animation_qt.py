@@ -1,6 +1,7 @@
 # tank_animation_qt.py
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -213,10 +214,14 @@ class MainWindow(QMainWindow):
 
     # ---------- 文件加载 ----------
     def open_csv(self):
+        # default directory for dialog
+        from IndusSim.common.paths import PULP_BASE_DIR
+        output_dir = os.path.join(PULP_BASE_DIR, "output")
+
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Select tank_recorder_*.csv",
-            "",
+            output_dir,  # <--- default directory
             "CSV Files (*.csv);;All Files (*)",
         )
         if not path:
@@ -225,14 +230,13 @@ class MainWindow(QMainWindow):
         try:
             max_frames_val = self.spin_max_frames.value()
             if max_frames_val == 0:
-                max_frames = None  # 默认：整张 df
+                max_frames = None
             else:
                 max_frames = max_frames_val
 
             self.data = TankAnimationData(path, max_frames=max_frames)
             self.current_index = 0
 
-            # 初始化过滤范围为 0 ~ 最后
             total = len(self.data.frames)
             self.start_index = 0
             self.end_index = total - 1
@@ -240,7 +244,6 @@ class MainWindow(QMainWindow):
             self.anim_widget.set_tank_ids(self.data.tank_ids)
             self._update_frame()
 
-            # 初始化滑块范围
             self.slider_start.setRange(0, total - 1)
             self.slider_end.setRange(0, total - 1)
             self.slider_start.setValue(self.start_index)
@@ -248,7 +251,6 @@ class MainWindow(QMainWindow):
             self.slider_start.setEnabled(True)
             self.slider_end.setEnabled(True)
 
-            # 更新 max_frames 显示为当前帧数（方便查看）
             if max_frames is None:
                 self.spin_max_frames.setMaximum(max(self.spin_max_frames.maximum(), total))
                 self.spin_max_frames.setValue(total)
@@ -257,6 +259,7 @@ class MainWindow(QMainWindow):
                 f"Loaded {Path(path).name} | {len(self.data.frames)} frames | "
                 f"Tanks: {', '.join(self.data.tank_ids)}"
             )
+
         except Exception as e:
             self.label_status.setText(f"Failed to load CSV: {e}")
             self.data = None
@@ -334,25 +337,36 @@ class MainWindow(QMainWindow):
     def _update_frame(self):
         if not self.data:
             return
+
         frame = self.data.frames[self.current_index]
         self.anim_widget.set_frame(frame)
 
-        # 优先显示 timestamp，没有就显示 sim_time
+        # Current frame timestamp display
         if frame.timestamp_str is not None:
             time_part = f"timestamp={frame.timestamp_str}"
         else:
             time_part = f"sim_time={frame.sim_time:.2f}s"
 
+        # --- Range timestamp display ---
+        start_frame = self.data.frames[self.start_index]
+        end_frame = self.data.frames[self.end_index]
+
+        def ts_of(f: FrameData):
+            if f.timestamp_str is not None:
+                return f.timestamp_str
+            return f"sim={f.sim_time:.2f}s"
+
+        start_ts = ts_of(start_frame)
+        end_ts = ts_of(end_frame)
+
         progress_text = (
             f"Frame {self.current_index + 1}/{len(self.data.frames)} "
-            f"| {time_part} | range=[{self.start_index + 1}, {self.end_index + 1}]"
+            f"| {time_part} "
+            f"| range=[{start_ts} → {end_ts}]"
         )
 
         self.label_status.setText(progress_text)
 
-        # 播放时让滑块同步当前位置（只更新 start 不动，end 不动）
-        # 这里用 start slider 当“当前位置”也可以新增单独 scrubber，这里简单些就不动滑块
-        # 如果想加 scrubber，可以另外加一个 QSlider 只跟 current_index 绑定。
 
 def main():
     app = QApplication(sys.argv)

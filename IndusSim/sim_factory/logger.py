@@ -2,7 +2,7 @@ import logging
 import os
 from datetime import datetime
 from .data_loader import PULP_BASE_DIR
-enable_console: bool = False
+enable_console: bool = True
 enable_file: bool = False
 
 class ColorFormatter(logging.Formatter):

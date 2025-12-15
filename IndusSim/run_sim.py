@@ -17,7 +17,8 @@ def main():
     get_logger(filename=scenario_value)
     sim = SimManager(setting)
 
-    sim.run()
+    ONE_DAY = 24 * 60 * 60  # seconds in one day
+    sim.run(until=ONE_DAY)
     sim.show_info()
     print("Finished IndusSim simulation.")
     end_time = time.time()

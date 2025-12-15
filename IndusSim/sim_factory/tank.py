@@ -72,14 +72,15 @@ class Tank(FluidContainer):
 
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Tank {source_id} success to GET {volume}  m³ source current level {source.container.level}.")
-        self.tank_recorder.record(source.id, self.id, 'get',
-                                  volume,
-                                  current_time,
-                                  source.container.capacity,
-                                  source.container.min_level,
-                                  expected_level_after_get,
-                                  source.env.now,
-                                  source.capacity)
+        if self.tank_recorder.record_put_get:
+            self.tank_recorder.record(source.id, self.id, 'get',
+                                      volume,
+                                      current_time,
+                                      source.container.capacity,
+                                      source.container.min_level,
+                                      expected_level_after_get,
+                                      source.env.now,
+                                      source.capacity)
         yield self.env.timeout(flow_dealy)
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Tank {self.id} plan to put  {volume}  m³ current level {self.container.level}.")
@@ -88,15 +89,16 @@ class Tank(FluidContainer):
         current_time = self.sim_settings.get_current_time(self.env.now)
         log(f"[{current_time}] Tank {self.id} success to put  {volume}  m³ current level {self.container.level}.")
         # add tank recorder
-        self.tank_recorder.record(self.id,
-                                  source_id, 'put',
-                                  volume,
-                                  current_time,
-                                  self.container.capacity,
-                                  self.container.min_level,
-                                  level_after,
-                                  self.env.now,
-                                  self.capacity)
+        if self.tank_recorder.record_put_get:
+            self.tank_recorder.record(self.id,
+                                      source_id, 'put',
+                                      volume,
+                                      current_time,
+                                      self.container.capacity,
+                                      self.container.min_level,
+                                      level_after,
+                                      self.env.now,
+                                      self.capacity)
 
 
         self.volume_available_event.succeed()
@@ -129,14 +131,15 @@ class Tank(FluidContainer):
 
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {source_id} success to GET {volume}  m³ source current level {source.container.level}.")
-            self.tank_recorder.record(source.id, self.id, 'get',
-                                      volume,
-                                      current_time,
-                                      source.container.capacity,
-                                      source.container.min_level,
-                                      expected_level_after_get,
-                                      source.env.now,
-                                      source.capacity)
+            if self.tank_recorder.record_put_get:
+                self.tank_recorder.record(source.id, self.id, 'get',
+                                          volume,
+                                          current_time,
+                                          source.container.capacity,
+                                          source.container.min_level,
+                                          expected_level_after_get,
+                                          source.env.now,
+                                          source.capacity)
             yield self.env.timeout(flow_dealy)
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id} plan to put  {volume}  m³ current level {self.container.level}.")
@@ -145,15 +148,16 @@ class Tank(FluidContainer):
             current_time = self.sim_settings.get_current_time(self.env.now)
             log(f"[{current_time}] Tank {self.id} success to put  {volume}  m³ current level {self.container.level}.")
         # add tank recorder
-        self.tank_recorder.record(self.id,
-                                  source_id, 'put',
-                                  volume,
-                                  current_time,
-                                  self.container.capacity,
-                                  self.container.min_level,
-                                  level_after,
-                                  self.env.now,
-                                  self.capacity)
+        if self.tank_recorder.record_put_get:
+            self.tank_recorder.record(self.id,
+                                      source_id, 'put',
+                                      volume,
+                                      current_time,
+                                      self.container.capacity,
+                                      self.container.min_level,
+                                      level_after,
+                                      self.env.now,
+                                      self.capacity)
 
 
         self.volume_available_event.succeed()

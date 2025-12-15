@@ -78,59 +78,13 @@ class SimManager:
 
             current_tank.set_linked_container(linked_tanks)
             current_tank.set_linked_container_info(linked_tank_link_info)
-            x = 3
-        if False:
-        # === LINK WIRING: 根据 scenario_links 做 from -> [to...] 绑定 ===
-        # 支持多条 link 指向同一个 from_id
-            links_by_from: dict[str, list[FluidContainer]] = {}
-            flow_rates_cache = {}
-            flow_dealy_cache = {}
-            for link in self.sim_setting.scenario_links:
-                from_id = link.from_id
-                if from_id not in flow_rates_cache:
-                    flow_rates_cache[from_id] = {}
-                    flow_dealy_cache[from_id] = {}
 
-                to_id = link.to_id
-
-                flow_rates_cache[from_id][to_id] =  link.flow_rate
-                flow_dealy_cache[from_id][to_id] = link.flow_delay
-
-                from_inst = self.instance_dict.get(from_id)
-                to_inst = self.instance_dict.get(to_id)
-
-                if from_inst is None or to_inst is None:
-                    log(f"[WARN] Invalid link: {from_id} -> {to_id}, instance not found.")
-                    continue
-
-                links_by_from.setdefault(from_id, []).append(to_inst)
-
-                # 对每个 from 实例调用 set_linked_container([...])
-            for from_id, targets in links_by_from.items():
-                from_inst = self.instance_dict[from_id]
-                try:
-                    from_inst.set_linked_container(targets)
-                    link_flow_rates = flow_rates_cache[from_id]
-                    # 如果实例上没有这个属性就加一个
-                    if not hasattr(from_inst, "link_flow_rates"):
-                        from_inst.link_flow_rates = {}
-                    if not hasattr(from_inst, "link_flow_delay"):
-                        from_inst.link_flow_delay = {}
-                    from_inst.link_flow_rates.update(link_flow_rates)
-                    from_inst.link_flow_delay.update(flow_dealy_cache[from_id])
-                    log(f"[LINK] {from_id} -> {[t.id for t in targets]} with flow_rates={link_flow_rates} established.")
-                except NotImplementedError as e:
-                    log(f"[WARN] Instance {from_id} does not support set_linked_container: {e}")
-
-
-        
         self.pulper_station_manager = PulperStationManager(
         env=self.env, 
         fluid_instances=self.pulper_instances,
         sim_settings=self.sim_setting)
 
         self.tank_manager = TankManager(self.tank_instances)
-        # 关键：一个 routing 调度进程
 
         self.init_process()
 
@@ -141,8 +95,8 @@ class SimManager:
         self.pulper_station_manager.init_process()
         self.tank_manager.init_process()
 
-    def run(self):
-        self.env.run(until=60*60*24)
+    def run(self, until = 60 * 60 * 3):
+        self.env.run(until=until)
 
     def merge_recorders(self) -> pd.DataFrame:
         """
@@ -173,6 +127,24 @@ class SimManager:
 
         return merged
 
+    def save_merged_records(self, filename: str, split_by_hour: bool = True, seconds_per_hour: int = 3600):
+        """
+        合并 tank & pulper 两侧记录后，按 TankRecorder 的规则保存：
+        - 默认：按模拟小时切成多个文件
+        - 可选：split_by_hour=False 保存为一个大文件
+        """
+        merged_df = self.merge_recorders()
+        if merged_df.empty:
+            print("[save_merged_records] No records to save.")
+            return
+
+        # 这里可以按需要排序一下（比如按 sim_time / timestamp）
+        if "sim_time" in merged_df.columns:
+            merged_df = merged_df.sort_values("sim_time")
+
+        merged_recorder = TankRecorder.from_dataframe(merged_df)
+        merged_recorder.save(filename)
+
     def show_info(self):
                  # show pulper instances
             log("Pulper Instances:")
@@ -184,8 +156,7 @@ class SimManager:
             for tank in self.tank_instances:
                 log(tank)
 
-            base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
-            output_dir = os.path.join(base_dir, "output")  # <- 现在是 D:\pulper_sim_new\IndusSim\output
+            output_dir = os.path.join(PULP_BASE_DIR, "output")
             if not os.path.exists(output_dir):
                 os.makedirs(output_dir)
             else:
@@ -208,6 +179,8 @@ class SimManager:
             merged_df = self.merge_recorders()
             log("Merged Recorder (tank + pulper):")
             log(merged_df)
+
+            self.save_merged_records(f"tank_recorder_merged_{datetime.now().strftime('%Y%m%d_%H%M')}")
 
             merged_log_filename = f"tank_recorder_{self.sim_setting.scenario_value}_{datetime.now().strftime('%Y%m%d_%H%M')}.csv"
             merged_path = os.path.join(output_dir, merged_log_filename)
