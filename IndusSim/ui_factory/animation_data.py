@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 import pandas as pd
 
@@ -25,12 +25,31 @@ class TankAnimationData:
         - 否则：按 max_frames 做均匀采样
     """
 
-    def __init__(self, csv_path: str, max_frames: Optional[int] = None):
+    def __init__(
+        self,
+        csv_path: str,
+        max_frames: Optional[int] = None,
+        progress_callback: Optional[Callable[[int, int, str], None]] = None,
+    ):
         self.csv_path = csv_path
         self.max_frames = max_frames
+        self.progress_callback = progress_callback
+
+        self._emit_progress(0, 0, "Reading CSV...")
         self.df = self._load_and_preprocess(csv_path)
         self.tank_ids: List[str] = sorted(self.df["tank_id"].unique().tolist())
         self.frames: List[FrameData] = self._build_frames()
+        self.total_frames = len(self.frames)
+        self._emit_progress(self.total_frames, self.total_frames, "Ready")
+
+    def _emit_progress(self, current: int, total: int, stage: str):
+        if self.progress_callback is None:
+            return
+        try:
+            self.progress_callback(current, total, stage)
+        except Exception:
+            # Ignore progress callback failures to avoid breaking the load path
+            pass
 
     @staticmethod
     def _load_and_preprocess(csv_path: str) -> pd.DataFrame:
@@ -74,7 +93,9 @@ class TankAnimationData:
 
         frames: List[FrameData] = []
 
-        for t in sampled_times:
+        self._emit_progress(0, total_frames, "Building frames...")
+
+        for idx, t in enumerate(sampled_times, start=1):
             fdf = df[df["sim_time"] == t].copy()
 
             levels: List[float] = []
@@ -117,5 +138,7 @@ class TankAnimationData:
                     capacity=global_capacity,
                 )
             )
+
+            self._emit_progress(idx, total_frames, "Building frames...")
 
         return frames

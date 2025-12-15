@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QAbstractItemView,
+    QProgressDialog,
 )
 
 from animation_data import TankAnimationData, FrameData
@@ -362,12 +363,36 @@ class MainWindow(QMainWindow):
         if not path:
             return
 
+        progress = QProgressDialog("Loading CSV...", None, 0, 0, self)
+        progress.setWindowTitle("Loading tank_recorder CSV")
+        progress.setCancelButton(None)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setMinimumDuration(0)
+        progress.show()
+        QApplication.processEvents()
+
+        def update_progress(current: int, total: int, stage: str):
+            if total > 0:
+                if progress.maximum() != total:
+                    progress.setRange(0, total)
+                progress.setValue(current)
+            else:
+                progress.setRange(0, 0)
+            progress.setLabelText(stage)
+            QApplication.processEvents()
+
         try:
             max_frames_val = self.spin_max_frames.value()
             max_frames = None if max_frames_val == 0 else max_frames_val
 
             # 动画数据
-            self.data = TankAnimationData(path, max_frames=max_frames)
+            update_progress(0, 0, "Loading animation frames...")
+            self.data = TankAnimationData(
+                path,
+                max_frames=max_frames,
+                progress_callback=update_progress,
+            )
             self.current_index = 0
 
             total = len(self.data.frames)
@@ -395,6 +420,7 @@ class MainWindow(QMainWindow):
             self.label_file.setText(f"Loaded: {Path(path).name}")
 
             # 表格数据（整张 CSV）
+            update_progress(0, 0, "Loading table data...")
             df = pd.read_csv(path)
 
             # 预处理 timestamp 列（如果存在）
@@ -445,12 +471,16 @@ class MainWindow(QMainWindow):
             self._update_summary()
             self._update_time_range_label()
 
+            final_max = progress.maximum() if progress.maximum() > 0 else 1
+            update_progress(final_max, final_max, "Load complete")
         except Exception as e:
             self.label_status.setText(f"Failed to load CSV: {e}")
             self.data = None
             self.csv_df = None
             self.csv_model.set_dataframe(pd.DataFrame())
             self.table_view.setModel(self.csv_model)
+        finally:
+            progress.close()
 
     # ---------- 时间过滤滑块回调 ----------
     def on_start_slider_changed(self, value: int):
