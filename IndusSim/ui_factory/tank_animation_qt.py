@@ -1,4 +1,3 @@
-# tank_animation_qt.py
 from __future__ import annotations
 
 import os
@@ -19,6 +18,12 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QTabWidget,
     QTableView,
+    QGroupBox,
+    QLabel,
+    QComboBox,
+    QListWidget,
+    QListWidgetItem,
+    QAbstractItemView,
 )
 
 from animation_data import TankAnimationData, FrameData
@@ -30,51 +35,60 @@ from qt_factory import (
 )
 
 
-from PyQt6.QtCore import (
-    QAbstractTableModel,
-    QModelIndex,
-    Qt,
-)
-
+# ============================ DataFrame → Table model ============================
 
 class DataFrameModel(QAbstractTableModel):
     """
     Read-only pandas.DataFrame → Qt model (PyQt6-compatible)
     """
 
-    def __init__(self, df, parent=None):
+    def __init__(self, df: Optional[pd.DataFrame] = None, parent=None):
         super().__init__(parent)
-        self._df = df
+        self._df = df if df is not None else pd.DataFrame()
 
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self._df)
+    def set_dataframe(self, df: pd.DataFrame):
+        self.beginResetModel()
+        self._df = df.copy()
+        self.endResetModel()
 
-    def columnCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self._df.columns)
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # type: ignore[override]
+        if parent.isValid():
+            return 0
+        return len(self._df.index)
 
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):  # ← FIXED
+    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:  # type: ignore[override]
+        if parent.isValid():
+            return 0
+        return len(self._df.columns)
+
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):  # type: ignore[override]
         if not index.isValid():
             return None
-
-        if role == Qt.ItemDataRole.DisplayRole:               # ← FIXED
+        if role == Qt.ItemDataRole.DisplayRole:
             value = self._df.iat[index.row(), index.column()]
-            if pd.isna(value):
-                return ""
-            return str(value)
-
+            return "" if pd.isna(value) else str(value)
         return None
 
-    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
+    def headerData(  # type: ignore[override]
+        self,
+        section: int,
+        orientation: Qt.Orientation,
+        role: int = Qt.ItemDataRole.DisplayRole,
+    ):
         if role != Qt.ItemDataRole.DisplayRole:
             return None
 
-        if orientation == Qt.Orientation.Horizontal:          # ← FIXED
-            if section < len(self._df.columns):
+        if orientation == Qt.Orientation.Horizontal:
+            try:
                 return str(self._df.columns[section])
+            except (IndexError, ):
+                return None
         else:
+            # 行号从 1 开始
             return str(section + 1)
 
-        return None
+
+# ============================ Plot widget ============================
 
 class TankAnimationWidget(pg.PlotWidget):
     """
@@ -196,6 +210,8 @@ class TankAnimationWidget(pg.PlotWidget):
         self.setYRange(0, self.current_frame.capacity * 1.1)
 
 
+# ============================ Main Window ============================
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -206,8 +222,11 @@ class MainWindow(QMainWindow):
         self.start_index: int = 0
         self.end_index: int = 0
 
-        self.csv_df: Optional[pd.DataFrame] = None
-        self.csv_model: Optional[DataFrameModel] = None
+        self.csv_df: Optional[pd.DataFrame] = None  # full CSV
+        self.csv_model = DataFrameModel()
+
+        # 设备过滤（多个 tank_id）
+        self.selected_device_ids: Optional[list[str]] = None
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._on_timer)
@@ -260,7 +279,40 @@ class MainWindow(QMainWindow):
         )
         sidebar_layout.addWidget(time_group)
 
-        # 4. Info
+        # 4. Device Filter (multiple tank_id)
+        device_group = QGroupBox("5. Device Filter (tank_id)", self)
+        dev_layout = QVBoxLayout(device_group)
+        dev_layout.addWidget(QLabel("Select device_id(s):", self))
+
+        self.list_device_ids = QListWidget(self)
+        self.list_device_ids.setSelectionMode(
+            QAbstractItemView.SelectionMode.MultiSelection
+        )
+        self.list_device_ids.itemSelectionChanged.connect(
+            self.on_device_filter_changed
+        )
+        dev_layout.addWidget(self.list_device_ids)
+        sidebar_layout.addWidget(device_group)
+
+        # 5. Table Filters (device_type)
+        table_filter_group = QGroupBox("6. Table Filters", self)
+        tf_layout = QVBoxLayout(table_filter_group)
+
+        row_device_type = QHBoxLayout()
+        row_device_type.addWidget(QLabel("device_type:", self))
+        self.combo_device_type = QComboBox(self)
+        # 默认 All；真正选项在加载 CSV 时填充
+        self.combo_device_type.addItem("All")
+        self.combo_device_type.currentIndexChanged.connect(
+            self.on_device_filter_changed_table_only
+        )
+        row_device_type.addWidget(self.combo_device_type)
+        row_device_type.addStretch()
+        tf_layout.addLayout(row_device_type)
+
+        sidebar_layout.addWidget(table_filter_group)
+
+        # 6. Info
         info_group, self.label_status, self.label_summary = create_info_group(self)
         sidebar_layout.addWidget(info_group)
 
@@ -279,6 +331,7 @@ class MainWindow(QMainWindow):
         # Tab 2: CSV Table
         self.table_view = QTableView()
         self.table_view.setSortingEnabled(True)
+        self.table_view.setModel(self.csv_model)
         self.tabs.addTab(self.table_view, "Table")
 
         right_layout.addWidget(self.tabs)
@@ -304,7 +357,7 @@ class MainWindow(QMainWindow):
             self,
             "Select tank_recorder_*.csv",
             output_dir,
-            "CSV Files (*.csv);All Files (*)",
+            "CSV Files (*.csv);;All Files (*)",
         )
         if not path:
             return
@@ -332,6 +385,7 @@ class MainWindow(QMainWindow):
             self.slider_start.setEnabled(True)
             self.slider_end.setEnabled(True)
 
+            # 更新 max_frames 显示为当前帧数（方便查看）
             if max_frames is None:
                 self.spin_max_frames.setMaximum(
                     max(self.spin_max_frames.maximum(), total)
@@ -341,19 +395,62 @@ class MainWindow(QMainWindow):
             self.label_file.setText(f"Loaded: {Path(path).name}")
 
             # 表格数据（整张 CSV）
-            self.csv_df = pd.read_csv(path)
-            self.csv_model = DataFrameModel(self.csv_df)
-            self.table_view.setModel(self.csv_model)
-            self.table_view.resizeColumnsToContents()
+            df = pd.read_csv(path)
 
+            # 预处理 timestamp 列（如果存在）
+            if "timestamp" in df.columns:
+                df["timestamp_dt"] = pd.to_datetime(
+                    df["timestamp"], errors="coerce"
+                )
+
+            self.csv_df = df
+
+            # 填充 device_type 过滤选项
+            if "device_type" in df.columns:
+                types = sorted(df["device_type"].dropna().unique())
+                self.combo_device_type.blockSignals(True)
+                self.combo_device_type.clear()
+                self.combo_device_type.addItem("All")
+                for t in types:
+                    self.combo_device_type.addItem(str(t))
+                self.combo_device_type.blockSignals(False)
+            else:
+                # 没有 device_type 列，就只保留 All
+                self.combo_device_type.blockSignals(True)
+                self.combo_device_type.clear()
+                self.combo_device_type.addItem("All")
+                self.combo_device_type.blockSignals(False)
+
+            # 填充设备（tank_id）多选列表
+            self.list_device_ids.blockSignals(True)
+            self.list_device_ids.clear()
+            device_ids: list[str] = []
+
+            if "tank_id" in df.columns:
+                device_ids = sorted(df["tank_id"].dropna().astype(str).unique())
+            elif self.data is not None:
+                device_ids = list(self.data.tank_ids)
+
+            for dev in device_ids:
+                item = QListWidgetItem(dev, self.list_device_ids)
+                item.setSelected(True)
+                self.list_device_ids.addItem(item)
+
+            self.list_device_ids.blockSignals(False)
+
+            self.selected_device_ids = device_ids if device_ids else None
+
+            # 初次应用过滤并展示表格
+            self._apply_table_filter()
             self._update_summary()
+            self._update_time_range_label()
 
         except Exception as e:
             self.label_status.setText(f"Failed to load CSV: {e}")
             self.data = None
             self.csv_df = None
-            self.csv_model = None
-            self.table_view.setModel(None)
+            self.csv_model.set_dataframe(pd.DataFrame())
+            self.table_view.setModel(self.csv_model)
 
     # ---------- 时间过滤滑块回调 ----------
     def on_start_slider_changed(self, value: int):
@@ -367,6 +464,7 @@ class MainWindow(QMainWindow):
         self.start_index = value
         self.current_index = self.start_index
         self._update_frame()
+        self._apply_table_filter()
 
     def on_end_slider_changed(self, value: int):
         if not self.data:
@@ -380,6 +478,28 @@ class MainWindow(QMainWindow):
         if self.current_index > self.end_index:
             self.current_index = self.end_index
         self._update_frame()
+        self._apply_table_filter()
+
+    # ---------- 设备过滤回调 ----------
+    def on_device_filter_changed(self):
+        """
+        Sidebar 设备多选（tank_id）变化：应用到动画 + 表格。
+        """
+        if self.list_device_ids.count() == 0:
+            self.selected_device_ids = None
+        else:
+            selected = [item.text() for item in self.list_device_ids.selectedItems()]
+            # 如果一个都没选，就视为「全选」
+            self.selected_device_ids = selected if selected else None
+
+        self._update_frame()
+        self._apply_table_filter()
+
+    def on_device_filter_changed_table_only(self, _index: int):
+        """
+        device_type 下拉变化：只影响表格过滤。
+        """
+        self._apply_table_filter()
 
     # ---------- 播放控制 ----------
     def play(self):
@@ -420,6 +540,62 @@ class MainWindow(QMainWindow):
             self.current_index = self.end_index
         self._update_frame()
 
+    # ---------- 表格过滤逻辑 ----------
+    def _apply_table_filter(self):
+        """
+        根据：
+        - 时间范围（start/end slider）
+        - device_type 下拉
+        - device_id 多选（tank_id）
+        对 self.csv_df 做过滤，并更新 table_view。
+        """
+        if self.csv_df is None:
+            self.csv_model.set_dataframe(pd.DataFrame())
+            self.table_view.setModel(self.csv_model)
+            return
+
+        df = self.csv_df
+        if df.empty:
+            self.csv_model.set_dataframe(df)
+            self.table_view.setModel(self.csv_model)
+            return
+
+        mask = pd.Series(True, index=df.index)
+
+        # device_type 过滤
+        dev_type = self.combo_device_type.currentText()
+        if dev_type != "All" and "device_type" in df.columns:
+            mask &= (df["device_type"] == dev_type)
+
+        # device_id (tank_id) 过滤
+        if self.selected_device_ids is not None and "tank_id" in df.columns:
+            mask &= df["tank_id"].astype(str).isin(self.selected_device_ids)
+
+        # 时间过滤：优先用 timestamp_dt，其次 sim_time
+        if self.data is not None and len(self.data.frames) > 0:
+            start_frame = self.data.frames[self.start_index]
+            end_frame = self.data.frames[self.end_index]
+
+            # 优先 timestamp_dt（如果存在并且帧有 timestamp_str）
+            if (
+                "timestamp_dt" in df.columns
+                and start_frame.timestamp_str is not None
+                and end_frame.timestamp_str is not None
+            ):
+                start_dt = pd.to_datetime(start_frame.timestamp_str, errors="coerce")
+                end_dt = pd.to_datetime(end_frame.timestamp_str, errors="coerce")
+                if pd.notna(start_dt) and pd.notna(end_dt):
+                    mask &= df["timestamp_dt"].between(start_dt, end_dt)
+            elif "sim_time" in df.columns:
+                s = float(start_frame.sim_time)
+                e = float(end_frame.sim_time)
+                mask &= (df["sim_time"] >= s) & (df["sim_time"] <= e)
+
+        df_filtered = df[mask].reset_index(drop=True)
+        self.csv_model.set_dataframe(df_filtered)
+        self.table_view.setModel(self.csv_model)
+        self.table_view.resizeColumnsToContents()
+
     # ---------- 辅助 ----------
     def _update_summary(self):
         if not self.data:
@@ -427,10 +603,10 @@ class MainWindow(QMainWindow):
             return
         total_frames = len(self.data.frames)
         tank_count = len(self.data.tank_ids)
-        rows = len(self.csv_df) if self.csv_df is not None else 0
+        rows = self.csv_model.rowCount()
         self.label_summary.setText(
             f"Frames: {total_frames} | Tanks: {tank_count} | "
-            f"CSV rows: {rows} | "
+            f"Table rows (filtered): {rows} | "
             f"Range frames: [{self.start_index + 1} → {self.end_index + 1}]"
         )
 
@@ -456,28 +632,73 @@ class MainWindow(QMainWindow):
         if not self.data:
             return
 
-        frame = self.data.frames[self.current_index]
-        self.anim_widget.set_frame(frame)
+        base_frame = self.data.frames[self.current_index]
 
-        if frame.timestamp_str is not None:
-            time_part = f"timestamp={frame.timestamp_str}"
+        # --- 设备过滤（在这里把 frame 切一下） ---
+        if self.selected_device_ids is not None:
+            # tank_id 顺序与 TankAnimationData.tank_ids 对齐
+            indices = [
+                i
+                for i, tid in enumerate(self.data.tank_ids)
+                if tid in self.selected_device_ids
+            ]
         else:
-            time_part = f"sim_time={frame.sim_time:.2f}s"
+            indices = list(range(len(self.data.tank_ids)))
+
+        if not indices:
+            # 没有任何设备被选中 -> 清空图 + 状态提示
+            self.anim_widget.clear()
+            self.label_status.setText("No device selected.")
+            return
+
+        # 构造一个“裁剪版” frame 传给绘图组件
+        levels = [base_frame.levels[i] for i in indices]
+        min_levels = [base_frame.min_levels[i] for i in indices]
+        max_levels = [base_frame.max_levels[i] for i in indices]
+
+        class _FilteredFrame:
+            pass
+
+        f = _FilteredFrame()
+        f.levels = levels
+        f.min_levels = min_levels
+        f.max_levels = max_levels
+        f.capacity = base_frame.capacity
+        f.sim_time = base_frame.sim_time
+        f.timestamp_str = base_frame.timestamp_str
+
+        # 对应的 tank_id 列表
+        filtered_tank_ids = [self.data.tank_ids[i] for i in indices]
+        self.anim_widget.set_tank_ids(filtered_tank_ids)
+        self.anim_widget.set_frame(f)  # type: ignore[arg-type]
+
+        # 文本状态
+        if base_frame.timestamp_str is not None:
+            time_part = f"timestamp={base_frame.timestamp_str}"
+        else:
+            time_part = f"sim_time={base_frame.sim_time:.2f}s"
 
         start_frame = self.data.frames[self.start_index]
         end_frame = self.data.frames[self.end_index]
 
-        def ts_of(f: FrameData):
-            if f.timestamp_str is not None:
-                return f.timestamp_str
-            return f"sim={f.sim_time:.2f}s"
+        def ts_of(fr: FrameData):
+            if fr.timestamp_str is not None:
+                return fr.timestamp_str
+            return f"sim={fr.sim_time:.2f}s"
 
         start_ts = ts_of(start_frame)
         end_ts = ts_of(end_frame)
 
+        dev_part = (
+            "All"
+            if self.selected_device_ids is None
+            else ",".join(self.selected_device_ids)
+        )
+
         progress_text = (
             f"Frame {self.current_index + 1}/{len(self.data.frames)} | "
-            f"{time_part} | Range=[{start_ts} → {end_ts}]"
+            f"{time_part} | Range=[{start_ts} → {end_ts}] | "
+            f"Devices=[{dev_part}]"
         )
         self.label_status.setText(progress_text)
         self._update_summary()

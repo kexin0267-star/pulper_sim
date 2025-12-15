@@ -76,7 +76,7 @@ def create_playback_group(
     row_interval.addWidget(QLabel("Frame interval (ms):", group))
     spin_interval = QSpinBox(group)
     spin_interval.setRange(10, 2000)
-    spin_interval.setValue(200)
+    spin_interval.setValue(500)
     row_interval.addWidget(spin_interval)
     layout.addLayout(row_interval)
 
