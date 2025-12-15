@@ -11,15 +11,16 @@ def main():
     start_time = time.time()
     scenario = Scenario.TwoPulperOneTank
     scenario_value = scenario.value
-    setting = SimSetting()
+    setting = SimSetting(device_info_file='device_info_test.json')
 
 
     get_logger(filename=scenario_value)
     sim = SimManager(setting)
 
     ONE_DAY = 24 * 60 * 60  # seconds in one day
-    twenty_mins = 20 * 60  # seconds in twenty minutes
-    sim.run(until=twenty_mins)
+    three_hours = 3 * 60 * 60  # seconds in three hours
+    twenty_mins = 20 * 60 # seconds in twenty minutes
+    sim.run(until=three_hours)
     sim.show_info()
     print("Finished IndusSim simulation.")
     end_time = time.time()

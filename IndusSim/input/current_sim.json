@@ -1,5 +1,5 @@
 {
     "scenario_name": "OnePulperOneTank",
     "scenario_file": "scenario_config_OnePulperOneTank.json",
-    "device_info_file": "device_info.json"
+    "device_info_file": "device_info_test.json"
 }
