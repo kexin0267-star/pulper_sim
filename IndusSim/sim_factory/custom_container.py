@@ -1,10 +1,14 @@
+import datetime
 
 import simpy
 from simpy.resources.container import Container, ContainerGet,ContainerPut
 from typing import Optional
 from decimal import Decimal
-from .commons import to_decimal, LEVEL_QUANT
 
+from IndusSim.common.paths import today_start
+from .commons import to_decimal, LEVEL_QUANT
+from .logger import log
+from IndusSim.sim_factory.sim_time import SimTime
 
 
 class MinLevelContainer(Container):
@@ -14,12 +18,14 @@ class MinLevelContainer(Container):
                  init: Decimal=Decimal(0.0),
                  min_level: Decimal=Decimal(0.0),
                  pending_inflow: Decimal=Decimal(0.0),
-                 use_pending: bool = False):
+                 use_pending: bool = False,
+                 id:str = ''):
         capacity = to_decimal(capacity)
         init = to_decimal(init)
         min_level = to_decimal(min_level)
 
         super().__init__(env, capacity=capacity, init=init)
+        self.id = id
         self.min_level = min_level
         self.pending_inflow = pending_inflow
         self.pending_in_flow_times = []
@@ -58,6 +64,8 @@ class MinLevelContainer(Container):
             self._level = self._level.quantize(LEVEL_QUANT)
             if self.use_pending:
                 self.release_inflow(event.amount)
+            current_time = SimTime(today_start + datetime.timedelta(seconds=self._env.now))
+            log(f'{[current_time]} {self.id} put {event.amount}, new level: {self._level}')
             event.succeed()
             return True
         else:
@@ -70,6 +78,8 @@ class MinLevelContainer(Container):
             # 如果你希望 level 永远是“干净的几位小数”，可以在这里 round / quantize 一下
             # 比如：self._level = self._level.quantize(Decimal('0.0001'))
             self._level = self._level.quantize(LEVEL_QUANT)
+            current_time = SimTime(today_start + datetime.timedelta(seconds=self._env.now))
+            log(f'{[current_time]} {self.id} get {event.amount}, new level: {self._level}')
             event.succeed()
             return True
         else:

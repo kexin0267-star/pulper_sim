@@ -1,5 +1,4 @@
-﻿
-
+﻿import datetime
 from pathlib import Path
 from typing import Optional, Iterable
 
@@ -65,5 +64,7 @@ def find_project_root(
 
 
 PULP_BASE_DIR = find_project_root(project_name='IndusSim')
+today = datetime.date.today()
+today_start = datetime.datetime.combine(today, datetime.time(0, 0, 0))
 if __name__ == "__main__":
     print("Project root:", PULP_BASE_DIR)

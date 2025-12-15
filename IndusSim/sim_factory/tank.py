@@ -34,7 +34,8 @@ class Tank(FluidContainer):
                                            init=config.init_volume,
                                            min_level=self.minimum_level_volume,
                                            pending_inflow = to_decimal(ZERO),
-                                           use_pending=True)
+                                           use_pending=True,
+                                           id = self.id.value)
 
         # how much volume has been "reserved" by in-flight put() operations
         self.pending_inflow: Decimal = to_decimal(0.0)
@@ -70,12 +71,12 @@ class Tank(FluidContainer):
 
         yield source.container.get(volume)
 
-        current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Tank {source_id} success to GET {volume}  m³ source current level {source.container.level}.")
+        source_time = self.sim_settings.get_current_time(self.env.now)
+        #log(f"[{current_time}] Tank {source_id} success to GET {volume}  m³ source current level {source.container.level}.")
         if self.tank_recorder.record_put_get:
             self.tank_recorder.record(source.id, self.id, 'get',
                                       volume,
-                                      current_time,
+                                      source_time,
                                       source.container.capacity,
                                       source.container.min_level,
                                       expected_level_after_get,
@@ -83,11 +84,11 @@ class Tank(FluidContainer):
                                       source.capacity)
         yield self.env.timeout(flow_dealy)
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Tank {self.id} plan to put  {volume}  m³ current level {self.container.level}.")
+        log(f"[{current_time}] Tank {self.id} plan to put  {volume}  m³ current level {self.container.level} from {source_id} {source_time} .")
         level_after = self.container.level + volume
         yield self.container.put(volume)
         current_time = self.sim_settings.get_current_time(self.env.now)
-        log(f"[{current_time}] Tank {self.id} success to put  {volume}  m³ current level {self.container.level}.")
+        #log(f"[{current_time}] Tank {self.id} success to put  {volume}  m³ current level {self.container.level}.")
         # add tank recorder
         if self.tank_recorder.record_put_get:
             self.tank_recorder.record(self.id,
@@ -203,7 +204,7 @@ class Tank(FluidContainer):
                     current_time = self.sim_settings.get_current_time(self.env.now)
                     log(
                         f"[{current_time}] Tank {self.id} plan to get {volume_to_put:.3f} m³ "
-                        f"plan to send to tank {tank.id} (level={tank.container.level} free={free_capacity:.3f} m³, pending flow {tank.pending_inflow} {tank.container.pending_in_flow_times} "
+                        f"plan to send to tank {tank.id} (level={tank.container.level} free={free_capacity:.3f} m³, pending flow {tank.container.pending_inflow} {tank.container.pending_in_flow_times} "
                         f"source tank {self.id} level={self.container.level:.3f} m³)."
                     )
                     # fire and forget. no need to block

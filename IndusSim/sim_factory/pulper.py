@@ -92,6 +92,7 @@ class Pulper(FluidContainer):
             min_level=ZERO,  # Pulper 暂时不设下限
             pending_inflow=ZERO,
             use_pending=False,  # 目前 pulper 没有 inflight inflow 的需求
+            id = self.id.value
         )
         self.set_container(container) # initialize container
 

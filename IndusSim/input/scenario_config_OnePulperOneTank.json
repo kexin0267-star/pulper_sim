@@ -1,9 +1,9 @@
 {
   "pulper_runs": [
     {
-      "pulper_id": "CQSJ1",
+      "pulper_id": "DQSJ",
       "start": "00:00:00",
-      "routing_plan": "plan_cqmq1_cqmh1",
+      "routing_plan": "plan_both_dqmh",
       "process_time": 900
     }
   ]

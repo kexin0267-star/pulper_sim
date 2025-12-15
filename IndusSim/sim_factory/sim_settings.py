@@ -15,7 +15,7 @@ from .commons import (
 from .sim_time import SimTime
 from .data_loader import ConfigLoader, time_loader
 from .logger import log
-
+from IndusSim.common.paths import today_start
 
 class SimSetting:
     def __init__(self, sim_start_time=None, sim_end_time=None, device_info_file='device_info.json'):
@@ -24,9 +24,9 @@ class SimSetting:
 
         :param sim_start_time: datetime.datetime object representing the simulation start time
         """
-        today = datetime.date.today()
+
         if sim_start_time is None:
-            today_start = datetime.datetime.combine(today, datetime.time(0, 0, 0))
+
             self.sim_start_time = SimTime(today_start)
 
             default_end = self.sim_start_time.time_value + datetime.timedelta(days=1)
@@ -76,56 +76,6 @@ class SimSetting:
             if scenario.name == scenario_value or scenario.value == scenario_value:
                 return scenario
         raise ValueError(f"Unknown scenario value: {scenario_value}")
-
-    def load_scenario(self, scenario_config: ScenarioConfig):
-
-        self.scenario_value = scenario_config.scenario_name
-        self.start_link_time = scenario_config.start_link_time
-
-        self.pulper_configs = []
-        self.tank_configs = []
-
-        self.scenario_links = getattr(scenario_config, "links", []) or []
-
-        # --- expand pulpers ---
-        for p in scenario_config.pulpers:
-            for i in range(p.count):
-                device_id = f"{p.device_id_prefix}{i+1}"
-                sample_start = self.sim_start_time.get_time_by_offset(offset=120)
-                sample_end = sample_start.get_time_by_offset(offset=p.process_time)
-
-                self.pulper_configs.append(
-                    PulperConfig(
-                        device_id=device_id,
-                        shifts=[(sample_start, sample_end)],
-                        dry_weights=[2],
-                        process_time=p.process_time,
-                        capacity=p.capacity,
-                        power=p.power,
-                        cool_down_time=150
-                    )
-                )
-
-        for t in scenario_config.tanks:
-            position = TankPosition(t.position)
-
-            for i in range(t.count):
-                device_id = f"{t.device_id_prefix}{i + 1}"
-
-                self.tank_configs.append(
-                    TankConfig(
-                        device_id=device_id,
-                        capacity=t.capacity,
-                        in_flow_rate=t.in_flow_rate,
-                        out_flow_rate=t.out_flow_rate,
-                        init_volume=t.init_volume,
-                        tank_position=position,
-                        machine_count=MachineCount.ONE if len(scenario_config.pulpers) == 1 else MachineCount.TWO,
-                        min_level=t.min_level,
-                        max_level=t.max_level
-                    )
-                )
-        self.pipe_flow_dt = 1.0
 
     def show_info(self):
             """

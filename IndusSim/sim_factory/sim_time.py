@@ -66,4 +66,4 @@ class SimTime:
         return self.time_value.strftime("%Y-%m-%d %H:%M:%S")
 
     def __repr__(self):
-        return f"SimTime({self.time_value.strftime('%Y-%m-%d %H:%M:%S')})"
+        return f"({self.time_value.strftime('%Y-%m-%d %H:%M:%S')})"

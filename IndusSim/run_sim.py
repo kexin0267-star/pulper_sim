@@ -18,7 +18,8 @@ def main():
     sim = SimManager(setting)
 
     ONE_DAY = 24 * 60 * 60  # seconds in one day
-    sim.run(until=ONE_DAY)
+    twenty_mins = 20 * 60  # seconds in twenty minutes
+    sim.run(until=twenty_mins)
     sim.show_info()
     print("Finished IndusSim simulation.")
     end_time = time.time()
