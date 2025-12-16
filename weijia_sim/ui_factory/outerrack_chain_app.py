@@ -168,22 +168,43 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_run, "运行仿真")
         self.tabs.addTab(self.tab_result, "结果表格")
 
+        self._bound_upper_min = None
+        self._bound_upper_cap = None
+        self._bound_total_slots = None
+
         # init load default
         self._load_from_input_dir(self.current_scenario_name)
 
+    # ---------- Tabs ----------
     # ---------- Tabs ----------
     def _build_sim_tab(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
 
-        # 上面：动画画布
+        # ✅ 顶部：summary（会在 _render_frame 里实时更新）
+        self.sim_summary = QLabel("upper=0  lower=0  upper_bound=[?, ?]  slots=?")
+        layout.addWidget(self.sim_summary)
+
+        # ✅ 上面：动画画布
         self.rack_view = RackSlotsWidget(total_slots=10)
+
+        # ✅ 把 scenario 的 upper bound 先塞进去（如果还没加载 scenario，就显示 ?）
+        umin = getattr(self, "_bound_upper_min", None)
+        umax = getattr(self, "_bound_upper_cap", None)
+        if hasattr(self.rack_view, "set_upper_bound"):
+            self.rack_view.set_upper_bound(umin, umax)
+
         layout.addWidget(self.rack_view)
 
+        # 下面：播放控件
         # 下面：播放控件
         row = QHBoxLayout()
         self.btn_play = QPushButton("Play")
         self.btn_pause = QPushButton("Pause")
+        self.btn_step = QPushButton("Step")
+        self.btn_stop = QPushButton("Stop")
+        self.btn_reset = QPushButton("Reset")
+
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setMinimum(0)
         self.slider.setMaximum(0)
@@ -191,9 +212,25 @@ class MainWindow(QMainWindow):
 
         row.addWidget(self.btn_play)
         row.addWidget(self.btn_pause)
+        row.addWidget(self.btn_step)
+        row.addWidget(self.btn_stop)
+        row.addWidget(self.btn_reset)
         row.addWidget(self.slider, 1)
         row.addWidget(self.lbl)
         layout.addLayout(row)
+
+        # timer 播放
+        self._play_timer = QTimer(self)
+        self._play_timer.setInterval(120)
+        self._play_timer.timeout.connect(self._on_tick)
+
+        self.btn_play.clicked.connect(self._on_play)
+        self.btn_pause.clicked.connect(self._on_pause)
+        self.btn_step.clicked.connect(self._on_step)
+        self.btn_stop.clicked.connect(self._on_stop)
+        self.btn_reset.clicked.connect(self._on_reset)
+
+        self.slider.valueChanged.connect(self._on_slider)
 
         # timer 播放
         self._play_timer = QTimer(self)
@@ -314,6 +351,14 @@ class MainWindow(QMainWindow):
         self._set_json_editor(raw)
         self._append_log(f"Loaded scenario from input/: {scenario.name}")
 
+        self._bound_upper_min = scenario.rack_cfg.upper_min
+        self._bound_upper_cap = scenario.rack_cfg.upper_cap
+        self._bound_total_slots = scenario.rack_cfg.total_slots
+
+        # 如果你的 RackSlotsWidget 支持 set_upper_bound
+        if hasattr(self.rack_view, "set_upper_bound"):
+            self.rack_view.set_upper_bound(self._bound_upper_min, self._bound_upper_cap)
+
     # ---------- Actions ----------
     def on_load_input(self):
         name = self.scenario_name_edit.text().strip() or "scenario_001"
@@ -342,6 +387,12 @@ class MainWindow(QMainWindow):
             self.current_path = path
             self.current_scenario_name = name
             self._append_log(f"Saved to: {path}")
+
+            self._bound_upper_min = int(raw["rack"]["upper_min"])
+            self._bound_upper_cap = int(raw["rack"]["upper_cap"])
+            self._bound_total_slots = int(raw["rack"]["total_slots"])
+            if hasattr(self.rack_view, "set_upper_bound"):
+                self.rack_view.set_upper_bound(self._bound_upper_min, self._bound_upper_cap)
         except Exception as e:
             QMessageBox.critical(self, "保存失败", str(e))
 
@@ -353,6 +404,11 @@ class MainWindow(QMainWindow):
             with open(path, "r", encoding="utf-8") as f:
                 raw = json.load(f)
             validate_raw(raw)
+            self._bound_upper_min = int(raw["rack"]["upper_min"])
+            self._bound_upper_cap = int(raw["rack"]["upper_cap"])
+            self._bound_total_slots = int(raw["rack"]["total_slots"])
+            if hasattr(self.rack_view, "set_upper_bound"):
+                self.rack_view.set_upper_bound(self._bound_upper_min, self._bound_upper_cap)
             self.current_path = path
             self._set_json_editor(raw)
             self._append_log(f"Opened: {path}")
@@ -507,6 +563,13 @@ class MainWindow(QMainWindow):
 
         self.rack_view.set_total_slots(total)
         self.rack_view.set_state(upper_level=upper, lower_level=lower)
+        umin = self._bound_upper_min
+        ucap = self._bound_upper_cap
+        bound_txt = f"[{umin}, {ucap}]" if (umin is not None and ucap is not None) else "[?, ?]"
+
+        self.sim_summary.setText(
+            f"upper={upper}  lower={lower}  upper_bound={bound_txt}  slots={total}"
+        )
 
         self.lbl.setText(f"t={ts}")
         self.slider.blockSignals(True)
@@ -528,6 +591,42 @@ class MainWindow(QMainWindow):
             self._play_timer.stop()
 
         self._render_frame(self._sim_index)
+
+    def _on_play(self):
+        if self._sim_df is None or len(self._sim_df) == 0:
+            return
+        self._play_timer.start()
+
+    def _on_pause(self):
+        self._play_timer.stop()
+
+    def _on_step(self):
+        """前进一步（不自动播放）"""
+        self._play_timer.stop()
+        if self._sim_df is None or len(self._sim_df) == 0:
+            return
+        self._sim_index = min(self._sim_index + 1, len(self._sim_df) - 1)
+        self._render_frame(self._sim_index)
+
+    def _on_stop(self):
+        """停止并停在当前帧（不回到起点）"""
+        self._play_timer.stop()
+
+    def _on_reset(self):
+        """停止并回到第 0 帧"""
+        self._play_timer.stop()
+        if self._sim_df is None or len(self._sim_df) == 0:
+            # 没数据时也把 UI 复位一下
+            self._sim_index = 0
+            self.slider.blockSignals(True)
+            self.slider.setValue(0)
+            self.slider.blockSignals(False)
+            self.lbl.setText("t=0")
+            return
+
+        self._sim_index = 0
+        self._render_frame(0)
+
 
 def main():
     app = QApplication([])
