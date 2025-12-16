@@ -7,7 +7,7 @@ items list and returns the selected item, rather than a filter function.
 from typing import TYPE_CHECKING, Any, Callable, Optional, Union
 
 from simpy.core import BoundClass, Environment
-from .logger import log
+from IndusSim.sim_factory.logger import log
 from simpy.resources.store import Store, StoreGet, StorePut
 
 class CustomStoreGet(StoreGet):
