@@ -325,7 +325,7 @@ def main():
                                       key="sch_plan")
             r2c1, r2c2 = st.columns(2)
             task_start_time = r2c1.time_input(f"{tr('Start Time')}", start_time)
-            task_duration = r2c2.number_input(f"{tr('Duration (mins)')}", 30, 480, 60, step=10)
+            task_duration = r2c2.number_input(f"{tr('Duration (mins)')}", 10, 480, 60, step=10)
 
             st.markdown("---")
             if st.button("🚀 " + tr("Dispatch Task"), use_container_width=True, type="primary"):
