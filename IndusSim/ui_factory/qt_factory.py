@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QComboBox,
     QSlider,
-    QWidget,
+    QWidget, QLineEdit,
 )
 
 
@@ -190,3 +190,32 @@ def create_info_group(
     layout.addWidget(label_summary)
 
     return group, label_status, label_summary
+
+
+
+def create_time_filter_group_new(parent, on_start_text_apply, on_end_changed):
+        time_group = QGroupBox("3. Time / Frame Filter", parent)
+        tl = QVBoxLayout(time_group)
+
+        # Start: line edit
+        row1 = QHBoxLayout()
+        row1.addWidget(QLabel("Start (HH:MM:SS):", parent))
+        start_edit = QLineEdit(parent)
+        start_edit.setText("00:00:00")  # ✅ default
+        start_edit.editingFinished.connect(on_start_text_apply)  # ✅ 输入完回车/失焦触发
+        row1.addWidget(start_edit, 1)
+        tl.addLayout(row1)
+
+        # End: slider
+        row2 = QHBoxLayout()
+        row2.addWidget(QLabel("End (frame):", parent))
+        end_slider = QSlider(Qt.Orientation.Horizontal, parent)
+        end_slider.setEnabled(False)
+        end_slider.valueChanged.connect(on_end_changed)
+        row2.addWidget(end_slider, 1)
+        tl.addLayout(row2)
+
+        label_time_range = QLabel("Range: [N/A → N/A]", parent)
+        tl.addWidget(label_time_range)
+
+        return time_group, start_edit, end_slider, label_time_range

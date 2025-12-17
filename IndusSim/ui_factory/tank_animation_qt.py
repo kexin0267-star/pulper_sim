@@ -24,9 +24,10 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QAbstractItemView,
-    QProgressDialog,
+    QProgressDialog, QSlider, QLineEdit,
 )
 
+from IndusSim.ui_factory.qt_factory import create_time_filter_group_new
 from animation_data import TankAnimationData, FrameData
 from qt_factory import (
     create_file_group,
@@ -268,16 +269,12 @@ class MainWindow(QMainWindow):
         self.btn_reset = playback_widgets["btn_reset"]
 
         # 3. Time / Frame Filter
-        (
-            time_group,
-            self.slider_start,
-            self.slider_end,
-            self.label_time_range,
-        ) = create_time_filter_group(
+        (time_group, self.edit_start, self.slider_end, self.label_time_range) = create_time_filter_group_new(
             self,
-            on_start_changed=self.on_start_slider_changed,
+            on_start_text_apply=self.on_start_text_apply,
             on_end_changed=self.on_end_slider_changed,
         )
+
         sidebar_layout.addWidget(time_group)
 
         # 4. Device Filter (multiple tank_id)
@@ -347,6 +344,58 @@ class MainWindow(QMainWindow):
 
         root_layout.addWidget(splitter)
 
+    def on_start_text_apply(self):
+        if not self.data or len(self.data.frames) == 0:
+            return
+
+        text = self.edit_start.text().strip()
+
+        # 支持 "HH:MM:SS" / "MM:SS" / "SS"
+        parts = text.split(":")
+        try:
+            if len(parts) == 3:
+                h, m, s = [int(x) for x in parts]
+                target_sec = h * 3600 + m * 60 + s
+            elif len(parts) == 2:
+                m, s = [int(x) for x in parts]
+                target_sec = m * 60 + s
+            elif len(parts) == 1:
+                target_sec = int(parts[0])
+            else:
+                raise ValueError
+        except Exception:
+            self.label_status.setText(f"Invalid start time: '{text}' (use HH:MM:SS)")
+            return
+
+        # 找到最接近该秒数的 frame（按 sim_time）
+        best_i = 0
+        best_d = float("inf")
+        for i, f in enumerate(self.data.frames):
+            d = abs(float(f.sim_time) - float(target_sec))
+            if d < best_d:
+                best_d = d
+                best_i = i
+
+        self.start_index = best_i
+
+        # 保证 start <= end
+        if self.start_index > self.end_index:
+            self.end_index = self.start_index
+            self.slider_end.blockSignals(True)
+            self.slider_end.setValue(self.end_index)
+            self.slider_end.blockSignals(False)
+
+        self.current_index = self.start_index
+        self._update_frame()
+        self._apply_table_filter()
+
+    def _sec_to_hms(self, sec: int) -> str:
+        sec = int(sec)
+        h = sec // 3600
+        m = (sec % 3600) // 60
+        s = sec % 60
+        return f"{h:02d}:{m:02d}:{s:02d}"
+
     # ---------- 文件加载 ----------
     def open_csv(self):
         from IndusSim.common.paths import PULP_BASE_DIR
@@ -403,11 +452,11 @@ class MainWindow(QMainWindow):
             self._update_frame()
             self.anim_widget.apply_auto_range()
 
-            self.slider_start.setRange(0, total - 1)
+
             self.slider_end.setRange(0, total - 1)
-            self.slider_start.setValue(self.start_index)
+
             self.slider_end.setValue(self.end_index)
-            self.slider_start.setEnabled(True)
+
             self.slider_end.setEnabled(True)
 
             # 更新 max_frames 显示为当前帧数（方便查看）
@@ -465,6 +514,15 @@ class MainWindow(QMainWindow):
             self.list_device_ids.blockSignals(False)
 
             self.selected_device_ids = device_ids if device_ids else None
+
+            # ===== Start filter: use min value but >= 00:00:14 =====
+            DEFAULT_START_SEC = 14
+
+            min_sec = int(float(self.data.frames[0].sim_time))
+            start_sec = max(min_sec, DEFAULT_START_SEC)
+
+            self.edit_start.setText(self._sec_to_hms(start_sec))
+            self.on_start_text_apply()
 
             # 初次应用过滤并展示表格
             self._apply_table_filter()
