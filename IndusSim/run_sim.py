@@ -11,7 +11,7 @@ def main():
     start_time = time.time()
     scenario = Scenario.TwoPulperOneTank
     scenario_value = scenario.value
-    setting = SimSetting(device_info_file='device_info_test.json')
+    setting = SimSetting(device_info_file='device_info_1.json')
 
 
     get_logger(filename=scenario_value)

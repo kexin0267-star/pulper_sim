@@ -5,6 +5,9 @@ class PulperID(str, Enum):
     CQSJ1 = "CQSJ1"
     CQSJ2 = "CQSJ2"
     DQSJ = "DQSJ"
+    CQSJ = "CQSJ"
+    CDSJ = "CDSJ"
+    DSSJ = 'DSSJ'
 
 
 class TankID(str, Enum):
