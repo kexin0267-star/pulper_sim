@@ -60,7 +60,8 @@ class SimSetting:
 
         self.registry = ScenarioDeviceRegistry(self.cfg.device_info_path, self.cfg.scenario_path)
         self.scenario_value = self.cfg.scenario_name
-        self.start_link_time = 900
+        earliest_finish = self.registry.get_earliest_pulper_finish_time()
+        self.start_default_link_offfset = earliest_finish - self.sim_start_time
         self.pipe_flow_dt = 1.0
 
     def map_scenario_value_to_enum(self, scenario_value):

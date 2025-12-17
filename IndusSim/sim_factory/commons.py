@@ -156,6 +156,16 @@ class CurrentSimConfig:
     def device_info_path(self) -> str:
         return os.path.join(PULP_BASE_DIR, "input", self.device_info_file)
 
+
+@dataclass(frozen=True)
+class PulperFinishInfo:
+    pulper_id: PulperID
+    start: SimTime
+    process_time: int
+    finish: SimTime
+    routing_plan: RoutingPlanID
+
+
 def load_current_sim_config(path: str = None) -> CurrentSimConfig:
     """
     Load current_sim.json into a strongly typed dataclass object.
@@ -466,55 +476,36 @@ class ScenarioDeviceRegistry:
 
         return results
 
+    def get_earliest_pulper_finish_info(
+            self,
+            pulper_id: Optional[PulperID] = None,
+    ) -> PulperFinishInfo:
+        """
+        Return the earliest finish among all pulper runs (or a specific pulper).
+        finish = start + process_time (seconds)
+        """
+        runs = self.get_pulper_runs(pulper_id) if pulper_id else self.get_pulper_runs()
+        if not runs:
+            raise ValueError(f"No pulper runs found (pulper_id={pulper_id})")
 
-def load_scenario_config_from_json(path: str) -> ScenarioConfig:
-    with open(path, "r", encoding="utf-8") as f:
-        raw = json.load(f)
+        best: Optional[PulperFinishInfo] = None
+        for r in runs:
+            finish = r.start.get_time_by_offset(offset=r.process_time)
+            info = PulperFinishInfo(
+                pulper_id=r.pulper_id,
+                start=r.start,
+                process_time=r.process_time,
+                finish=finish,
+                routing_plan=r.routing_plan,
+            )
+            if best is None or info.finish < best.finish:
+                best = info
 
-    pulpers = [
-        PulperParams(
-            device_id_prefix=p["device_id_prefix"],
-            count=p["count"],
-            process_time=p["process_time"],
-            capacity=Decimal(str(p["capacity"])),
-            power=Decimal(str(p["power"]))
-        )
-        for p in raw.get("pulpers", [])
-    ]
+        return best
 
-    tanks = [
-        TankParams(
-            position=t["position"],
-            device_id_prefix=t["device_id_prefix"],
-            count=t["count"],
-            capacity=Decimal(str(t["capacity"])),
-            in_flow_rate=Decimal(str(t["in_flow_rate"])),
-            out_flow_rate=Decimal(str(t["out_flow_rate"])),
-            min_level=Decimal(str(t.get("min_level", 0.0))),
-            max_level=Decimal(str(t.get("max_level", 1.0))),
-            init_volume=Decimal(str(t.get("init_volume", 0.0)))
-        )
-        for t in raw.get("tanks", [])
-    ]
-
-    links = [
-        LinkConfig(
-            from_id=link["from"],
-            to_id=link["to"],
-            flow_rate=Decimal(str(link.get("flow_rate", 0))),
-            flow_delay=Decimal(str(link.get("flow_delay", 0)))
-        )
-        for link in raw.get("links", [])
-    ]
-
-    return ScenarioConfig(
-        scenario_name=raw["scenario_name"],
-        pulpers=pulpers,
-        tanks=tanks,
-        links=links,
-    )
-
-
+    def get_earliest_pulper_finish_time(self, pulper_id: Optional[PulperID] = None) -> SimTime:
+        """Convenience: just the SimTime finish."""
+        return self.get_earliest_pulper_finish_info(pulper_id).finish
 
 class TankRecorder:
     def __init__(self):
@@ -623,8 +614,9 @@ if __name__ == "__main__":
     print("Unique Pulpers in scenario:", [p.value for p in registry.get_unique_pulper_ids()])
     print("Unique Tanks in scenario:  ", [t.value for t in registry.get_unique_tank_ids()])
     print("Unique Links in scenario:  ", [l.value for l in registry.get_link_ids()])
-    print("Neighbors of CQMQ1:", registry.get_linked_container_ids("CQMQ1"))
-    print("Neighbors of CQSJ1:", registry.get_linked_container_ids("CQSJ1"))
 
-    pulper_param_example = registry.get_pulper_params_grouped(PulperID.CQSJ1)
-    print("PulperParams for CQSJ1:", pulper_param_example)
+    info = registry.get_earliest_pulper_finish_info()
+    print(info.pulper_id, info.start, info.process_time, info.finish)
+
+    t0 = registry.get_earliest_pulper_finish_time()
+    print("earliest finish:", t0)

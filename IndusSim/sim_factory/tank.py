@@ -323,7 +323,7 @@ class Tank(FluidContainer):
         """
         Wait until start_link_time, then start the continuous get loop.
         """
-        yield self.env.timeout(self.sim_settings.start_link_time)
+        yield self.env.timeout(self.sim_settings.start_default_link_offfset)
         self.get()
 
     def __str__(self):
