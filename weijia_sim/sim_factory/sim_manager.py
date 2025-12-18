@@ -5,11 +5,11 @@ from typing import Optional
 
 
 from weijia_sim.common.config_loader import load_scenario
-from weijia_sim.sim_factory.inner_rack import InnerRack
+from weijia_sim.sim_factory.inner_rack import RotatingRack
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
-from weijia_sim.sim_factory.logger import get_logger
+from weijia_sim.sim_factory.logger import get_logger, log
 from weijia_sim.common.data_config import (
     OuterRackConfig,
     InnerRackConfig,
@@ -42,7 +42,7 @@ class SimManager:
         # 1️⃣ OuterRack
         self.outer_rack = OuterRack(self.env, outer_rack_cfg)
 
-        self.inner_rack = InnerRack(self.env, inner_rack_cfg, outer_rack=self.outer_rack)
+        self.inner_rack = RotatingRack(self.env, inner_rack_cfg, outer_rack=self.outer_rack)
 
 
         # 2️⃣ FolderMachine（init 即启动）
@@ -74,12 +74,13 @@ class SimManager:
 
     def setup_process(self):
         """设置仿真过程（可选）"""
-        #self.folder.start_making()
+        self.folder.start_making()
         self.inner_rack.setup()
         self.monitor.start()
 
     def save_info(self):
         self.monitor.save_csv_per_target()
+        log(self.folder.made_history)
 
 if __name__ == "__main__":
     # 1️⃣ load from input/

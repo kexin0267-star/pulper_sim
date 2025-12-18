@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Optional, Any, List
 
 import simpy
 
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from IndusSim.sim_factory.logger import log  # 你项目里已有的 logger :contentReference[oaicite:2]{index=2}
 from weijia_sim.common.data_config import FolderMachineConfig
-
 
 
 class FolderMachine:
@@ -25,15 +24,18 @@ class FolderMachine:
 
         self._i = cfg.start_index
         self._running = True
+        # 列式存储，便于 pandas.DataFrame(self.made_history)
+        self.made_history: dict[str, list] = {"sim_time": [], "item": []}
 
     def start_making(self):
-        self.proc = self.env.process(self._run())
+        if self.cfg.interval > 0:
+            self.proc = self.env.process(self._run())
 
     def stop(self) -> None:
         self._running = False
 
     def _make_paper(self, i: int) -> str:
-        return f"paper_in_{i}"
+        return f"paper_{i}"
 
     def _run(self):
         while self._running:
@@ -41,8 +43,17 @@ class FolderMachine:
 
             paper = self._make_paper(self._i)
             yield self.rack.put(paper)
+            self.record_made(paper)
             self._i += 1
 
             # debug log
             snap = self.rack.snapshot()
-            log(f"[{self.env.now:4.1f}] {self.cfg.name} PUT {paper}, upper={snap['upper']} lower={snap['lower']} total={snap['total']}")
+            log(f"[{self.env.now:4.1f}] {self.cfg.name} PUT {paper}, "
+                f"upper={snap['upper_level']} lower={snap['lower_level']} total={snap['total']}")
+
+
+    def record_made(self, item: Any) -> None:
+        """在产出 item 的那一刻调用，记录 env.now 时间戳。"""
+        self.made_history["sim_time"].append(float(self.env.now))
+        self.made_history["item"].append(item)
+

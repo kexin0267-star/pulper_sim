@@ -42,7 +42,7 @@ class Slot:
         return self.__str__()
 
 
-class InnerRack:
+class RotatingRack:
     def __init__(
         self,
         env: simpy.Environment,
@@ -137,7 +137,7 @@ if __name__ == "__main__":
         rotate_interval=1.0,
     )
 
-    inner_rack = InnerRack(env, cfg)
+    inner_rack = RotatingRack(env, cfg)
     inner_rack.setup()
 
     print(inner_rack)
