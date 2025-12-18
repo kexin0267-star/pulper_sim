@@ -34,7 +34,7 @@ def _apply_column_hints(df: pd.DataFrame, hints: list[str]) -> pd.DataFrame:
     return df[keep] if keep else df
 
 
-def _render_tab(title: str, filename: str, hints: list[str]):
+def _render_tab(title: str, filename: str):
     df = _load_csv_if_exists(filename)
 
     if df.empty:
@@ -62,11 +62,9 @@ def _render_tab(title: str, filename: str, hints: list[str]):
         )
         df = df[df["sim_time"].between(t0, t1)]
 
-    # ✅ tab 已经决定 outer/inner：直接按 hints 裁剪列
-    view_df = _apply_column_hints(df, hints)
 
     st.subheader("📋 Records")
-    sf.dataframe(view_df, height=650, use_container_width=True)
+    sf.dataframe(df, height=650, use_container_width=True)
 
 
 def render():
@@ -77,15 +75,13 @@ def render():
     with tabs[0]:
         _render_tab(
             title="Inner Rack",
-            filename="monitor_inner_rack.csv",
-            hints=getattr(sf, "INNER_COLUMN_HINTS", []),
+            filename="monitor_inner_rack.csv"
         )
 
     with tabs[1]:
         _render_tab(
             title="Outer Rack",
-            filename="monitor_outer_rack.csv",
-            hints=getattr(sf, "OUTER_COLUMN_HINTS", []),
+            filename="monitor_outer_rack.csv"
         )
 
 

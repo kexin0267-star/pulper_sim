@@ -119,8 +119,8 @@ class OuterRack:
         assert self.lower_min <= self.lower_level <= self.lower_max
 
         return {
-            "upper": self.upper_level,
-            "lower": self.lower_level,
+            "upper_level": self.upper_level,
+            "lower_level": self.lower_level,
             "total": self.upper_level + self.lower_level,
             "upper_min": self.cfg.upper_min,
             "upper_cap": self.store.capacity,
