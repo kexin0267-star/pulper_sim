@@ -52,14 +52,24 @@ class SimMonitor:
     def _run(self):
         yield self.env.timeout(self.cfg.offset)
         while self._running:
-            yield self.env.timeout(self.cfg.interval)
+
             ts = float(self.env.now)  # ✅ 统一 timestamp
 
             for name, obj in self.targets.items():
                 snap = obj.snapshot()
 
-                rec = {"timestamp": ts, "target": name, **snap}  # ✅ 扁平化、可直接 DataFrame
-                self.records.append(rec)
+                if isinstance(snap, list):
+                    for row in snap:
+                        rec = {
+                            "sim_time": ts,
+                            "target": name,
+                            **row,
+                        }
+                        self.records.append(rec)
+                else:
+                    rec = {"sim_time": ts, "target": name, **snap}
+                    self.records.append(rec)
 
                 if self.cfg.enable_log:
                     self.log_fn(f"[{ts:6.1f}] {self.cfg.name} {name}: {snap}")
+            yield self.env.timeout(self.cfg.interval)

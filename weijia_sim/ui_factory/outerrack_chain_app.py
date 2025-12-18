@@ -115,7 +115,7 @@ def run_simulation(scenario_name: str, raw: Dict[str, Any], log_fn=print) -> pd.
 
     log_fn(f"Running scenario={scenario_name} ...")
     manager = SimManager(
-        rack_cfg=rack_cfg,
+        outer_rack_cfg=rack_cfg,
         folder_cfg=folder_cfg,
         monitor_cfg=monitor_cfg,
         manager_cfg=manager_cfg,
@@ -343,7 +343,7 @@ class MainWindow(QMainWindow):
         scenario = load_scenario(name)  # 你已有函数：input/xxx.json -> dataclass
         # dataclass -> dict -> editor
         raw = {
-            "rack": asdict(scenario.rack_cfg),
+            "rack": asdict(scenario.outer_rack_cfg),
             "folder_machine": asdict(scenario.folder_cfg),
         }
         self.current_scenario_name = scenario.name
@@ -351,9 +351,9 @@ class MainWindow(QMainWindow):
         self._set_json_editor(raw)
         self._append_log(f"Loaded scenario from input/: {scenario.name}")
 
-        self._bound_upper_min = scenario.rack_cfg.upper_min
-        self._bound_upper_cap = scenario.rack_cfg.upper_cap
-        self._bound_total_slots = scenario.rack_cfg.total_slots
+        self._bound_upper_min = scenario.outer_rack_cfg.upper_min
+        self._bound_upper_cap = scenario.outer_rack_cfg.upper_cap
+        self._bound_total_slots = scenario.outer_rack_cfg.total_slots
 
         # 如果你的 RackSlotsWidget 支持 set_upper_bound
         if hasattr(self.rack_view, "set_upper_bound"):

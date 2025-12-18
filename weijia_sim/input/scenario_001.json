@@ -1,9 +1,14 @@
 {
-  "rack": {
+  "outer_rack": {
     "total_slots": 10,
     "upper_min": 1,
     "upper_cap": 8,
     "init_upper": 2
+  },
+  "inner_rack": {
+    "total_slots": 5,
+    "drop_positions": [3],
+    "rotate_interval": 1.0
   },
   "folder_machine": {
     "interval": 1.0,

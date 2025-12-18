@@ -20,6 +20,18 @@ class OuterRackConfig:
     # 初始上链条纸条数（必须在 [upper_min, upper_max]）
     init_upper: int = 6  # 你 demo 是 10/5/8，建议默认别写 150
 
+from dataclasses import dataclass
+from typing import List
+
+@dataclass(frozen=True)
+class InnerRackConfig:
+    # 槽位总数（环形）
+    total_slots: int = 10
+
+    # 触发落料的位置索引（环形坐标）
+    drop_positions: List[int] = (3,)
+
+    rotate_interval: float = 1.0  # 每隔多少秒转动一次槽位
 
 
 @dataclass(frozen=True)

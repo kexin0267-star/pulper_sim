@@ -3,13 +3,16 @@ from __future__ import annotations
 import simpy
 from typing import Optional
 
+
 from weijia_sim.common.config_loader import load_scenario
+from weijia_sim.sim_factory.inner_rack import InnerRack
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
 
 from weijia_sim.common.data_config import (
     OuterRackConfig,
+    InnerRackConfig,
     FolderMachineConfig,
     SimMonitorConfig,
     SimManagerConfig,
@@ -24,7 +27,8 @@ class SimManager:
 
     def __init__(
         self,
-        rack_cfg: OuterRackConfig,
+        outer_rack_cfg: OuterRackConfig,
+        inner_rack_cfg: InnerRackConfig,
         folder_cfg: FolderMachineConfig,
         monitor_cfg: SimMonitorConfig,
         manager_cfg: Optional[SimManagerConfig] = None,
@@ -36,7 +40,10 @@ class SimManager:
         self.manager_cfg = manager_cfg or SimManagerConfig()
 
         # 1️⃣ OuterRack
-        self.outer_rack = OuterRack(self.env, rack_cfg)
+        self.outer_rack = OuterRack(self.env, outer_rack_cfg)
+
+        self.inner_rack = InnerRack(self.env, inner_rack_cfg)
+
 
         # 2️⃣ FolderMachine（init 即启动）
         self.folder = FolderMachine(
@@ -52,6 +59,7 @@ class SimManager:
             log_fn=self.log,
         )
         self.monitor.add_target("outer_rack", self.outer_rack)
+        self.monitor.add_target("inner_rack", self.inner_rack)
 
         self.setup_process()
 
@@ -66,7 +74,8 @@ class SimManager:
 
     def setup_process(self):
         """设置仿真过程（可选）"""
-        self.folder.start_making()
+        #self.folder.start_making()
+        self.inner_rack.setup()
         self.monitor.start()
 
     def save_info(self):
@@ -78,7 +87,8 @@ if __name__ == "__main__":
 
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
-        rack_cfg=scenario.rack_cfg,
+        outer_rack_cfg=scenario.outer_rack_cfg,
+        inner_rack_cfg=scenario.inner_rack_cfg,
         folder_cfg=scenario.folder_cfg,
         monitor_cfg=SimMonitorConfig(
             interval=1.0,
