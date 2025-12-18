@@ -79,7 +79,7 @@ class SimManager:
         self.monitor.start()
 
     def save_info(self):
-        self.monitor.to_csv()
+        self.monitor.save_csv_per_target()
 
 if __name__ == "__main__":
     # 1️⃣ load from input/

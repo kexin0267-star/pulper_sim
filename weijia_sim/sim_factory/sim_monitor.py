@@ -9,6 +9,7 @@ import simpy
 from weijia_sim.common.data_config import SimMonitorConfig
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
+
 class Snapshotable(Protocol):
     def snapshot(self) -> Dict[str, Any]: ...
 
@@ -20,12 +21,17 @@ class SimMonitor:
     log_fn: Callable[[str], None] = print
 
     targets: Dict[str, Snapshotable] = field(default_factory=dict)
-    records: List[Dict[str, Any]] = field(default_factory=list)
+
+    # ✅ 每个 target 单独存一份 records
+    records_by_target: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+
     proc: Optional[simpy.Process] = None
     _running: bool = True
 
     def add_target(self, name: str, obj: Snapshotable) -> None:
         self.targets[name] = obj
+        # ✅ 确保 bucket 存在
+        self.records_by_target.setdefault(name, [])
 
     def start(self) -> None:
         if self.proc is None:
@@ -34,42 +40,111 @@ class SimMonitor:
     def stop(self) -> None:
         self._running = False
 
-    def to_df(self) -> pd.DataFrame:
-        """需要 DataFrame 时再构建（更快更省内存/CPU）。"""
-        if not self.records:
-            return pd.DataFrame()
-        return pd.DataFrame(self.records)
+    # ----------------------------
+    # Data export
+    # ----------------------------
+    def to_df(self, target: Optional[str] = None) -> pd.DataFrame:
+        """
+        - target=None: 返回“拼在一起”的 df（不推荐用于展示列干净性）
+        - target='outer_rack': 只返回该 target 的 df（列一定干净）
+        """
+        if target is None:
+            # 拼接（列会 union），仅用于需要全局查看时
+            all_rows: List[Dict[str, Any]] = []
+            for rows in self.records_by_target.values():
+                all_rows.extend(rows)
+            return pd.DataFrame(all_rows) if all_rows else pd.DataFrame()
 
-    def to_csv(self, filename: Optional[str] = None) -> str:
-        """导出到 CSV 文件，返回文件路径。"""
-        if filename is None:
-            filename = f"{self.cfg.name}_monitor.csv"
-        filepath = os.path.join(WEIJIA_BASE_DIR, 'output', filename)
-        df = self.to_df()
-        df.to_csv(filepath, index=False)
-        return str(filepath)
+        rows = self.records_by_target.get(target, [])
+        return pd.DataFrame(rows) if rows else pd.DataFrame()
 
+    def to_csv(self, filename: Optional[str] = None, *, target: Optional[str] = None):
+        """
+        ✅ 默认：每个 target 输出一个 CSV（保证列不混）
+        - target=None: 输出多个文件，返回 {target: filepath}
+        - target='outer_rack': 只输出单个文件，返回 filepath
+        - 兼容：如果你显式传 filename + target != None，会用 filename
+        """
+        out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
+        os.makedirs(out_dir, exist_ok=True)
+
+        # 单 target 输出
+        if target is not None:
+            df = self.to_df(target=target)
+            if df.empty:
+                return ""
+
+            if filename is None:
+                filename = f"{self.cfg.name}__{target}_monitor.csv"
+            filepath = os.path.join(out_dir, filename)
+            df.to_csv(filepath, index=False)
+            return str(filepath)
+
+        # 多 target 输出（默认）
+        paths: Dict[str, str] = {}
+        for t in sorted(self.records_by_target.keys()):
+            df_t = self.to_df(target=t)
+            if df_t.empty:
+                continue
+            fname = f"{self.cfg.name}__{t}_monitor.csv"
+            fpath = os.path.join(out_dir, fname)
+            df_t.to_csv(fpath, index=False)
+            paths[t] = str(fpath)
+
+        return paths
+
+    def save_csv_per_target(self) -> dict[str, str]:
+        """
+        Loop over targets and save one CSV per target.
+        Each CSV only contains that target's own columns.
+        """
+        import os
+        import pandas as pd
+        from weijia_sim.common.paths import WEIJIA_BASE_DIR
+
+        out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
+        os.makedirs(out_dir, exist_ok=True)
+
+        paths: dict[str, str] = {}
+
+        for target, records in self.records_by_target.items():
+            if not records:
+                continue
+
+            df = pd.DataFrame(records)
+
+            filename = f"{self.cfg.name}_{target}.csv"
+            path = os.path.join(out_dir, filename)
+
+            df.to_csv(path, index=False)
+            paths[target] = path
+
+        return paths
+
+    # ----------------------------
+    # Monitor loop
+    # ----------------------------
     def _run(self):
         yield self.env.timeout(self.cfg.offset)
-        while self._running:
 
-            ts = float(self.env.now)  # ✅ 统一 timestamp
+        while self._running:
+            ts = float(self.env.now)
 
             for name, obj in self.targets.items():
                 snap = obj.snapshot()
 
+                bucket = self.records_by_target.setdefault(name, [])
+
+                # snapshot 可能是 list[dict]（比如 inner rack slots 展开）
                 if isinstance(snap, list):
                     for row in snap:
-                        rec = {
-                            "sim_time": ts,
-                            "target": name,
-                            **row,
-                        }
-                        self.records.append(rec)
+                        rec = {"sim_time": ts, "target": name, **row}
+                        bucket.append(rec)
                 else:
                     rec = {"sim_time": ts, "target": name, **snap}
-                    self.records.append(rec)
+                    bucket.append(rec)
 
                 if self.cfg.enable_log:
                     self.log_fn(f"[{ts:6.1f}] {self.cfg.name} {name}: {snap}")
+
             yield self.env.timeout(self.cfg.interval)

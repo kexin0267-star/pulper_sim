@@ -1,30 +1,23 @@
-# weijia_sim/ui_factory/pages/monitor_view.py
 import os
 import pandas as pd
 import streamlit as st
 
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
-
-# ✅ 你说的正确 import 方式（从 ui_factory 引）
-from weijia_sim.ui_factory import st_factory as sf
+from weijia_sim.ui_factory import st_factory as sf  # 你指定的 import 方式
 
 
-def _list_monitor_csv(output_dir: str) -> list[str]:
-    if not os.path.exists(output_dir):
-        return []
-    return sorted([f for f in os.listdir(output_dir) if f.endswith("_monitor.csv")])
-
-
-def _load_monitor_df(path: str) -> pd.DataFrame:
+def _load_csv_if_exists(filename: str) -> pd.DataFrame:
+    output_dir = os.path.join(WEIJIA_BASE_DIR, "output")
+    path = os.path.join(output_dir, filename)
+    if not os.path.exists(path):
+        return pd.DataFrame()
     df = pd.read_csv(path)
 
-    # 统一字段：filter 用 target
-    rename_map = {
-        "device_id": "target",  # 兼容旧数据
+    # 兼容旧字段：device_id -> target
+    if "device_id" in df.columns and "target" not in df.columns:
+        df = df.rename(columns={"device_id": "target"})
 
-    }
-    df = df.rename(columns={k: v for k, v in rename_map.items() if k in df.columns})
-
+    # sim_time 排序（有的话）
     if "sim_time" in df.columns:
         df["sim_time"] = pd.to_numeric(df["sim_time"], errors="coerce")
         df = df.dropna(subset=["sim_time"]).sort_values("sim_time")
@@ -32,63 +25,68 @@ def _load_monitor_df(path: str) -> pd.DataFrame:
     return df
 
 
-def _render_monitor_tab():
-    output_dir = os.path.join(WEIJIA_BASE_DIR, "output")
-    csv_files = _list_monitor_csv(output_dir)
-
-    if not csv_files:
-        st.warning("No monitor CSV files found.")
-        st.caption(f"Looked in: {output_dir}")
-        return
-
-    filename = sf.file_selector("Select monitor CSV", csv_files, key="monitor_file")
-    path = os.path.join(output_dir, filename)
-
-    df = _load_monitor_df(path)
+def _apply_column_hints(df: pd.DataFrame, hints: list[str]) -> pd.DataFrame:
     if df.empty:
-        st.warning("CSV loaded but dataframe is empty.")
+        return df
+    cols = set(df.columns)
+    keep = [c for c in hints if c in cols]
+    # 兜底：如果 hints 一个都匹配不到，就别裁剪，原样返回
+    return df[keep] if keep else df
+
+
+def _render_tab(title: str, filename: str, hints: list[str]):
+    df = _load_csv_if_exists(filename)
+
+    if df.empty:
+        st.warning(f"CSV not found or empty: {filename}")
+        st.caption(f"Looked in: {os.path.join(WEIJIA_BASE_DIR, 'output')}")
         return
 
     sim_range = "-"
     if "sim_time" in df.columns and not df.empty:
         sim_range = f"{df['sim_time'].min():.2f} → {df['sim_time'].max():.2f}"
-    sf.meta_row({"File": filename, "Rows": len(df), "sim_time": sim_range})
 
+    sf.meta_row({"File": filename, "Rows": len(df), "sim_time": sim_range})
     sf.divider()
 
-    # ✅ filters：返回 fr.df / fr.selected_targets
-    fr = sf.monitor_filters_panel(df, target_col="target", time_col="sim_time", key_prefix="monitor")
+    # 可选：保留一个时间滑条（针对单 target 很实用）
+    if "sim_time" in df.columns and not df.empty:
+        t_min = float(df["sim_time"].min())
+        t_max = float(df["sim_time"].max())
+        t0, t1 = st.slider(
+            "Sim Time",
+            min_value=t_min,
+            max_value=t_max,
+            value=(t_min, t_max),
+            key=f"time_{filename}",
+        )
+        df = df[df["sim_time"].between(t0, t1)]
 
-    # ---------------------------------------------------------
-    # ✅ 用 OuterRackConfig / InnerRackConfig 的 hints 来“隐藏无关列”
-    #    你需要把 outer_cfgs/inner_cfgs 换成你项目里真实变量
-    # ---------------------------------------------------------
+    # ✅ tab 已经决定 outer/inner：直接按 hints 裁剪列
+    view_df = _apply_column_hints(df, hints)
 
-    from weijia_sim.common.data_config import OuterRackConfig, InnerRackConfig  # <- 按真实路径改
-
-    st.write(OuterRackConfig)
-    # 关键：这里一定是 fr.df，不是 fr.dr
-    view_df = sf.filter_columns_by_selected_targets(
-        fr.df,
-        fr.selected_targets,
-        outer_cfgs=OuterRackConfig,
-        inner_cfgs=InnerRackConfig,
-        mode="auto",
-    )
-
-    # table
-    if fr.show_raw:
-        st.subheader("📋 Records")
-        sf.dataframe(view_df, height=600, use_container_width=True)
+    st.subheader("📋 Records")
+    sf.dataframe(view_df, height=650, use_container_width=True)
 
 
 def render():
-    sf.header("SimMonitor Records", subtitle="Weijia monitor csv viewer", icon="📊")
+    sf.header("SimMonitor Records", subtitle="Two CSV tabs (inner / outter)", icon="📊")
 
-    # ✅ single tab wrapper (future tabs ready)
-    tabs = st.tabs(["📈 Monitor"])
+    tabs = st.tabs(["🧱 Inner Rack", "📦 Outter Rack"])
+
     with tabs[0]:
-        _render_monitor_tab()
+        _render_tab(
+            title="Inner Rack",
+            filename="monitor_inner_rack.csv",
+            hints=getattr(sf, "INNER_COLUMN_HINTS", []),
+        )
+
+    with tabs[1]:
+        _render_tab(
+            title="Outer Rack",
+            filename="monitor_outer_rack.csv",
+            hints=getattr(sf, "OUTER_COLUMN_HINTS", []),
+        )
 
 
 render()
