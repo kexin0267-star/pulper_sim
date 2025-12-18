@@ -37,13 +37,16 @@ class OuterRack:
 
         self.lower_min = cfg.total_slots - cfg.upper_cap
         self.lower_max = cfg.total_slots - cfg.upper_min
-
         self._init_tokens(cfg.init_upper)
 
     # ---------- basic properties ----------
     @property
     def upper_level(self) -> int:
         return self.store.upper_level
+
+    @property
+    def upper_min(self) -> int:
+        return self.cfg.upper_min
 
     @property
     def lower_level(self) -> int:

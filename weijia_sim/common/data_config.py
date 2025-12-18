@@ -33,6 +33,8 @@ class InnerRackConfig:
 
     rotate_interval: float = 1.0  # 每隔多少秒转动一次槽位
 
+    pickup_position: int = 4       # 对位取料位置
+
 
 @dataclass(frozen=True)
 class SimMonitorConfig:

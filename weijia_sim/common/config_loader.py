@@ -12,11 +12,12 @@ INPUT_DIR = os.path.join(WEIJIA_BASE_DIR, "input")
 
 
 class ScenarioConfig:
-    def __init__(self, outer_rack_config, inner_rack_config, folder_cfg, name: str):
+    def __init__(self, outer_rack_config, inner_rack_config, folder_cfg, name: str, raw=None):
         self.outer_rack_cfg = outer_rack_config
         self.inner_rack_cfg = inner_rack_config
         self.folder_cfg = folder_cfg
         self.name = name
+        self.raw = raw
 
 
 def load_scenario(name: str) -> ScenarioConfig:
@@ -51,6 +52,7 @@ def load_scenario(name: str) -> ScenarioConfig:
         inner_rack_config=inner_rack_cfg,
         folder_cfg=folder_cfg,
         name=os.path.splitext(name)[0],
+        raw =raw
     )
 
 

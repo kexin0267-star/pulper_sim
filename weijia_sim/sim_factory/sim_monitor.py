@@ -144,7 +144,7 @@ class SimMonitor:
                     rec = {"sim_time": ts, "target": name, **snap}
                     bucket.append(rec)
 
-                if self.cfg.enable_log:
+                if self.cfg.enable_log and False:
                     self.log_fn(f"[{ts:6.1f}] {self.cfg.name} {name}: {snap}")
 
             yield self.env.timeout(self.cfg.interval)

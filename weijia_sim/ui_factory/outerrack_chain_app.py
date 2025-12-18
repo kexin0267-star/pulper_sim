@@ -13,14 +13,15 @@ from PyQt6.QtWidgets import (
     QPushButton, QTextEdit, QLabel, QFileDialog, QMessageBox, QLineEdit,
     QTableView, QSplitter, QSlider
 )
+from contourpy.array import outer_offsets_from_list_of_offsets
 
 # ---- your project imports ----
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 from weijia_sim.common.data_config import (
     OuterRackConfig, FolderMachineConfig,
-    SimMonitorConfig, SimManagerConfig
+    SimMonitorConfig, SimManagerConfig, InnerRackConfig
 )
-from weijia_sim.common.config_loader import load_scenario  # 你已有的 loader
+from weijia_sim.common.config_loader import load_scenario, ScenarioConfig  # 你已有的 loader
 from weijia_sim.sim_factory.sim_manager import SimManager               # 按你的实际路径改
 from weijia_sim.ui_factory.qt_ext import RackSlotsWidget
 
@@ -71,14 +72,13 @@ class SimWorker(QThread):
     finished_ok = pyqtSignal(object)  # emits pandas.DataFrame
     finished_err = pyqtSignal(str)
 
-    def __init__(self, scenario_name: str, raw_json: Dict[str, Any], parent=None):
+    def __init__(self, scenario: ScenarioConfig, parent=None):
         super().__init__(parent)
-        self.scenario_name = scenario_name
-        self.raw_json = raw_json
+        self.scenario = scenario
 
     def run(self):
         try:
-            df = run_simulation(self.scenario_name, self.raw_json, self.log.emit)
+            df = run_simulation(self.scenario, self.log.emit)
             self.finished_ok.emit(df)
         except Exception as e:
             tb = traceback.format_exc()
@@ -93,46 +93,43 @@ def validate_raw(raw: Dict[str, Any]) -> None:
         raise ValueError("JSON 必须包含顶层键：rack 和 folder_machine")
 
     # 你已有的约束（可继续加）
-    r = raw["rack"]
+    r = raw["outer_rack"]
     if not (r["upper_min"] <= r["init_upper"] <= r["upper_cap"]):
         raise ValueError("rack 校验失败：upper_min <= init_upper <= upper_cap")
     if not (r["upper_cap"] <= r["total_slots"]):
         raise ValueError("rack 校验失败：upper_cap <= total_slots")
 
 
-def run_simulation(scenario_name: str, raw: Dict[str, Any], log_fn=print) -> pd.DataFrame:
+def run_simulation(scenario:ScenarioConfig, log_fn=print) -> pd.DataFrame:
     """
     你只需要把这一段对齐你现有 SimManager 的接口即可。
     """
-    validate_raw(raw)
 
-    rack_cfg = OuterRackConfig(**raw["rack"])
-    folder_cfg = FolderMachineConfig(**raw["folder_machine"])
 
     # 这两个如果你也想进 JSON，后面可以扩展 raw["monitor"], raw["manager"]
     monitor_cfg = SimMonitorConfig(interval=1.0, enable_log=True)
     manager_cfg = SimManagerConfig(until=10)
 
-    log_fn(f"Running scenario={scenario_name} ...")
+    log_fn(f"Running scenario={scenario.name} ...")
     manager = SimManager(
-        outer_rack_cfg=rack_cfg,
-        folder_cfg=folder_cfg,
-        monitor_cfg=monitor_cfg,
-        manager_cfg=manager_cfg,
+        outer_rack_cfg=scenario.outer_rack_cfg,
+        inner_rack_cfg=getattr(scenario, "inner_rack_cfg", InnerRackConfig()),
+        folder_cfg=scenario.folder_cfg,
+        monitor_cfg=getattr(scenario, "monitor_cfg", SimMonitorConfig(interval=1.0, enable_log=True)),
+        manager_cfg=getattr(scenario, "manager_cfg", SimManagerConfig(until=10)),
     )
-
     # 你项目里应该有类似 run() / start() / env.run(until=...) 的入口
     manager.run()  # 如果不是这个方法名，改成你实际的
 
     # ---- get results ----
     # A) 如果你 monitor 有 to_df()
     if hasattr(manager, "monitor") and hasattr(manager.monitor, "to_df"):
-        df = manager.monitor.to_df()
+        df = manager.monitor.to_df(target='outer_rack')
         log_fn(f"Loaded results from manager.monitor.to_df(), rows={len(df)}")
         return df
 
     # B) 否则：读 CSV（假设你 monitor 写了 output/{scenario}_monitor.csv）
-    csv_path = os.path.join(OUTPUT_DIR, f"{scenario_name}_monitor.csv")
+    csv_path = os.path.join(OUTPUT_DIR, f"monitor_outer_rack.csv")
     if os.path.exists(csv_path):
         df = pd.read_csv(csv_path)
         log_fn(f"Loaded results from CSV: {csv_path}, rows={len(df)}")
@@ -151,6 +148,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("WEIJIA Scenario Editor & Simulator")
         self.resize(1200, 800)
+
+        self._scenario = None  # 保存 load_scenario() 返回的 dataclass
 
         self.current_path: Optional[str] = None
         self.current_scenario_name: str = "scenario_001"
@@ -341,11 +340,9 @@ class MainWindow(QMainWindow):
 
     def _load_from_input_dir(self, name: str):
         scenario = load_scenario(name)  # 你已有函数：input/xxx.json -> dataclass
+        self._scenario = scenario
         # dataclass -> dict -> editor
-        raw = {
-            "rack": asdict(scenario.outer_rack_cfg),
-            "folder_machine": asdict(scenario.folder_cfg),
-        }
+        raw = scenario.raw
         self.current_scenario_name = scenario.name
         self.scenario_name_edit.setText(scenario.name)
         self._set_json_editor(raw)
@@ -377,7 +374,7 @@ class MainWindow(QMainWindow):
 
         try:
             raw = self._read_json_from_editor()
-            validate_raw(raw)
+
 
             path = os.path.join(INPUT_DIR, filename)
             os.makedirs(INPUT_DIR, exist_ok=True)
@@ -401,12 +398,14 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
+            self._scenario: ScenarioConfig = load_scenario(path)
             with open(path, "r", encoding="utf-8") as f:
                 raw = json.load(f)
-            validate_raw(raw)
-            self._bound_upper_min = int(raw["rack"]["upper_min"])
-            self._bound_upper_cap = int(raw["rack"]["upper_cap"])
-            self._bound_total_slots = int(raw["rack"]["total_slots"])
+            outer_rack_cfg: OuterRackConfig = self._scenario.outer_rack_cfg
+
+            self._bound_upper_min = outer_rack_cfg.upper_min
+            self._bound_upper_cap = outer_rack_cfg.upper_cap
+            self._bound_total_slots = outer_rack_cfg.total_slots
             if hasattr(self.rack_view, "set_upper_bound"):
                 self.rack_view.set_upper_bound(self._bound_upper_min, self._bound_upper_cap)
             self.current_path = path
@@ -435,8 +434,6 @@ class MainWindow(QMainWindow):
 
     def on_run(self):
         try:
-            raw = self._read_json_from_editor()
-            validate_raw(raw)
 
             scenario_name = self.scenario_name_edit.text().strip() or "scenario_001"
             scenario_name = scenario_name.replace(".json", "")
@@ -447,7 +444,7 @@ class MainWindow(QMainWindow):
         self.btn_run.setEnabled(False)
         self._append_log("---- start ----")
 
-        self.worker = SimWorker(scenario_name, raw)
+        self.worker = SimWorker(self._scenario)
         self.worker.log.connect(self._append_log)
         self.worker.finished_ok.connect(self.on_run_ok)
         self.worker.finished_err.connect(self.on_run_err)

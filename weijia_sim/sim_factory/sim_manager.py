@@ -9,7 +9,7 @@ from weijia_sim.sim_factory.inner_rack import InnerRack
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
-
+from weijia_sim.sim_factory.logger import get_logger
 from weijia_sim.common.data_config import (
     OuterRackConfig,
     InnerRackConfig,
@@ -42,7 +42,7 @@ class SimManager:
         # 1️⃣ OuterRack
         self.outer_rack = OuterRack(self.env, outer_rack_cfg)
 
-        self.inner_rack = InnerRack(self.env, inner_rack_cfg)
+        self.inner_rack = InnerRack(self.env, inner_rack_cfg, outer_rack=self.outer_rack)
 
 
         # 2️⃣ FolderMachine（init 即启动）
@@ -84,7 +84,7 @@ class SimManager:
 if __name__ == "__main__":
     # 1️⃣ load from input/
     scenario = load_scenario("scenario_001")
-
+    get_logger(filename='scenario_001')
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
         outer_rack_cfg=scenario.outer_rack_cfg,

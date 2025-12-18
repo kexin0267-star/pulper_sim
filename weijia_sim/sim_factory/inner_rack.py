@@ -1,9 +1,9 @@
 import simpy
 from dataclasses import dataclass
 from typing import Optional, List, Set, Any
-from outer_rack import OuterRack
+from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.common.data_config import InnerRackConfig
-
+from weijia_sim.sim_factory.logger import log
 
 @dataclass
 class Item:
@@ -26,6 +26,9 @@ class Slot:
     def peek(self) -> Optional[Item]:
         return self.store.items[0] if self.store.items else None
 
+    def empty_state(self) -> str:
+        return "empty" if self.is_empty() else "occupied"
+
     def __str__(self):
         item = self.peek()
         return (
@@ -47,7 +50,6 @@ class InnerRack:
         *,
         outer_rack: Optional[OuterRack] = None,        # 外部给料
         downstream_stores: Optional[List[Slot]] = None,  # 下游入口
-        pickup_position: int = 5,                       # 对位取料位置
     ):
         self.env = env
         self.cfg = cfg
@@ -56,6 +58,8 @@ class InnerRack:
         self.n = cfg.total_slots
         self.dt = cfg.rotate_interval
         self.drop_positions = list(cfg.drop_positions)
+        self.pickup_position = cfg.pickup_position
+        self.outer_rack = outer_rack
 
         # 初始化：slot_id 固定，position 分布在 0..n-1
         self.slots: List[Slot] = [Slot(env, i, i) for i in range(self.n)]
@@ -68,6 +72,33 @@ class InnerRack:
             yield self.env.timeout(self.dt)
             for slot in self.slots:
                 slot.position = (slot.position + 1) % self.n
+                if slot.position == self.pickup_position:
+                    if slot.is_empty() and self.outer_rack.upper_level > self.outer_rack.upper_min:
+                        # outer has items , get one from head
+                        self._log_pickup(slot, action="PICK")
+                        paper = yield self.outer_rack.get()
+                        item = Item(id=paper)
+                        yield slot.store.put(item)
+                    elif not slot.is_empty() and self.outer_rack.upper_level > self.outer_rack.upper_min:
+                        self._log_pickup(slot, action="SKIP", reason="slot occupied")
+
+                    elif slot.is_empty() and self.outer_rack.upper_level <= self.outer_rack.upper_min:
+                        self._log_pickup(slot, action="SKIP", reason="outer at min level")
+
+                    else:
+                        self._log_pickup(slot, action="SKIP", reason="slot occupied & outer at min")
+
+    def _log_pickup(self, slot, action: str, reason: str = ""):
+        log(
+            f"[{self.env.now:0f}] "
+            f"InnerRack pickup | "
+            f"slot={slot.slot_id} "
+            f"pos={slot.position} "
+            f"state={slot.empty_state()} "
+            f"outer={self.outer_rack.upper_level} "
+            f"action={action}"
+            + (f" | reason={reason}" if reason else "")
+        )
 
     def __str__(self):
         slot_states = ", ".join(

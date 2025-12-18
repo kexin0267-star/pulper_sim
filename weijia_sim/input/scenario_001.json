@@ -3,7 +3,7 @@
     "total_slots": 10,
     "upper_min": 1,
     "upper_cap": 8,
-    "init_upper": 2
+    "init_upper": 4
   },
   "inner_rack": {
     "total_slots": 5,
