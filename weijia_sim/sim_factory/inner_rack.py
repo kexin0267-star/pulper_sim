@@ -201,7 +201,7 @@ class Conveyor:
         self.dt = move_speed
         self.pickup_pos = pickup_pos
         self.discharge_pos = discharge_pos
-
+        self.downstream = None
         self.end_device: EndDevice = None
         # 关键：cap=1
         self.slots = [Slot(env, i, i, capacity=1) for i in range(n_slots)]
@@ -256,6 +256,9 @@ class Conveyor:
 
         s = self.slots[self.discharge_pos]
         if not s.has_item():
+            return
+
+        if not self.downstream:
             return
 
         if not self.downstream.can_accept_from_upstream():

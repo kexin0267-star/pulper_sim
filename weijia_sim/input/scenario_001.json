@@ -40,12 +40,6 @@
         "conv_start_slot": 0,
         "rack_drop_pos": 3
       }
-    },
-    {
-      "from_id": "conv_1",
-      "from_port": "discharge",
-      "to_id": "conv_2",
-      "to_port": "upstream"
     }
   ]
 }
