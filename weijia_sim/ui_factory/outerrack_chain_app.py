@@ -19,7 +19,7 @@ from contourpy.array import outer_offsets_from_list_of_offsets
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 from weijia_sim.common.data_config import (
     OuterRackConfig, FolderMachineConfig,
-    SimMonitorConfig, SimManagerConfig, InnerRackConfig
+    SimMonitorConfig, SimManagerConfig, RotatingRackCfg
 )
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig  # 你已有的 loader
 from weijia_sim.sim_factory.sim_manager import SimManager               # 按你的实际路径改
@@ -113,7 +113,7 @@ def run_simulation(scenario:ScenarioConfig, log_fn=print) -> pd.DataFrame:
     log_fn(f"Running scenario={scenario.name} ...")
     manager = SimManager(
         outer_rack_cfg=scenario.outer_rack_cfg,
-        inner_rack_cfg=getattr(scenario, "inner_rack_cfg", InnerRackConfig()),
+        inner_rack_cfg=getattr(scenario, "inner_rack_cfg", RotatingRackCfg()),
         folder_cfg=scenario.folder_cfg,
         monitor_cfg=getattr(scenario, "monitor_cfg", SimMonitorConfig(interval=1.0, enable_log=True)),
         manager_cfg=getattr(scenario, "manager_cfg", SimManagerConfig(until=10)),

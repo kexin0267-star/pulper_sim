@@ -8,6 +8,7 @@ import pandas as pd
 import simpy
 from weijia_sim.common.data_config import SimMonitorConfig
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
+from weijia_sim.sim_factory.folder_machine import FolderMachine
 
 
 class Snapshotable(Protocol):
@@ -131,6 +132,14 @@ class SimMonitor:
             ts = float(self.env.now)
 
             for name, obj in self.targets.items():
+                if not hasattr(obj, "snapshot"):
+                    # 可选：你可以选择跳过、log 或 raise
+                    # 这里我们安全跳过，并给一条 debug log
+                    if self.cfg.enable_log:
+                        self.log_fn(
+                            f"[{ts:6.1f}] WARNING: target '{name}' has no snapshot() -- skipped"
+                        )
+                    continue
                 snap = obj.snapshot()
 
                 bucket = self.records_by_target.setdefault(name, [])

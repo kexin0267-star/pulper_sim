@@ -1,18 +1,51 @@
 {
-  "outer_rack": {
-    "total_slots": 10,
-    "upper_min": 1,
-    "upper_cap": 8,
-    "init_upper": 4
-  },
-  "inner_rack": {
-    "total_slots": 5,
-    "drop_positions": [3],
-    "rotate_interval": 1.0
-  },
-  "folder_machine": {
-    "interval": 1.0,
-    "name": "folder",
-    "start_index": 0
-  }
+  "outer_rack": [
+    { "id": "outer_1", "total_slots": 10, "init_upper": 4, "upper_cap": 8, "upper_min": 1 }
+  ],
+
+  "inner_rack": [
+    { "id": "inner_1", "total_slots": 5, "rotate_interval": 1.0}
+  ],
+
+  "folder_machine": [
+    { "id": "folder_1", "target_rack_id": "outer_1", "speed": 1.0, "start_index": 0}
+  ],
+
+  "conveyors": [
+    { "id": "conv_1", "n_slots": 10, "move_speed": 1.0, "pickup_pos": 0, "discharge_pos": 9 },
+    { "id": "conv_2", "n_slots": 10, "move_speed": 1.0, "pickup_pos": 0, "discharge_pos": 9 }
+  ],
+
+  "end_devices": [
+    { "id": "knife_1", "type": "KnifeEnd", "conveyor_id": "conv_1" }
+  ],
+
+  "links": [
+    {
+      "from_id": "outer_1",
+      "from_port": "drop",
+      "to_id": "inner_1",
+      "to_port": "upstream",
+      "params": {
+        "pickup_position": 4
+      }
+    },
+    {
+      "from_id": "inner_1",
+      "from_port": "drop",
+      "to_id": "conv_1",
+      "to_port": "upstream",
+      "params": {
+        "roll_length_slots": 5,
+        "conv_start_slot": 0,
+        "rack_drop_pos": 3
+      }
+    },
+    {
+      "from_id": "conv_1",
+      "from_port": "discharge",
+      "to_id": "conv_2",
+      "to_port": "upstream"
+    }
+  ]
 }

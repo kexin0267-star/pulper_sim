@@ -123,7 +123,7 @@ import pandas as pd
 
 # ✅ 直接 import config，用它们来“生成 hints”
 # 你按真实路径改这一行即可
-from weijia_sim.common.data_config import OuterRackConfig, InnerRackConfig  # <-- 改成你项目真实路径
+from weijia_sim.common.data_config import OuterRackConfig, RotatingRackCfg  # <-- 改成你项目真实路径
 
 
 # -----------------------------
@@ -225,7 +225,7 @@ def build_target_kind_map(outer_cfgs: Any = None, inner_cfgs: Any = None) -> dic
 _ALWAYS_KEEP = ["target", "sim_time", "timestamp", "action", "source", "source_id", "device_type"]
 
 _OUTER_FIELDS = _get_model_fields(OuterRackConfig)
-_INNER_FIELDS = _get_model_fields(InnerRackConfig)
+_INNER_FIELDS = _get_model_fields(RotatingRackCfg)
 
 # 你也可以加一些“监控数据里常见但不在 config 里”的列
 _OUTER_EXTRA = {"upper", "lower", "upper_min", "upper_cap", "lower_min", "lower_max", "total", "n_slots"}

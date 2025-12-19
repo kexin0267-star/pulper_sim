@@ -1,28 +1,74 @@
 import json
 import os
-from pathlib import Path
-from typing import Any, Dict
+from dataclasses import field, dataclass
+from typing import Any, Dict, List
 
-from contourpy.array import outer_offsets_from_list_of_offsets
-
-from weijia_sim.common.data_config import OuterRackConfig, InnerRackConfig
-from weijia_sim.common.data_config import FolderMachineConfig
+from weijia_sim.common.data_config import (
+    OuterRackConfig,
+    RotatingRackCfg,
+    ConveyorConfig,
+    EndDeviceConfig,
+    FolderMachineConfig,
+    RackToConveyorDropConfig,
+    LinkConfig
+)
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
+
 INPUT_DIR = os.path.join(WEIJIA_BASE_DIR, "input")
 
 
+@dataclass
 class ScenarioConfig:
-    def __init__(self, outer_rack_config, inner_rack_config, folder_cfg, name: str, raw=None):
-        self.outer_rack_cfg = outer_rack_config
-        self.inner_rack_cfg = inner_rack_config
-        self.folder_cfg = folder_cfg
-        self.name = name
-        self.raw = raw
+    """
+    Scenario-level configuration aggregated from a scenario_XXX.json.
+
+    New format: everything is a list in JSON, and here we also expose only lists.
+    """
+    name: str
+    raw: Dict[str, Any]
+
+    outer_rack_cfgs: List[OuterRackConfig] = field(default_factory=list)
+    inner_rack_cfgs: List[RotatingRackCfg] = field(default_factory=list)
+    folder_cfgs: List[FolderMachineConfig] = field(default_factory=list)
+
+    conveyors: List[ConveyorConfig] = field(default_factory=list)
+    rack_to_conveyor_drops: List[RackToConveyorDropConfig] = field(default_factory=list)
+    end_devices: List[EndDeviceConfig] = field(default_factory=list)
+    links: List[LinkConfig] = field(default_factory=list)
+
+
+def _as_dict(v: Any) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
+def _as_list(v: Any) -> list[dict[str, Any]]:
+    """
+    Accept list-of-dicts or single dict, normalize to a list-of-dicts.
+    (You said no backward compat is needed; this just makes the loader
+    a bit more robust, but JSON is expected to provide lists.)
+    """
+    if v is None:
+        return []
+    if isinstance(v, list):
+        return [x for x in v if isinstance(x, dict)]
+    if isinstance(v, dict):
+        return [v]
+    raise TypeError(f"Expected dict or list[dict], got {type(v)}")
 
 
 def load_scenario(name: str) -> ScenarioConfig:
     """
     name: 'scenario_001' or 'scenario_001.json'
+
+    JSON format (example):
+    {
+      "outer_rack": [ {...} ],
+      "inner_rack": [ {...} ],
+      "folder_machine": [ {...} ],
+      "conveyors": [ {...}, ... ],
+      "rack_to_conveyor_drops": [ {...}, ... ],
+      "end_devices": [ {...}, ... ]
+    }
     """
     if not name.endswith(".json"):
         name = name + ".json"
@@ -35,31 +81,76 @@ def load_scenario(name: str) -> ScenarioConfig:
     with open(path, "r", encoding="utf-8") as f:
         raw: Dict[str, Any] = json.load(f)
 
-    outer_rack_cfg = OuterRackConfig(**raw["outer_rack"])
-    inner_rack_cfg = InnerRackConfig(**raw["inner_rack"])
-    folder_cfg = FolderMachineConfig(**raw["folder_machine"])
+    root = _as_dict(raw)
 
-    # --- basic validation ---
-    assert outer_rack_cfg.upper_min <= outer_rack_cfg.init_upper <= outer_rack_cfg.upper_cap
-    assert outer_rack_cfg.upper_cap <= outer_rack_cfg.total_slots
+    # --- outer_rack (list) ---
+    outer_raw_list = _as_list(root.get("outer_rack"))
+    outer_rack_cfgs = [OuterRackConfig(**d) for d in outer_raw_list]
 
-    assert inner_rack_cfg.total_slots > 0
-    for p in inner_rack_cfg.drop_positions:
-        assert 0 <= p < inner_rack_cfg.total_slots
+    # --- inner_rack (list) ---
+    inner_raw_list = _as_list(root.get("inner_rack"))
+    inner_rack_cfgs = [RotatingRackCfg(**d) for d in inner_raw_list]
 
-    return ScenarioConfig(
-        outer_rack_config=outer_rack_cfg,
-        inner_rack_config=inner_rack_cfg,
-        folder_cfg=folder_cfg,
+    # --- folder_machine (list) ---
+    folder_raw_list = _as_list(root.get("folder_machine"))
+    folder_cfgs = [FolderMachineConfig(**d) for d in folder_raw_list]
+
+    # --- rack_to_conveyor_drops (list) ---
+    drops_raw: List[Dict[str, Any]] = list(root.get("rack_to_conveyor_drops", []) or [])
+    rack_to_conveyor_drops = [
+        RackToConveyorDropConfig(
+            rack_drop_pos=int(d["rack_drop_pos"]),
+            conveyor_name=str(d["conveyor_name"]),
+            roll_length_slots=int(d.get("roll_length_slots", 5)),
+            conv_start_slot=int(d.get("conv_start_slot", 0)),
+            inner_rack_id=str(d["inner_rack_id"]),
+        )
+        for d in drops_raw
+    ]
+
+    # --- conveyors (list) ---
+    conveyors_raw: List[Dict[str, Any]] = list(root.get("conveyors", []) or [])
+    conveyors = [
+        ConveyorConfig(
+            id=str(c["id"]),
+            n_slots=int(c["n_slots"]),
+            move_speed=float(c["move_speed"]),
+            pickup_pos=int(c["pickup_pos"]),
+            discharge_pos=int(c["discharge_pos"]),
+        )
+        for c in conveyors_raw
+    ]
+
+    # --- end_devices (list) ---
+    end_devices_raw = root.get("end_devices") or []
+    end_devices = [EndDeviceConfig(**_as_dict(x)) for x in end_devices_raw]
+    # --- links (list) ---
+    links_raw: List[Dict[str, Any]] = list(root.get("links", []) or [])
+    links = [LinkConfig(**_as_dict(d)) for d in links_raw]
+
+    # --- build ScenarioConfig (only lists, no single cfgs) ---
+    cfg = ScenarioConfig(
         name=os.path.splitext(name)[0],
-        raw =raw
+        raw=raw,
+        outer_rack_cfgs=outer_rack_cfgs,
+        inner_rack_cfgs=inner_rack_cfgs,
+        folder_cfgs=folder_cfgs,
+        conveyors=conveyors,
+        rack_to_conveyor_drops=rack_to_conveyor_drops,
+        end_devices=end_devices,
+        links=links,
     )
 
+    return cfg
 
-# write main
+
 if __name__ == "__main__":
     scenario = load_scenario("scenario_001")
     print("Loaded scenario:", scenario.name)
-    print("Outer Rack config:", scenario.outer_rack_cfg)
-    print("Inner Rack config:", scenario.inner_rack_cfg)
-    print("Folder machine config:", scenario.folder_cfg)
+    print("Outer Rack configs:", scenario.outer_rack_cfgs)
+    print("Inner Rack configs:", scenario.inner_rack_cfgs)
+    print("Folder machine configs:", scenario.folder_cfgs)
+    print("Rack to Conveyor Drops:", scenario.rack_to_conveyor_drops)
+    print("Conveyors:", scenario.conveyors)
+    print("End Devices:", scenario.end_devices)
+    print("Links:", scenario.links)   # 👈 新增

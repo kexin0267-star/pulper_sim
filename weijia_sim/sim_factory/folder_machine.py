@@ -17,18 +17,22 @@ class FolderMachine:
     - stop() 可以停止
     """
 
-    def __init__(self, env: simpy.Environment, rack: OuterRack, cfg: FolderMachineConfig):
+    def __init__(self, env: simpy.Environment, cfg: FolderMachineConfig):
         self.env = env
-        self.rack = rack
+        self.target_rack: OuterRack = None
         self.cfg = cfg
+        self.id = cfg.id
 
         self._i = cfg.start_index
         self._running = True
         # 列式存储，便于 pandas.DataFrame(self.made_history)
         self.made_history: dict[str, list] = {"sim_time": [], "item": []}
 
+    def set_target_rack(self, target_rack: OuterRack):
+        self.target_rack = target_rack
+
     def start_making(self):
-        if self.cfg.interval > 0:
+        if self.cfg.interval > 0 and self.target_rack is not None:
             self.proc = self.env.process(self._run())
 
     def stop(self) -> None:
@@ -42,13 +46,13 @@ class FolderMachine:
             yield self.env.timeout(self.cfg.interval)
 
             paper = self._make_paper(self._i)
-            yield self.rack.put(paper)
+            yield self.target_rack.put(paper)
             self.record_made(paper)
             self._i += 1
 
             # debug log
-            snap = self.rack.snapshot()
-            log(f"[{self.env.now:4.1f}] {self.cfg.name} PUT {paper}, "
+            snap = self.target_rack.snapshot()
+            log(f"[{self.env.now:4.1f}] {self.cfg.id} PUT {paper}, "
                 f"upper={snap['upper_level']} lower={snap['lower_level']} total={snap['total']}")
 
 

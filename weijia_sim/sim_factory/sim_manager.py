@@ -1,86 +1,227 @@
 from __future__ import annotations
 
 import simpy
-from typing import Optional
+from typing import Optional, Dict
 
-
-from weijia_sim.common.config_loader import load_scenario
-from weijia_sim.sim_factory.inner_rack import RotatingRack
+from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
+from weijia_sim.sim_factory.end_device import KnifeEnd
+from weijia_sim.sim_factory.inner_rack import RotatingRack, Conveyor
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
 from weijia_sim.sim_factory.logger import get_logger, log
 from weijia_sim.common.data_config import (
     OuterRackConfig,
-    InnerRackConfig,
+    RotatingRackCfg,
     FolderMachineConfig,
+    ConveyorConfig,
+    RackToConveyorDropConfig,
     SimMonitorConfig,
     SimManagerConfig,
+    DeviceRegistry
 )
 
 
 class SimManager:
     """
-    统一管理仿真生命周期：
-    env -> rack -> machines -> monitor -> run
+    统一管理仿真生命周期
+    支持多个 outer / inner / folder / conveyors / end_devices
     """
 
     def __init__(
         self,
-        outer_rack_cfg: OuterRackConfig,
-        inner_rack_cfg: InnerRackConfig,
-        folder_cfg: FolderMachineConfig,
+        scenario_cfg: ScenarioConfig,
         monitor_cfg: SimMonitorConfig,
         manager_cfg: Optional[SimManagerConfig] = None,
         log_fn=print,
     ):
         self.env = simpy.Environment()
         self.log = log_fn
-
+        self.scenario_cfg = scenario_cfg
         self.manager_cfg = manager_cfg or SimManagerConfig()
+        self.device_registry = DeviceRegistry()
 
-        # 1️⃣ OuterRack
-        self.outer_rack = OuterRack(self.env, outer_rack_cfg)
-
-        self.inner_rack = RotatingRack(self.env, inner_rack_cfg, outer_rack=self.outer_rack)
-
-
-        # 2️⃣ FolderMachine（init 即启动）
-        self.folder = FolderMachine(
-            env=self.env,
-            rack=self.outer_rack,
-            cfg=folder_cfg,
-        )
-
-        # 3️⃣ Monitor
+        # -------- Monitor --------
         self.monitor = SimMonitor(
             env=self.env,
             cfg=monitor_cfg,
             log_fn=self.log,
         )
-        self.monitor.add_target("outer_rack", self.outer_rack)
-        self.monitor.add_target("inner_rack", self.inner_rack)
 
-        self.setup_process()
+        # ============================================================
+        # 1) 初始化多个 OuterRack
+        # ============================================================
+        self.outer_racks: Dict[str, OuterRack] = {}
+        for cfg in scenario_cfg.outer_rack_cfgs:
+            rack = OuterRack(self.env, cfg)
+            self.outer_racks[rack.id] = rack
+            self.device_registry.set(rack.id, rack)
+            self.monitor.add_target(rack.id, rack)
+
+        # ============================================================
+        # 2) 初始化多个 FolderMachine
+        # ============================================================
+        self.folders: Dict[str, FolderMachine] = {}
+        for cfg in scenario_cfg.folder_cfgs:
+            fm = FolderMachine(env=self.env, cfg=cfg)
+            self.folders[fm.id] = fm
+            self.device_registry.set(fm.id, fm)
+            self.monitor.add_target(fm.id, fm)
+
+        # ============================================================
+        # 3) 初始化多个 InnerRack
+        # ============================================================
+        self.inner_racks: Dict[str, RotatingRack] = {}
+        for cfg in scenario_cfg.inner_rack_cfgs:
+
+            ir = RotatingRack(self.env, cfg)
+            self.inner_racks[ir.id] = ir
+            self.device_registry.set(ir.id, ir)
+            self.monitor.add_target(ir.id, ir)
+
+        # ============================================================
+        # 4) 初始化多个 Conveyor
+        # ============================================================
+        self.conveyors: Dict[str, Conveyor] = {}
+        for c_cfg in scenario_cfg.conveyors:
+            conv = Conveyor(
+                env=self.env,
+                id=c_cfg.id,
+                n_slots=c_cfg.n_slots,
+                move_speed=c_cfg.move_speed,
+                pickup_pos=c_cfg.pickup_pos,
+                discharge_pos=c_cfg.discharge_pos,
+            )
+            self.conveyors[conv.id] = conv
+            self.device_registry.set(conv.id, conv)
+            self.monitor.add_target(conv.id, conv)
+
+        # ============================================================
+        # 5) rack_to_conveyor_drops：连接 InnerRack → Conveyor
+        # ============================================================
+        for drop_cfg in scenario_cfg.rack_to_conveyor_drops:
+            inner = self.inner_racks.get(drop_cfg.inner_rack_id)
+            if inner is None:
+                raise ValueError(
+                    f"Drop config references unknown inner_rack '{drop_cfg.inner_rack_id}'"
+                )
+
+            conv = self.conveyors.get(drop_cfg.conveyor_name)
+            if conv is None:
+                raise ValueError(
+                    f"Drop config references unknown conveyor '{drop_cfg.conveyor_name}'"
+                )
+
+            drop_cfg.conveyor_instance = conv
+            inner.add_rack_to_conveyor_drop(drop_cfg)
+
+        # ============================================================
+        # 6) 多 EndDevices（Knife 或未来其它设备）
+        # ============================================================
+        self.end_devices: Dict[str, object] = {}
+
+        for ed_cfg in scenario_cfg.end_devices:
+            if ed_cfg.type == "KnifeEnd":
+                conv = self.conveyors.get(ed_cfg.conveyor_id)
+                if conv is None:
+                    raise ValueError(
+                        f"KnifeEnd '{ed_cfg.id}' references unknown conveyor '{ed_cfg.conveyor_id}'"
+                    )
+                ed = KnifeEnd(id=ed_cfg.id, instance=conv)
+                conv.set_end_device(ed)
+
+            else:
+                raise ValueError(f"Unknown end_device type: {ed_cfg.type}")
+
+            self.end_devices[ed_cfg.id] = ed
+            self.device_registry.set(ed_cfg.id, ed)
+            self.monitor.add_target(ed_cfg.id, ed)
+
+        for link in scenario_cfg.links:
+            self._bind_link(link)
+
+
+        # ============================================================
+        # 启动所有设备
+        # ============================================================
+        for fm in self.folders.values():
+            fm.start_making()
+        for ir in self.inner_racks.values():
+            ir.setup()
+        for conv in self.conveyors.values():
+            conv.setup()
+
+        self.monitor.start()
+
+    def _bind_link(self, link):
+        """
+        根据 LinkConfig 把 from_id/from_port → to_id/to_port 连起来。
+
+        当前支持两种：
+        1) InnerRack.drop -> Conveyor.upstream  （使用 RackToConveyorDropConfig）
+        2) Conveyor.discharge -> 任意 target_device （设置 Conveyor.set_target_device）
+        """
+        from_dev = self.device_registry.get(link.from_id)
+        to_dev = self.device_registry.get(link.to_id)
+
+        # 1) InnerRack.drop -> Conveyor.upstream
+        if isinstance(from_dev, RotatingRack) \
+           and link.from_port == "drop" \
+           and isinstance(to_dev, Conveyor) \
+           and link.to_port in ("upstream", "input"):
+
+            params = link.params or {}
+            # 若 params 里没给 rack_drop_pos，就用 inner_rack 的第一个 drop_positions
+            rack_drop_pos = params.get(
+                "rack_drop_pos",
+               None,
+            )
+
+            drop_cfg = RackToConveyorDropConfig(
+                inner_rack_id=from_dev.id,
+                rack_drop_pos=int(rack_drop_pos),
+                conveyor_name=to_dev.id,
+                roll_length_slots=int(params.get("roll_length_slots", 5)),
+                conv_start_slot=int(params.get("conv_start_slot", 0)),
+                conveyor_instance=to_dev,
+            )
+            from_dev.add_rack_to_conveyor_drop(drop_cfg)
+            return
+
+        # 2) Conveyor.discharge -> 任意 target_device（包含 conv1 -> conv2）
+        if isinstance(from_dev, Conveyor) and link.from_port == "discharge":
+            # 这里假定 to_dev 要么是 Conveyor，要么至少有 put() 可以接 item
+            from_dev.set_downstream(to_dev)
+            return
+
+        # 其他暂不支持的 link，打一行 log 方便以后扩展
+        self.log(
+            f"[SimManager] Unsupported link: "
+            f"{link.from_id}.{link.from_port} -> {link.to_id}.{link.to_port}"
+        )
+
+        if isinstance(from_dev, OuterRack) \
+           and link.from_port == "drop" \
+           and isinstance(to_dev, RotatingRack) \
+           and link.to_port == 'upstream':
+
+            pickup_position = link.params.get('pickup_position', None)
+            to_dev.outer_rack = from_dev
+            to_dev.pickup_position = pickup_position
+
+        if isinstance(from_dev, FolderMachine) \
+           and link.from_port == "drop" \
+           and isinstance(to_dev, OuterRack) \
+           and link.to_port == 'upstream':
+            from_dev.set_target_rack(to_dev)
 
 
     def run(self, until: Optional[float] = None):
         t = until if until is not None else self.manager_cfg.until
         self.env.run(until=t)
 
-    def results(self):
-        """返回监控数据，后面直接 DataFrame"""
-        return self.monitor.records
-
-    def setup_process(self):
-        """设置仿真过程（可选）"""
-        self.folder.start_making()
-        self.inner_rack.setup()
-        self.monitor.start()
-
     def save_info(self):
         self.monitor.save_csv_per_target()
-        log(self.folder.made_history)
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
@@ -88,15 +229,13 @@ if __name__ == "__main__":
     get_logger(filename='scenario_001')
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
-        outer_rack_cfg=scenario.outer_rack_cfg,
-        inner_rack_cfg=scenario.inner_rack_cfg,
-        folder_cfg=scenario.folder_cfg,
+        scenario_cfg=scenario,
         monitor_cfg=SimMonitorConfig(
             interval=1.0,
             enable_log=True,
         ),
         manager_cfg=SimManagerConfig(
-            until=10,
+            until=15,
         ),
     )
 

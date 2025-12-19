@@ -27,7 +27,7 @@ class OuterRack:
     def __init__(self, env: simpy.Environment, cfg: OuterRackConfig):
         self.env = env
         self.cfg = cfg
-
+        self.id = cfg.id
         self.store = UpperLowerBoundStore(
             env,
             total_slots=cfg.total_slots,
