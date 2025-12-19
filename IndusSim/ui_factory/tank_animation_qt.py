@@ -1,14 +1,19 @@
+# IndusSim/ui_factory/tank_animation_qt.py
 from __future__ import annotations
 
 import os
 import sys
+import json
+import math
 from pathlib import Path
-from typing import Optional
-
+from typing import Optional, Dict, List, Set, Any, Tuple
 import numpy as np
+
 import pandas as pd
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt, QTimer, QAbstractTableModel, QModelIndex
+# 保持多线程引用，防止卡死
+from PyQt6.QtCore import Qt, QTimer, QAbstractTableModel, QModelIndex, QPointF, QRectF, QThread, pyqtSignal
+from PyQt6.QtGui import QPainter, QPen, QColor, QBrush, QPainterPath, QFont, QPolygonF, QFontMetrics
 from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -24,26 +29,360 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QAbstractItemView,
-    QProgressDialog, QSlider, QLineEdit,
+    QProgressDialog,
+    QSlider,
+    QLineEdit,
+    QFileDialog,
+    QMessageBox,
+    QGraphicsView,
+    QGraphicsScene,
+    QGraphicsItem,
+    QGraphicsRectItem,
+    QGraphicsPathItem,
+    QGraphicsTextItem
 )
 
-from IndusSim.ui_factory.qt_factory import create_time_filter_group_new
+# 统一从本地 qt_factory 导入所有函数
+try:
+    from qt_factory import (
+        create_file_group,
+        create_playback_group,
+        create_time_filter_group,
+        create_info_group,
+
+    )
+except ImportError:
+    from IndusSim.ui_factory.qt_factory import (
+        create_file_group,
+        create_playback_group,
+        create_time_filter_group,
+        create_info_group,
+
+    )
+
 from animation_data import TankAnimationData, FrameData
-from qt_factory import (
-    create_file_group,
-    create_playback_group,
-    create_time_filter_group,
-    create_info_group,
-)
+
+
+# ============================ 0. 后台加载线程 (Worker Thread) ============================
+
+class CsvLoaderThread(QThread):
+    """
+    后台线程：专门负责读取 CSV 和 解析 TankAnimationData
+    防止主界面卡死 (Not Responding)
+    """
+    progress_signal = pyqtSignal(int, int, str)
+    finished_signal = pyqtSignal(object, object)
+    error_signal = pyqtSignal(str)
+
+    def __init__(self, file_path: str, max_frames: Optional[int] = None):
+        super().__init__()
+        self.file_path = file_path
+        self.max_frames = max_frames
+
+    def run(self):
+        try:
+            def thread_callback(curr, tot, stage):
+                self.progress_signal.emit(curr, tot, stage)
+
+            # 1. 加载动画数据
+            thread_callback(0, 0, "Parsing animation frames...")
+            anim_data = TankAnimationData(
+                self.file_path,
+                max_frames=self.max_frames,
+                progress_callback=thread_callback
+            )
+
+            # 2. 加载表格数据
+            thread_callback(0, 0, "Reading full data table...")
+            df = pd.read_csv(self.file_path)
+
+            # 3. 预处理时间戳
+            if "timestamp" in df.columns:
+                df["timestamp_dt"] = pd.to_datetime(df["timestamp"], errors="coerce")
+
+            # 4. 完成
+            thread_callback(100, 100, "Finalizing...")
+            self.finished_signal.emit(anim_data, df)
+
+        except Exception as e:
+            self.error_signal.emit(str(e))
+
+
+# ============================ 1. 拓扑图组件 (Topology Widget) ============================
+
+class NodeItem(QGraphicsItem):
+    """
+    表示一个设备的图形节点
+    """
+
+    def __init__(self, device_id: str, x: float, y: float, w: float = 120, h: float = 70):
+        super().__init__()
+        self.device_id = device_id
+        self.width = w
+        self.height = h
+        self.setPos(x, y)
+
+        self.current_level = 0.0
+        self.max_ref_level = 10.0
+
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
+
+        # 配色
+        self.brush_bg = QBrush(QColor(255, 255, 255))
+        self.brush_water = QBrush(QColor(100, 180, 255, 180))  # 经典水蓝色
+        self.pen = QPen(QColor(60, 60, 60), 2)
+        self.text_color = QColor(0, 0, 0)
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(-self.width / 2, -self.height / 2, self.width, self.height)
+
+    def update_data(self, level: float, max_ref: float = None):
+        self.current_level = level
+        if max_ref is not None and max_ref > 0:
+            self.max_ref_level = max_ref
+        self.update()
+
+    def paint(self, painter: QPainter, option, widget):
+        rect = self.boundingRect()
+
+        path = QPainterPath()
+        path.addRoundedRect(rect, 8, 8)
+
+        painter.save()
+        painter.setClipPath(path)
+
+        # 背景
+        painter.setBrush(self.brush_bg)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRect(rect)
+
+        # 水位
+        if self.max_ref_level > 0:
+            ratio = min(1.0, max(0.0, self.current_level / self.max_ref_level))
+            water_h = self.height * ratio
+            water_rect = QRectF(
+                -self.width / 2,
+                self.height / 2 - water_h,
+                self.width,
+                water_h
+            )
+            painter.setBrush(self.brush_water)
+            painter.drawRect(water_rect)
+
+        painter.restore()
+
+        # 边框
+        painter.setPen(self.pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+
+        # 文字
+        painter.setPen(self.text_color)
+        font_id = QFont("Arial", 9, QFont.Weight.Bold)
+        font_val = QFont("Arial", 8)
+
+        painter.setFont(font_id)
+        rect_top = QRectF(rect.x(), rect.y() + 5, rect.width(), rect.height() / 2)
+        painter.drawText(rect_top, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, self.device_id)
+
+        painter.setFont(font_val)
+        val_str = f"{self.current_level:.2f}"
+        rect_bottom = QRectF(rect.x(), rect.y() + rect.height() / 2, rect.width(), rect.height() / 2 - 5)
+        painter.drawText(rect_bottom, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom, val_str)
+
+
+class LinkItem(QGraphicsPathItem):
+    """
+    表示连接两个设备的连线
+    【恢复版本】使用第一版的简单灰色线条 + 白底黑字标签
+    """
+
+    def __init__(self, start_item: NodeItem, end_item: NodeItem, flow_rate: float = 0.0):
+        super().__init__()
+        self.start_item = start_item
+        self.end_item = end_item
+        self.flow_rate = flow_rate
+
+        # 经典灰色线条
+        self.setPen(QPen(QColor(120, 120, 120), 2, Qt.PenStyle.SolidLine))
+        self.setZValue(-1)
+        self.update_position()
+
+    def update_position(self):
+        start_pos = self.start_item.scenePos()
+        end_pos = self.end_item.scenePos()
+
+        path = QPainterPath()
+        path.moveTo(start_pos)
+
+        ctrl_x = (start_pos.x() + end_pos.x()) / 2
+        path.cubicTo(
+            QPointF(ctrl_x, start_pos.y()),
+            QPointF(ctrl_x, end_pos.y()),
+            end_pos
+        )
+        self.setPath(path)
+
+    def paint(self, painter: QPainter, option, widget):
+        super().paint(painter, option, widget)
+
+        path = self.path()
+        if path.elementCount() < 1: return
+
+        # 1. 绘制箭头
+        end_pos = path.pointAtPercent(1.0)
+        ctrl_pos = path.pointAtPercent(0.95)
+        angle = math.atan2(end_pos.y() - ctrl_pos.y(), end_pos.x() - ctrl_pos.x())
+
+        arrow_size = 10
+        arrow_p1 = end_pos - QPointF(math.cos(angle + math.pi / 6) * arrow_size,
+                                     math.sin(angle + math.pi / 6) * arrow_size)
+        arrow_p2 = end_pos - QPointF(math.cos(angle - math.pi / 6) * arrow_size,
+                                     math.sin(angle - math.pi / 6) * arrow_size)
+
+        arrow_poly = QPolygonF([end_pos, arrow_p1, arrow_p2])
+        painter.setBrush(QColor(120, 120, 120))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawPolygon(arrow_poly)
+
+        # 2. 绘制流速文字 (恢复为白底半透明方框 + 黑字)
+        # 即使流速为 0 也显示，保持第一版的逻辑
+        mid_pos = path.pointAtPercent(0.5)
+        text = f"{self.flow_rate} m³/s"
+        if self.flow_rate < 0.001:
+            text = "0 m³/s"
+
+        painter.setFont(QFont("Arial", 8))
+        fm = painter.fontMetrics()
+        w = fm.horizontalAdvance(text)
+        h = fm.height()
+
+        # 绘制文字背景(半透明白)，防止文字和线条重叠看不清
+        bg_rect = QRectF(mid_pos.x() - w / 2 - 2, mid_pos.y() - h / 2, w + 4, h)
+        painter.setBrush(QColor(255, 255, 255, 200))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(bg_rect, 3, 3)
+
+        # 绘制文字 (深灰色)
+        painter.setPen(QColor(50, 50, 50))
+        painter.drawText(bg_rect, Qt.AlignmentFlag.AlignCenter, text)
+
+
+class DeviceTopologyWidget(QGraphicsView):
+    """
+    TBB 页面：显示设备连接拓扑图 + 实时动画
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.scene = QGraphicsScene(self)
+        self.setScene(self.scene)
+        self.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        self.setBackgroundBrush(QBrush(QColor(240, 240, 245)))
+
+        self.nodes: Dict[str, NodeItem] = {}
+        self.links: List[LinkItem] = []
+
+    def clear_graph(self):
+        self.scene.clear()
+        self.nodes.clear()
+        self.links.clear()
+
+    def update_graph(self, device_ids: Set[str], links_data: List[Dict]):
+        """根据 ID 和 连接规则重绘整个图"""
+        self.clear_graph()
+        if not device_ids: return
+
+        # 1. 筛选有效连接并提取流速
+        valid_links = []
+        for link in links_data:
+            u, v = link.get("from"), link.get("to")
+            rate = link.get("flow_rate", 0.0)  # 获取流速
+            if u in device_ids and v in device_ids:
+                valid_links.append((u, v, rate))
+
+        # 2. 自动布局 (分层)
+        active_nodes = set(device_ids)
+        adj = {u: [] for u in active_nodes}
+        in_degree = {u: 0 for u in active_nodes}
+
+        for u, v, _ in valid_links:
+            adj[u].append(v)
+            in_degree[v] = in_degree.get(v, 0) + 1
+
+        levels = {}
+        queue = [u for u in active_nodes if in_degree[u] == 0]
+        if not queue and active_nodes: queue = [next(iter(active_nodes))]
+
+        lvl = 0
+        while queue:
+            next_q = []
+            for u in queue:
+                if u in levels: continue
+                levels[u] = lvl
+                for v in adj[u]:
+                    in_degree[v] -= 1
+                    if in_degree[v] <= 0: next_q.append(v)
+            queue = next_q
+            lvl += 1
+
+        for u in active_nodes:
+            if u not in levels: levels[u] = lvl
+
+        # 3. 创建节点
+        level_groups = {}
+        for u, l in levels.items():
+            level_groups.setdefault(l, []).append(u)
+
+        node_w, node_h = 120, 70
+        x_gap, y_gap = 220, 120
+
+        for l in sorted(level_groups.keys()):
+            group = sorted(level_groups[l])
+            start_y = -(len(group) - 1) * y_gap / 2
+            for i, uid in enumerate(group):
+                x = l * x_gap
+                y = start_y + i * y_gap
+                node = NodeItem(uid, x, y, node_w, node_h)
+                self.scene.addItem(node)
+                self.nodes[uid] = node
+
+        # 4. 创建连线 (传入流速)
+        for u, v, rate in valid_links:
+            if u in self.nodes and v in self.nodes:
+                link = LinkItem(self.nodes[u], self.nodes[v], flow_rate=rate)
+                self.scene.addItem(link)
+                self.links.append(link)
+
+        self.scene.changed.connect(self._on_scene_changed)
+        self.fit_view()
+
+    def update_levels(self, node_data_map: Dict[str, Tuple[float, float]]):
+        for uid, (lvl, cap) in node_data_map.items():
+            if uid in self.nodes:
+                self.nodes[uid].update_data(lvl, cap)
+
+    def _on_scene_changed(self, region):
+        for link in self.links: link.update_position()
+
+    def fit_view(self):
+        rect = self.scene.itemsBoundingRect()
+        self.scene.setSceneRect(rect.adjusted(-50, -50, 50, 50))
+        self.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+    def wheelEvent(self, event):
+        if event.angleDelta().y() > 0:
+            self.scale(1.1, 1.1)
+        else:
+            self.scale(0.9, 0.9)
 
 
 # ============================ DataFrame → Table model ============================
 
 class DataFrameModel(QAbstractTableModel):
-    """
-    Read-only pandas.DataFrame → Qt model (PyQt6-compatible)
-    """
-
     def __init__(self, df: Optional[pd.DataFrame] = None, parent=None):
         super().__init__(parent)
         self._df = df if df is not None else pd.DataFrame()
@@ -53,50 +392,35 @@ class DataFrameModel(QAbstractTableModel):
         self._df = df.copy()
         self.endResetModel()
 
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # type: ignore[override]
-        if parent.isValid():
-            return 0
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        if parent.isValid(): return 0
         return len(self._df.index)
 
-    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:  # type: ignore[override]
-        if parent.isValid():
-            return 0
+    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        if parent.isValid(): return 0
         return len(self._df.columns)
 
-    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):  # type: ignore[override]
-        if not index.isValid():
-            return None
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
+        if not index.isValid(): return None
         if role == Qt.ItemDataRole.DisplayRole:
             value = self._df.iat[index.row(), index.column()]
             return "" if pd.isna(value) else str(value)
         return None
 
-    def headerData(  # type: ignore[override]
-        self,
-        section: int,
-        orientation: Qt.Orientation,
-        role: int = Qt.ItemDataRole.DisplayRole,
-    ):
-        if role != Qt.ItemDataRole.DisplayRole:
-            return None
-
+    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):
+        if role != Qt.ItemDataRole.DisplayRole: return None
         if orientation == Qt.Orientation.Horizontal:
             try:
                 return str(self._df.columns[section])
-            except (IndexError, ):
+            except (IndexError,):
                 return None
         else:
-            # 行号从 1 开始
             return str(section + 1)
 
 
 # ============================ Plot widget ============================
 
 class TankAnimationWidget(pg.PlotWidget):
-    """
-    使用 pyqtgraph 画柱状图 + min/max 线，并提供 set_frame() 接口。
-    """
-
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setBackground("w")
@@ -105,7 +429,7 @@ class TankAnimationWidget(pg.PlotWidget):
         self._bar_item = None
         self._min_lines: list = []
         self._max_lines: list = []
-        self._value_texts: list = []  # 每个柱子的数值标签
+        self._value_texts: list = []
 
         self.tank_ids: list[str] = []
         self.current_frame: Optional[FrameData] = None
@@ -115,9 +439,6 @@ class TankAnimationWidget(pg.PlotWidget):
         self.getAxis("left").setLabel("Tank Level (m³)")
 
     def set_tank_ids(self, tank_ids):
-        """
-        设置 tank_id，并自适应缩减 x 轴标签数量（防止太多 tank 名挤在一起）
-        """
         self.tank_ids = list(tank_ids)
         n = len(self.tank_ids)
         if n == 0:
@@ -130,31 +451,21 @@ class TankAnimationWidget(pg.PlotWidget):
         self.getAxis("bottom").setTicks([ticks])
 
     def set_frame(self, frame: FrameData):
-        """
-        更新到某一帧：重画柱子、min/max 线和数值标签。
-        不在这里强制设置 X/Y 范围，以免覆盖用户的缩放。
-        """
         self.current_frame = frame
         self.clear()
         self._value_texts = []
 
         n = len(frame.levels)
-        if n == 0:
-            return
+        if n == 0: return
 
         x = np.arange(n)
-
-        # 自适应柱宽：更多 tank -> 柱子变窄
         target_visible = 20
         bar_width = target_visible * 0.8 / n
         bar_width = max(0.2, min(0.8, bar_width))
 
         bar_item = pg.BarGraphItem(
-            x=x,
-            height=frame.levels,
-            width=bar_width,
-            brush=(100, 150, 250),
-            pen=(50, 50, 150),
+            x=x, height=frame.levels, width=bar_width,
+            brush=(100, 150, 250), pen=(50, 50, 150),
         )
         self.addItem(bar_item)
         self._bar_item = bar_item
@@ -165,8 +476,7 @@ class TankAnimationWidget(pg.PlotWidget):
             if frame.min_levels[i] is not None:
                 y = frame.min_levels[i]
                 line = pg.PlotDataItem(
-                    x=[i - bar_width / 2, i + bar_width / 2],
-                    y=[y, y],
+                    x=[i - bar_width / 2, i + bar_width / 2], y=[y, y],
                     pen=pg.mkPen(color=(0, 180, 0), width=2, style=Qt.PenStyle.DashLine),
                 )
                 self.addItem(line)
@@ -175,39 +485,27 @@ class TankAnimationWidget(pg.PlotWidget):
             if frame.max_levels[i] is not None:
                 y = frame.max_levels[i]
                 line = pg.PlotDataItem(
-                    x=[i - bar_width / 2, i + bar_width / 2],
-                    y=[y, y],
+                    x=[i - bar_width / 2, i + bar_width / 2], y=[y, y],
                     pen=pg.mkPen(color=(220, 140, 0), width=2, style=Qt.PenStyle.DashLine),
                 )
                 self.addItem(line)
                 self._max_lines.append(line)
 
-        # 数值标签：在每个柱子顶部显示 tank level
         offset = frame.capacity * 0.02 if frame.capacity else 0.05
-
         for i, level in enumerate(frame.levels):
             text = f"{level:.2f}"
             text_item = pg.TextItem(
                 html=f'<div style="text-align:center; color:black; font-size:10pt;">{text}</div>',
-                anchor=(0.5, 1.0),  # 文本底部中心对齐到点
+                anchor=(0.5, 1.0),
             )
-            # 如需文本不随缩放变化，可打开下一行：
-            # text_item.setFlag(text_item.ItemIgnoresTransformations, True)
-
             text_item.setPos(i, level + offset)
             self.addItem(text_item)
             self._value_texts.append(text_item)
 
     def apply_auto_range(self):
-        """
-        根据当前帧自动设置 X/Y 范围。
-        只在 open_csv / reset 时调用，不在每一帧调用。
-        """
-        if self.current_frame is None:
-            return
+        if self.current_frame is None: return
         n = len(self.current_frame.levels)
-        if n == 0:
-            return
+        if n == 0: return
         self.setXRange(-0.5, n - 0.5, padding=0.02)
         self.setYRange(0, self.current_frame.capacity * 1.1)
 
@@ -224,14 +522,16 @@ class MainWindow(QMainWindow):
         self.start_index: int = 0
         self.end_index: int = 0
 
-        self.csv_df: Optional[pd.DataFrame] = None  # full CSV
+        self.csv_df: Optional[pd.DataFrame] = None
         self.csv_model = DataFrameModel()
 
-        # 设备过滤（多个 tank_id）
         self.selected_device_ids: Optional[list[str]] = None
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._on_timer)
+
+        # 线程占位
+        self.loader_thread: Optional[CsvLoaderThread] = None
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -244,8 +544,16 @@ class MainWindow(QMainWindow):
         sidebar_layout.setSpacing(10)
 
         # 1. Simulation Output
-        file_group, self.btn_open, self.label_file = create_file_group(
-            self, self.open_csv
+        (
+            file_group,
+            self.btn_open_csv,
+            self.label_csv,
+            self.btn_open_json,
+            self.label_json
+        ) = create_file_group(
+            self,
+            self.open_csv,
+            self.open_json
         )
         sidebar_layout.addWidget(file_group)
 
@@ -269,59 +577,48 @@ class MainWindow(QMainWindow):
         self.btn_reset = playback_widgets["btn_reset"]
 
         # 3. Time / Frame Filter
-        (time_group, self.edit_start, self.slider_end, self.label_time_range) = create_time_filter_group_new(
+        (time_group, self.edit_start, self.slider_end, self.label_time_range) = create_time_filter_group(
             self,
             on_start_text_apply=self.on_start_text_apply,
             on_end_changed=self.on_end_slider_changed,
         )
-
         sidebar_layout.addWidget(time_group)
 
-        # 4. Device Filter (multiple tank_id)
+        # 4. Device Filter
         device_group = QGroupBox("5. Device Filter (tank_id)", self)
         dev_layout = QVBoxLayout(device_group)
         dev_layout.addWidget(QLabel("Select device_id(s):", self))
-
         self.list_device_ids = QListWidget(self)
-        self.list_device_ids.setSelectionMode(
-            QAbstractItemView.SelectionMode.MultiSelection
-        )
-        self.list_device_ids.itemSelectionChanged.connect(
-            self.on_device_filter_changed
-        )
+        self.list_device_ids.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        self.list_device_ids.itemSelectionChanged.connect(self.on_device_filter_changed)
         dev_layout.addWidget(self.list_device_ids)
         sidebar_layout.addWidget(device_group)
 
-        # 5. Table Filters (device_type)
+        # 5. Table Filters
         table_filter_group = QGroupBox("6. Table Filters", self)
         tf_layout = QVBoxLayout(table_filter_group)
-
         row_device_type = QHBoxLayout()
         row_device_type.addWidget(QLabel("device_type:", self))
         self.combo_device_type = QComboBox(self)
-        # 默认 All；真正选项在加载 CSV 时填充
         self.combo_device_type.addItem("All")
-        self.combo_device_type.currentIndexChanged.connect(
-            self.on_device_filter_changed_table_only
-        )
+        self.combo_device_type.currentIndexChanged.connect(self.on_device_filter_changed_table_only)
         row_device_type.addWidget(self.combo_device_type)
         row_device_type.addStretch()
         tf_layout.addLayout(row_device_type)
-
         sidebar_layout.addWidget(table_filter_group)
 
         # 6. Info
         info_group, self.label_status, self.label_summary = create_info_group(self)
         sidebar_layout.addWidget(info_group)
-
         sidebar_layout.addStretch()
 
-        # ===== 右侧：Tabs (Animation + Table) =====
+        # ===== 右侧：Tabs =====
         right_panel = QWidget()
         right_layout = QVBoxLayout(right_panel)
         right_layout.setContentsMargins(0, 0, 0, 0)
 
         self.tabs = QTabWidget()
+
         # Tab 1: Animation
         self.anim_widget = TankAnimationWidget()
         self.tabs.addTab(self.anim_widget, "Animation")
@@ -332,291 +629,229 @@ class MainWindow(QMainWindow):
         self.table_view.setModel(self.csv_model)
         self.tabs.addTab(self.table_view, "Table")
 
+        # Tab 3: TBB (Device Topology)
+        self.tbb_page = DeviceTopologyWidget()
+        self.tabs.addTab(self.tbb_page, "TBB (Topology)")
+
         right_layout.addWidget(self.tabs)
 
-        # Splitter: left controls + right tabs
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.sidebar)
         splitter.addWidget(right_panel)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([320, 1000])
-
         root_layout.addWidget(splitter)
 
-    def on_start_text_apply(self):
-        if not self.data or len(self.data.frames) == 0:
+    # ----------------------------------------------------------------------
+    # 功能函数
+    # ----------------------------------------------------------------------
+
+    def open_json(self):
+        """加载 JSON 并更新 TBB 拓扑图"""
+        if not self.data or not self.data.tank_ids:
+            QMessageBox.warning(self, "Warning", "Please load a CSV file first to get Device IDs!")
             return
 
-        text = self.edit_start.text().strip()
-
-        # 支持 "HH:MM:SS" / "MM:SS" / "SS"
-        parts = text.split(":")
-        try:
-            if len(parts) == 3:
-                h, m, s = [int(x) for x in parts]
-                target_sec = h * 3600 + m * 60 + s
-            elif len(parts) == 2:
-                m, s = [int(x) for x in parts]
-                target_sec = m * 60 + s
-            elif len(parts) == 1:
-                target_sec = int(parts[0])
-            else:
-                raise ValueError
-        except Exception:
-            self.label_status.setText(f"Invalid start time: '{text}' (use HH:MM:SS)")
-            return
-
-        # 找到最接近该秒数的 frame（按 sim_time）
-        best_i = 0
-        best_d = float("inf")
-        for i, f in enumerate(self.data.frames):
-            d = abs(float(f.sim_time) - float(target_sec))
-            if d < best_d:
-                best_d = d
-                best_i = i
-
-        self.start_index = best_i
-
-        # 保证 start <= end
-        if self.start_index > self.end_index:
-            self.end_index = self.start_index
-            self.slider_end.blockSignals(True)
-            self.slider_end.setValue(self.end_index)
-            self.slider_end.blockSignals(False)
-
-        self.current_index = self.start_index
-        self._update_frame()
-        self._apply_table_filter()
-
-    def _sec_to_hms(self, sec: int) -> str:
-        sec = int(sec)
-        h = sec // 3600
-        m = (sec % 3600) // 60
-        s = sec % 60
-        return f"{h:02d}:{m:02d}:{s:02d}"
-
-    # ---------- 文件加载 ----------
-    def open_csv(self):
         from IndusSim.common.paths import PULP_BASE_DIR
-        from PyQt6.QtWidgets import QFileDialog  # local import
-
-        output_dir = os.path.join(PULP_BASE_DIR, "output")
+        input_dir = os.path.join(PULP_BASE_DIR, "input")
 
         path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Select tank_recorder_*.csv",
-            output_dir,
-            "CSV Files (*.csv);;All Files (*)",
+            self, "Select JSON File (links config)", input_dir, "JSON Files (*.json);;All Files (*)"
         )
-        if not path:
-            return
-
-        progress = QProgressDialog("Loading CSV...", None, 0, 0, self)
-        progress.setWindowTitle("Loading tank_recorder CSV")
-        progress.setCancelButton(None)
-        progress.setAutoClose(False)
-        progress.setAutoReset(False)
-        progress.setMinimumDuration(0)
-        progress.show()
-        QApplication.processEvents()
-
-        def update_progress(current: int, total: int, stage: str):
-            if total > 0:
-                if progress.maximum() != total:
-                    progress.setRange(0, total)
-                progress.setValue(current)
-            else:
-                progress.setRange(0, 0)
-            progress.setLabelText(stage)
-            QApplication.processEvents()
+        if not path: return
 
         try:
-            max_frames_val = self.spin_max_frames.value()
-            max_frames = None if max_frames_val == 0 else max_frames_val
+            with open(path, 'r', encoding='utf-8') as f:
+                json_data = json.load(f)
 
-            # 动画数据
-            update_progress(0, 0, "Loading animation frames...")
-            self.data = TankAnimationData(
-                path,
-                max_frames=max_frames,
-                progress_callback=update_progress,
-            )
-            self.current_index = 0
-
-            total = len(self.data.frames)
-            self.start_index = 0
-            self.end_index = total - 1
-
-            self.anim_widget.set_tank_ids(self.data.tank_ids)
-            self._update_frame()
-            self.anim_widget.apply_auto_range()
-
-
-            self.slider_end.setRange(0, total - 1)
-
-            self.slider_end.setValue(self.end_index)
-
-            self.slider_end.setEnabled(True)
-
-            # 更新 max_frames 显示为当前帧数（方便查看）
-            if max_frames is None:
-                self.spin_max_frames.setMaximum(
-                    max(self.spin_max_frames.maximum(), total)
-                )
-                self.spin_max_frames.setValue(total)
-
-            self.label_file.setText(f"Loaded: {Path(path).name}")
-
-            # 表格数据（整张 CSV）
-            update_progress(0, 0, "Loading table data...")
-            df = pd.read_csv(path)
-
-            # 预处理 timestamp 列（如果存在）
-            if "timestamp" in df.columns:
-                df["timestamp_dt"] = pd.to_datetime(
-                    df["timestamp"], errors="coerce"
-                )
-
-            self.csv_df = df
-
-            # 填充 device_type 过滤选项
-            if "device_type" in df.columns:
-                types = sorted(df["device_type"].dropna().unique())
-                self.combo_device_type.blockSignals(True)
-                self.combo_device_type.clear()
-                self.combo_device_type.addItem("All")
-                for t in types:
-                    self.combo_device_type.addItem(str(t))
-                self.combo_device_type.blockSignals(False)
+            links = []
+            if isinstance(json_data, dict) and "links" in json_data:
+                links = json_data["links"]
+            elif isinstance(json_data, list):
+                links = json_data
             else:
-                # 没有 device_type 列，就只保留 All
-                self.combo_device_type.blockSignals(True)
-                self.combo_device_type.clear()
-                self.combo_device_type.addItem("All")
-                self.combo_device_type.blockSignals(False)
+                raise ValueError("JSON does not contain 'links' list.")
 
-            # 填充设备（tank_id）多选列表
-            self.list_device_ids.blockSignals(True)
-            self.list_device_ids.clear()
-            device_ids: list[str] = []
+            csv_device_ids = set(self.data.tank_ids)
 
-            if "tank_id" in df.columns:
-                device_ids = sorted(df["tank_id"].dropna().astype(str).unique())
-            elif self.data is not None:
-                device_ids = list(self.data.tank_ids)
+            # 更新拓扑结构
+            self.tbb_page.update_graph(csv_device_ids, links)
 
-            for dev in device_ids:
-                item = QListWidgetItem(dev, self.list_device_ids)
-                item.setSelected(True)
-                self.list_device_ids.addItem(item)
+            # 更新一次液位显示(显示第0帧)
+            if len(self.data.frames) > 0:
+                self._sync_topology_data(self.data.frames[self.current_index])
 
-            self.list_device_ids.blockSignals(False)
+            self.label_json.setText(f"Loaded: {os.path.basename(path)}")
+            self.tabs.setCurrentWidget(self.tbb_page)
 
-            self.selected_device_ids = device_ids if device_ids else None
-
-            # ===== Start filter: use min value but >= 00:00:14 =====
-            DEFAULT_START_SEC = 14
-
-            min_sec = int(float(self.data.frames[0].sim_time))
-            start_sec = max(min_sec, DEFAULT_START_SEC)
-
-            self.edit_start.setText(self._sec_to_hms(start_sec))
-            self.on_start_text_apply()
-
-            # 初次应用过滤并展示表格
-            self._apply_table_filter()
-            self._update_summary()
-            self._update_time_range_label()
-
-            final_max = progress.maximum() if progress.maximum() > 0 else 1
-            update_progress(final_max, final_max, "Load complete")
         except Exception as e:
-            self.label_status.setText(f"Failed to load CSV: {e}")
-            self.data = None
-            self.csv_df = None
-            self.csv_model.set_dataframe(pd.DataFrame())
-            self.table_view.setModel(self.csv_model)
-        finally:
-            progress.close()
+            QMessageBox.critical(self, "Error", f"Failed to load JSON:\n{str(e)}")
 
-    # ---------- 时间过滤滑块回调 ----------
-    def on_start_slider_changed(self, value: int):
-        if not self.data:
-            return
-        if value > self.end_index:
-            self.end_index = value
-            self.slider_end.blockSignals(True)
-            self.slider_end.setValue(value)
-            self.slider_end.blockSignals(False)
-        self.start_index = value
-        self.current_index = self.start_index
-        self._update_frame()
-        self._apply_table_filter()
-
-    def on_end_slider_changed(self, value: int):
-        if not self.data:
-            return
-        if value < self.start_index:
-            self.start_index = value
-            self.slider_start.blockSignals(True)
-            self.slider_start.setValue(value)
-            self.slider_start.blockSignals(False)
-        self.end_index = value
-        if self.current_index > self.end_index:
-            self.current_index = self.end_index
-        self._update_frame()
-        self._apply_table_filter()
-
-    # ---------- 设备过滤回调 ----------
-    def on_device_filter_changed(self):
+    def open_csv(self):
         """
-        Sidebar 设备多选（tank_id）变化：应用到动画 + 表格。
+        [多线程版] 加载 CSV
         """
-        if self.list_device_ids.count() == 0:
-            self.selected_device_ids = None
+        from IndusSim.common.paths import PULP_BASE_DIR
+        output_dir = os.path.join(PULP_BASE_DIR, "output")
+        path, _ = QFileDialog.getOpenFileName(self, "Select CSV", output_dir, "CSV (*.csv)")
+        if not path: return
+
+        # 1. 创建进度对话框
+        self.progress_dlg = QProgressDialog("Loading CSV...", None, 0, 100, self)
+        self.progress_dlg.setWindowTitle("Loading tank_recorder CSV")
+        self.progress_dlg.setCancelButton(None)  # 不允许取消
+        self.progress_dlg.setAutoClose(False)
+        self.progress_dlg.setAutoReset(False)
+        self.progress_dlg.setMinimumDuration(0)
+        self.progress_dlg.setModal(True)  # 模态窗口，阻塞用户操作
+        self.progress_dlg.show()
+
+        # 2. 准备参数
+        max_frames = self.spin_max_frames.value() or None
+
+        # 3. 创建并启动线程
+        self.loader_thread = CsvLoaderThread(path, max_frames)
+        self.loader_thread.progress_signal.connect(self._on_csv_progress)
+        self.loader_thread.finished_signal.connect(self._on_csv_finished)
+        self.loader_thread.error_signal.connect(self._on_csv_error)
+
+        # 存储 path 用于最后显示文件名
+        self._temp_loading_path = path
+
+        self.loader_thread.start()
+
+    def _on_csv_progress(self, curr, tot, msg):
+        """线程回调：更新进度条"""
+        if not self.progress_dlg: return
+
+        self.progress_dlg.setLabelText(msg)
+        if tot > 0:
+            if self.progress_dlg.maximum() != tot:
+                self.progress_dlg.setRange(0, tot)
+            self.progress_dlg.setValue(curr)
         else:
-            selected = [item.text() for item in self.list_device_ids.selectedItems()]
-            # 如果一个都没选，就视为「全选」
-            self.selected_device_ids = selected if selected else None
+            # 不确定进度的模式
+            self.progress_dlg.setRange(0, 0)
 
-        self._update_frame()
-        self._apply_table_filter()
+    def _on_csv_finished(self, anim_data, df):
+        """线程回调：加载完成"""
+        self.progress_dlg.close()
+        self.progress_dlg = None
+        self.loader_thread = None
 
-    def on_device_filter_changed_table_only(self, _index: int):
-        """
-        device_type 下拉变化：只影响表格过滤。
-        """
-        self._apply_table_filter()
+        self.data = anim_data
+        self.csv_df = df
+        path = self._temp_loading_path
 
-    # ---------- 播放控制 ----------
-    def play(self):
-        if not self.data:
-            return
-        if self.mode_combo.currentText() != "Autoplay":
-            self.mode_combo.setCurrentText("Autoplay")
-        interval = self.spin_interval.value()
-        self.timer.start(interval)
+        # 初始化播放器状态
+        self.current_index = 0
+        total = len(self.data.frames)
+        self.start_index = 0
+        self.end_index = total - 1
 
-    def pause(self):
-        if not self.data:
-            return
-        self.timer.stop()
-
-    def reset(self):
-        if not self.data:
-            return
-        self.timer.stop()
-        self.current_index = self.start_index
+        self.anim_widget.set_tank_ids(self.data.tank_ids)
         self._update_frame()
         self.anim_widget.apply_auto_range()
 
-    def step_once(self):
-        if not self.data:
+        self.slider_end.setRange(0, self.end_index)
+        self.slider_end.setValue(self.end_index)
+        self.slider_end.setEnabled(True)
+        self.label_csv.setText(f"Loaded: {Path(path).name}")
+
+        # 更新过滤器
+        self._update_filters_from_df(df)
+
+        # Reset Topology if loaded
+        if hasattr(self, 'tbb_page'):
+            self.tbb_page.clear_graph()
+            self.tbb_page.scene.addText("Please load JSON to see topology.")
+
+        QMessageBox.information(self, "Success", "CSV loaded successfully!")
+
+    def _on_csv_error(self, err_msg):
+        """线程回调：发生错误"""
+        if self.progress_dlg:
+            self.progress_dlg.close()
+            self.progress_dlg = None
+        self.loader_thread = None
+
+        self.label_status.setText(f"Error: {err_msg}")
+        QMessageBox.critical(self, "Load Error", f"Failed to load CSV:\n{err_msg}")
+
+        # 清理状态
+        self.data = None
+        self.csv_df = None
+        self.csv_model.set_dataframe(pd.DataFrame())
+        self.table_view.setModel(self.csv_model)
+
+    def _update_filters_from_df(self, df):
+        # Update combo box
+        self.combo_device_type.blockSignals(True)
+        self.combo_device_type.clear()
+        self.combo_device_type.addItem("All")
+        if "device_type" in df.columns:
+            for t in sorted(df["device_type"].dropna().unique()):
+                self.combo_device_type.addItem(str(t))
+        self.combo_device_type.blockSignals(False)
+
+        # Update list widget
+        self.list_device_ids.blockSignals(True)
+        self.list_device_ids.clear()
+        ids = sorted(df["tank_id"].dropna().astype(str).unique()) if "tank_id" in df.columns else self.data.tank_ids
+        for dev in ids:
+            item = QListWidgetItem(dev, self.list_device_ids)
+            item.setSelected(True)
+            self.list_device_ids.addItem(item)
+        self.list_device_ids.blockSignals(False)
+        self.selected_device_ids = ids
+
+    def on_start_text_apply(self):
+        if not self.data: return
+        try:
+            parts = [int(x) for x in self.edit_start.text().strip().split(":")]
+            sec = sum(x * 60 ** (len(parts) - 1 - i) for i, x in enumerate(parts))
+        except:
             return
-        step = self.spin_step.value()
-        self.current_index = min(self.current_index + step, self.end_index)
+
+        best_i = min(range(len(self.data.frames)), key=lambda i: abs(float(self.data.frames[i].sim_time) - sec))
+        self.start_index = best_i
+        self.current_index = best_i
         self._update_frame()
+        self._apply_table_filter()
+
+    def on_end_slider_changed(self, value):
+        self.end_index = value
+        if self.current_index > value: self.current_index = value
+        self._update_frame()
+        self._apply_table_filter()
+
+    def on_device_filter_changed(self):
+        sel = [i.text() for i in self.list_device_ids.selectedItems()]
+        self.selected_device_ids = sel if sel else None
+        self._update_frame()
+        self._apply_table_filter()
+
+    def on_device_filter_changed_table_only(self, idx):
+        self._apply_table_filter()
+
+    def play(self):
+        if self.data:
+            self.mode_combo.setCurrentText("Autoplay")
+            self.timer.start(self.spin_interval.value())
+
+    def pause(self):
+        self.timer.stop()
+
+    def reset(self):
+        self.timer.stop()
+        self.current_index = self.start_index
+        self._update_frame()
+
+    def step_once(self):
+        if self.data:
+            self.current_index = min(self.current_index + self.spin_step.value(), self.end_index)
+            self._update_frame()
 
     def _on_timer(self):
         if not self.data:
@@ -628,169 +863,84 @@ class MainWindow(QMainWindow):
             self.current_index = self.end_index
         self._update_frame()
 
-    # ---------- 表格过滤逻辑 ----------
     def _apply_table_filter(self):
-        """
-        根据：
-        - 时间范围（start/end slider）
-        - device_type 下拉
-        - device_id 多选（tank_id）
-        对 self.csv_df 做过滤，并更新 table_view。
-        """
-        if self.csv_df is None:
-            self.csv_model.set_dataframe(pd.DataFrame())
-            self.table_view.setModel(self.csv_model)
-            return
-
+        if self.csv_df is None: return
         df = self.csv_df
-        if df.empty:
-            self.csv_model.set_dataframe(df)
-            self.table_view.setModel(self.csv_model)
-            return
-
         mask = pd.Series(True, index=df.index)
 
-        # device_type 过滤
-        dev_type = self.combo_device_type.currentText()
-        if dev_type != "All" and "device_type" in df.columns:
-            mask &= (df["device_type"] == dev_type)
+        dtype = self.combo_device_type.currentText()
+        if dtype != "All" and "device_type" in df.columns:
+            mask &= (df["device_type"] == dtype)
 
-        # device_id (tank_id) 过滤
-        if self.selected_device_ids is not None and "tank_id" in df.columns:
+        if self.selected_device_ids and "tank_id" in df.columns:
             mask &= df["tank_id"].astype(str).isin(self.selected_device_ids)
 
-        # 时间过滤：优先用 timestamp_dt，其次 sim_time
-        if self.data is not None and len(self.data.frames) > 0:
-            start_frame = self.data.frames[self.start_index]
-            end_frame = self.data.frames[self.end_index]
+        if self.data:
+            s_time = float(self.data.frames[self.start_index].sim_time)
+            e_time = float(self.data.frames[self.end_index].sim_time)
+            if "sim_time" in df.columns:
+                mask &= (df["sim_time"] >= s_time) & (df["sim_time"] <= e_time)
 
-            # 优先 timestamp_dt（如果存在并且帧有 timestamp_str）
-            if (
-                "timestamp_dt" in df.columns
-                and start_frame.timestamp_str is not None
-                and end_frame.timestamp_str is not None
-            ):
-                start_dt = pd.to_datetime(start_frame.timestamp_str, errors="coerce")
-                end_dt = pd.to_datetime(end_frame.timestamp_str, errors="coerce")
-                if pd.notna(start_dt) and pd.notna(end_dt):
-                    mask &= df["timestamp_dt"].between(start_dt, end_dt)
-            elif "sim_time" in df.columns:
-                s = float(start_frame.sim_time)
-                e = float(end_frame.sim_time)
-                mask &= (df["sim_time"] >= s) & (df["sim_time"] <= e)
+        self.csv_model.set_dataframe(df[mask].reset_index(drop=True))
 
-        df_filtered = df[mask].reset_index(drop=True)
-        self.csv_model.set_dataframe(df_filtered)
-        self.table_view.setModel(self.csv_model)
-        self.table_view.resizeColumnsToContents()
-
-    # ---------- 辅助 ----------
-    def _update_summary(self):
-        if not self.data:
-            self.label_summary.setText("Frames: 0 | Tanks: 0")
-            return
-        total_frames = len(self.data.frames)
-        tank_count = len(self.data.tank_ids)
-        rows = self.csv_model.rowCount()
-        self.label_summary.setText(
-            f"Frames: {total_frames} | Tanks: {tank_count} | "
-            f"Table rows (filtered): {rows} | "
-            f"Range frames: [{self.start_index + 1} → {self.end_index + 1}]"
-        )
-
-    def _update_time_range_label(self):
-        if not self.data:
-            self.label_time_range.setText("Range: [N/A → N/A]")
-            return
-
-        start_frame = self.data.frames[self.start_index]
-        end_frame = self.data.frames[self.end_index]
-
-        def ts_of(f: FrameData):
-            if f.timestamp_str is not None:
-                return f.timestamp_str
-            return f"sim={f.sim_time:.2f}s"
-
-        start_ts = ts_of(start_frame)
-        end_ts = ts_of(end_frame)
-        self.label_time_range.setText(f"Range: [{start_ts} → {end_ts}]")
-
-    # ---------- 更新图像 ----------
     def _update_frame(self):
-        if not self.data:
-            return
-
+        """核心更新函数：同时更新 Animation Bar 和 Topology Graph"""
+        if not self.data: return
         base_frame = self.data.frames[self.current_index]
 
-        # --- 设备过滤（在这里把 frame 切一下） ---
-        if self.selected_device_ids is not None:
-            # tank_id 顺序与 TankAnimationData.tank_ids 对齐
-            indices = [
-                i
-                for i, tid in enumerate(self.data.tank_ids)
-                if tid in self.selected_device_ids
-            ]
-        else:
-            indices = list(range(len(self.data.tank_ids)))
+        # 1. 更新 Animation Tab
+        indices = [i for i, t in enumerate(self.data.tank_ids) if
+                   not self.selected_device_ids or t in self.selected_device_ids]
+        if indices:
+            class F:
+                pass
 
-        if not indices:
-            # 没有任何设备被选中 -> 清空图 + 状态提示
+            f = F()
+            f.levels = [base_frame.levels[i] for i in indices]
+            f.min_levels = [base_frame.min_levels[i] for i in indices]
+            f.max_levels = [base_frame.max_levels[i] for i in indices]
+            f.capacity = base_frame.capacity
+            self.anim_widget.set_tank_ids([self.data.tank_ids[i] for i in indices])
+            self.anim_widget.set_frame(f)
+        else:
             self.anim_widget.clear()
-            self.label_status.setText("No device selected.")
-            return
 
-        # 构造一个“裁剪版” frame 传给绘图组件
-        levels = [base_frame.levels[i] for i in indices]
-        min_levels = [base_frame.min_levels[i] for i in indices]
-        max_levels = [base_frame.max_levels[i] for i in indices]
+        # 2. 更新 Topology Tab
+        self._sync_topology_data(base_frame)
 
-        class _FilteredFrame:
-            pass
-
-        f = _FilteredFrame()
-        f.levels = levels
-        f.min_levels = min_levels
-        f.max_levels = max_levels
-        f.capacity = base_frame.capacity
-        f.sim_time = base_frame.sim_time
-        f.timestamp_str = base_frame.timestamp_str
-
-        # 对应的 tank_id 列表
-        filtered_tank_ids = [self.data.tank_ids[i] for i in indices]
-        self.anim_widget.set_tank_ids(filtered_tank_ids)
-        self.anim_widget.set_frame(f)  # type: ignore[arg-type]
-
-        # 文本状态
-        if base_frame.timestamp_str is not None:
-            time_part = f"timestamp={base_frame.timestamp_str}"
-        else:
-            time_part = f"sim_time={base_frame.sim_time:.2f}s"
-
-        start_frame = self.data.frames[self.start_index]
-        end_frame = self.data.frames[self.end_index]
-
-        def ts_of(fr: FrameData):
-            if fr.timestamp_str is not None:
-                return fr.timestamp_str
-            return f"sim={fr.sim_time:.2f}s"
-
-        start_ts = ts_of(start_frame)
-        end_ts = ts_of(end_frame)
-
-        dev_part = (
-            "All"
-            if self.selected_device_ids is None
-            else ",".join(self.selected_device_ids)
-        )
-
-        progress_text = (
-            f"Frame {self.current_index + 1}/{len(self.data.frames)} | "
-            f"{time_part} | Range=[{start_ts} → {end_ts}] | "
-            f"Devices=[{dev_part}]"
-        )
-        self.label_status.setText(progress_text)
+        ts = base_frame.timestamp_str if base_frame.timestamp_str else f"{base_frame.sim_time:.2f}s"
+        self.label_status.setText(f"Frame {self.current_index + 1}/{len(self.data.frames)} | {ts}")
         self._update_summary()
         self._update_time_range_label()
+
+    def _sync_topology_data(self, frame: FrameData):
+        if not hasattr(self, 'tbb_page'): return
+
+        topo_data = {}
+        for i, tid in enumerate(self.data.tank_ids):
+            level = frame.levels[i]
+            max_ref = 10.0
+            if frame.max_levels[i] is not None:
+                max_ref = frame.max_levels[i]
+            elif frame.capacity > 0:
+                max_ref = frame.capacity
+
+            topo_data[tid] = (level, max_ref)
+
+        self.tbb_page.update_levels(topo_data)
+
+    def _update_summary(self):
+        if not self.data: return
+        self.label_summary.setText(f"Frames: {len(self.data.frames)} | Tanks: {len(self.data.tank_ids)}")
+
+    def _update_time_range_label(self):
+        if not self.data: return
+        s = self.data.frames[self.start_index].sim_time
+        e = self.data.frames[self.end_index].sim_time
+        self.label_time_range.setText(f"Range: [{s:.1f}s → {e:.1f}s]")
+
+    def _sec_to_hms(self, sec):
+        return f"{int(sec) // 3600:02d}:{(int(sec) % 3600) // 60:02d}:{int(sec) % 60:02d}"
 
 
 def main():

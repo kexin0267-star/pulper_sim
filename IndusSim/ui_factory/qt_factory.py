@@ -1,8 +1,6 @@
-# qt_factory.py
+# IndusSim/ui_factory/qt_factory.py
 from __future__ import annotations
-
 from typing import Callable, Dict, Tuple
-
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QGroupBox,
@@ -13,30 +11,44 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QComboBox,
     QSlider,
-    QWidget, QLineEdit,
+    QWidget,
+    QLineEdit,
 )
 
 
 def create_file_group(
     parent: QWidget,
-    on_open_clicked: Callable[[], None],
-) -> Tuple[QGroupBox, QPushButton, QLabel]:
+    on_open_csv_clicked: Callable[[], None],
+    on_open_json_clicked: Callable[[], None],
+) -> Tuple[QGroupBox, QPushButton, QLabel, QPushButton, QLabel]:
     """
     1. Simulation Output / file selection group.
-    Returns: (group_box, btn_open, label_file)
+    Returns: (group_box, btn_open_csv, label_csv, btn_open_json, label_json)
     """
     group = QGroupBox("1. Simulation Output", parent)
     layout = QVBoxLayout(group)
 
-    btn_open = QPushButton("Open tank_recorder_*.csv", group)
-    btn_open.clicked.connect(on_open_clicked)
-    layout.addWidget(btn_open)
+    # --- CSV Section ---
+    btn_open_csv = QPushButton("Open tank_recorder_*.csv", group)
+    btn_open_csv.clicked.connect(on_open_csv_clicked)
+    layout.addWidget(btn_open_csv)
 
-    label_file = QLabel("No file loaded.", group)
-    label_file.setWordWrap(True)
-    layout.addWidget(label_file)
+    label_csv = QLabel("No CSV loaded.", group)
+    label_csv.setWordWrap(True)
+    layout.addWidget(label_csv)
 
-    return group, btn_open, label_file
+    layout.addSpacing(10)
+
+    # --- JSON Section ---
+    btn_open_json = QPushButton("Open *.json", group)
+    btn_open_json.clicked.connect(on_open_json_clicked)
+    layout.addWidget(btn_open_json)
+
+    label_json = QLabel("No JSON loaded.", group)
+    label_json.setWordWrap(True)
+    layout.addWidget(label_json)
+
+    return group, btn_open_csv, label_csv, btn_open_json, label_json
 
 
 def create_playback_group(
@@ -49,15 +61,6 @@ def create_playback_group(
     """
     2. Playback Settings group.
     Returns: (group_box, widgets_dict)
-      widgets_dict keys:
-        - mode_combo
-        - spin_interval
-        - spin_max_frames
-        - spin_step
-        - btn_play
-        - btn_pause
-        - btn_step
-        - btn_reset
     """
     group = QGroupBox("2. Playback Settings", parent)
     layout = QVBoxLayout(group)
@@ -130,45 +133,43 @@ def create_playback_group(
     }
     return group, widgets
 
-
 def create_time_filter_group(
     parent: QWidget,
-    on_start_changed: Callable[[int], None],
+    on_start_text_apply: Callable[[], None],
     on_end_changed: Callable[[int], None],
-) -> Tuple[QGroupBox, QSlider, QSlider, QLabel]:
+) -> Tuple[QGroupBox, QLineEdit, QSlider, QLabel]:
     """
-    3. Time / Frame Filter group.
-    Returns: (group_box, slider_start, slider_end, label_range)
+    New Time / Frame Filter group:
+      - Start: QLineEdit (HH:MM:SS) that triggers on Enter/Loss of focus
+      - End: QSlider (Frame Index)
+    Returns: (group, edit_start, slider_end, label_range)
     """
-    group = QGroupBox("3. Time / Frame Filter", parent)
-    layout = QVBoxLayout(group)
+    time_group = QGroupBox("3. Time / Frame Filter", parent)
+    tl = QVBoxLayout(time_group)
 
-    slider_start = QSlider(Qt.Orientation.Horizontal, group)
-    slider_end = QSlider(Qt.Orientation.Horizontal, group)
-    slider_start.setEnabled(False)
-    slider_end.setEnabled(False)
+    # Start: line edit
+    row1 = QHBoxLayout()
+    row1.addWidget(QLabel("Start (HH:MM:SS):", parent))
+    start_edit = QLineEdit(parent)
+    start_edit.setText("00:00:00")
+    # 这里的 editingFinished 会在用户按下回车或点击别处时触发
+    start_edit.editingFinished.connect(on_start_text_apply)
+    row1.addWidget(start_edit, 1)
+    tl.addLayout(row1)
 
-    slider_start.valueChanged.connect(on_start_changed)
-    slider_end.valueChanged.connect(on_end_changed)
+    # End: slider
+    row2 = QHBoxLayout()
+    row2.addWidget(QLabel("End (frame):", parent))
+    end_slider = QSlider(Qt.Orientation.Horizontal, parent)
+    end_slider.setEnabled(False)
+    end_slider.valueChanged.connect(on_end_changed)
+    row2.addWidget(end_slider, 1)
+    tl.addLayout(row2)
 
-    # Start row
-    row_start = QVBoxLayout()
-    row_start.addWidget(QLabel("Start frame:", group))
-    row_start.addWidget(slider_start)
-    layout.addLayout(row_start)
+    label_time_range = QLabel("Range: [N/A → N/A]", parent)
+    tl.addWidget(label_time_range)
 
-    # End row
-    row_end = QVBoxLayout()
-    row_end.addWidget(QLabel("End frame:", group))
-    row_end.addWidget(slider_end)
-    layout.addLayout(row_end)
-
-    # Range label
-    label_range = QLabel("Range: [N/A → N/A]", group)
-    label_range.setWordWrap(True)
-    layout.addWidget(label_range)
-
-    return group, slider_start, slider_end, label_range
+    return time_group, start_edit, end_slider, label_time_range
 
 
 def create_info_group(
@@ -190,32 +191,3 @@ def create_info_group(
     layout.addWidget(label_summary)
 
     return group, label_status, label_summary
-
-
-
-def create_time_filter_group_new(parent, on_start_text_apply, on_end_changed):
-        time_group = QGroupBox("3. Time / Frame Filter", parent)
-        tl = QVBoxLayout(time_group)
-
-        # Start: line edit
-        row1 = QHBoxLayout()
-        row1.addWidget(QLabel("Start (HH:MM:SS):", parent))
-        start_edit = QLineEdit(parent)
-        start_edit.setText("00:00:00")  # ✅ default
-        start_edit.editingFinished.connect(on_start_text_apply)  # ✅ 输入完回车/失焦触发
-        row1.addWidget(start_edit, 1)
-        tl.addLayout(row1)
-
-        # End: slider
-        row2 = QHBoxLayout()
-        row2.addWidget(QLabel("End (frame):", parent))
-        end_slider = QSlider(Qt.Orientation.Horizontal, parent)
-        end_slider.setEnabled(False)
-        end_slider.valueChanged.connect(on_end_changed)
-        row2.addWidget(end_slider, 1)
-        tl.addLayout(row2)
-
-        label_time_range = QLabel("Range: [N/A → N/A]", parent)
-        tl.addWidget(label_time_range)
-
-        return time_group, start_edit, end_slider, label_time_range
