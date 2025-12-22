@@ -24,7 +24,7 @@ class OuterRackConfig:
     init_upper: int = 6  # 你 demo 是 10/5/8，建议默认别写 150
 
 from dataclasses import dataclass
-from typing import List, Dict, TypeVar, Generic, Any
+from typing import List, Dict, TypeVar, Generic, Any, Optional
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ class RackToConveyorDropConfig:
     conveyor_name: str      # 对应的传送带实例
     roll_length_slots: int  = 5   # 这个大卷在传送带上占多少个连续 slot
     conv_start_slot: int = 0      # 在传送带上从哪个 slot 开始铺
-    conveyor_instance: 'Conveyor' = None
+    conveyor_instance: Optional['Conveyor'] = None
 
 @dataclass(frozen=True)
 class ConveyorConfig:
@@ -142,3 +142,6 @@ class LinkConfig:
     to_id: str
     to_port: str
     params: dict[str, Any] = field(default_factory=dict)
+
+
+zero_tolerance = 1e-10

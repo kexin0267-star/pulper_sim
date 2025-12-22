@@ -5,16 +5,12 @@ from typing import Optional, Dict
 
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
 from weijia_sim.sim_factory.end_device import KnifeEnd
-from weijia_sim.sim_factory.inner_rack import RotatingRack, Conveyor
+from weijia_sim.sim_factory.rack_and_conveyor import RotatingRack, Conveyor
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
 from weijia_sim.sim_factory.logger import get_logger, log
 from weijia_sim.common.data_config import (
-    OuterRackConfig,
-    RotatingRackCfg,
-    FolderMachineConfig,
-    ConveyorConfig,
     RackToConveyorDropConfig,
     SimMonitorConfig,
     SimManagerConfig,
@@ -164,7 +160,7 @@ class SimManager:
         from_dev = self.device_registry.get(link.from_id)
         to_dev = self.device_registry.get(link.to_id)
 
-        # 1) InnerRack.drop -> Conveyor.upstream
+        # 1) RotatingRack(Inner) -> Conveyor
         if isinstance(from_dev, RotatingRack) \
            and link.from_port == "drop" \
            and isinstance(to_dev, Conveyor) \
@@ -174,51 +170,46 @@ class SimManager:
             # 若 params 里没给 rack_drop_pos，就用 inner_rack 的第一个 drop_positions
             rack_drop_pos = params.get(
                 "rack_drop_pos",
-               None,
             )
 
             drop_cfg = RackToConveyorDropConfig(
                 inner_rack_id=from_dev.id,
                 rack_drop_pos=int(rack_drop_pos),
                 conveyor_name=to_dev.id,
-                roll_length_slots=int(params.get("roll_length_slots", 5)),
+                roll_length_slots=int(params.get("roll_length_slots")),
                 conv_start_slot=int(params.get("conv_start_slot", 0)),
                 conveyor_instance=to_dev,
             )
             from_dev.add_rack_to_conveyor_drop(drop_cfg)
-            return
+            to_dev.set_upstream(from_dev)
 
-        # 2) Conveyor.discharge -> 任意 target_device（包含 conv1 -> conv2）
+        # 2) Conveyor -> Conveyor
         elif isinstance(from_dev, Conveyor) and link.from_port == "discharge" \
             and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
             to_dev.set_upstream(from_dev)
-            return
 
-
+        # 3) OuterRack -> RotatingRack(Inner)
         elif isinstance(from_dev, OuterRack) \
            and link.from_port == "drop" \
            and isinstance(to_dev, RotatingRack) \
            and link.to_port == 'upstream':
 
             pickup_position = link.params.get('pickup_position', None)
-            to_dev.upper_stream = from_dev
-            to_dev.pickup_position = pickup_position
+            to_dev.set_upper_stream(outer_rack=from_dev,pickup_position=pickup_position)
 
+        #4 FolderMachine -> OuterRack
         elif isinstance(from_dev, FolderMachine) \
            and link.from_port == "drop" \
            and isinstance(to_dev, OuterRack) \
            and link.to_port == 'upstream':
-            from_dev.set_target_rack(to_dev)
+            from_dev.set_downstream(to_dev)
 
-        # 其他暂不支持的 link，打一行 log 方便以后扩展
         else:
             self.log(
             f"[SimManager] Unsupported link: "
             f"{link.from_id}.{link.from_port} -> {link.to_id}.{link.to_port}"
         )
-
-
 
     def run(self, until: Optional[float] = None):
         t = until if until is not None else self.manager_cfg.until
@@ -239,7 +230,7 @@ if __name__ == "__main__":
             enable_log=True,
         ),
         manager_cfg=SimManagerConfig(
-            until=15,
+            until=30,
         ),
     )
 

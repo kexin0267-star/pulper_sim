@@ -5,7 +5,7 @@ from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.put_get_device import PutGetDevice
 from typing import Optional, List, Set, Any, Mapping, Tuple, Generator
 from weijia_sim.sim_factory.end_device import EndDevice
-from weijia_sim.common.data_config import RotatingRackCfg, RackToConveyorDropConfig, Item
+from weijia_sim.common.data_config import RotatingRackCfg, RackToConveyorDropConfig, Item, zero_tolerance
 from weijia_sim.sim_factory.logger import log
 
 
@@ -64,6 +64,10 @@ class RotatingRack(PutGetDevice):
 
     def setup(self):
         self.env.process(self._rotate_slots())
+
+    def set_upper_stream(self, outer_rack: OuterRack, pickup_position: int):
+        self.upper_stream = outer_rack
+        self.pickup_position = pickup_position
 
     # ---- unified put/get ----
     def _default_put_pos(self) -> int:
@@ -256,6 +260,11 @@ class Conveyor(PutGetDevice):
         self.end_device: EndDevice | None = None
         self.slots = [Slot(env, i, i, capacity=1) for i in range(n_slots)]
 
+        # ---- push-only + poke ----
+        self._push_lock = simpy.Resource(env, capacity=1)  # 防止并发 push
+        self._push_scheduled = False  # 去抖：避免 poke 风暴
+
+
         if init_occupied:
             used_slots = set()
             for slot_id, item in init_occupied:
@@ -288,14 +297,71 @@ class Conveyor(PutGetDevice):
         s = self.slots[self.pickup_pos]
         return s.is_empty()
 
+    def poke_push(self):
+        """
+        下游空位出现时调用：提醒我（上游）立刻试一次 push。
+        去抖：同一时刻多次 poke 只会触发一次 push process。
+        """
+        if self._can_push_now():
+            item = self.get()
+            self.downstream.put(item)
+
+
+    def _can_push_now(self) -> bool:
+        """
+        push-only 规则：
+        - 只 push 本 tick 开始时就在 discharge_pos 的货（由 _discharge_latched 控制）
+        - 下游必须存在且能接
+        """
+
+        if self.downstream is None:
+            return False
+        if not self.can_get():
+            return False
+        if not self.downstream.can_put():
+            return False
+        return True
+
+    def _push_once(self):
+        """
+        真正执行一次 push：从我 discharge get -> downstream.put
+        使用锁避免并发 push。
+        """
+        with self._push_lock.request() as req:
+            yield req
+            self._push_scheduled = False  # 允许后续 poke 再触发
+
+            if not self._can_push_now():
+                return
+
+            item = self.get()  # 你的 get() 会 env.process(self._get())
+            if item is None:
+                return
+
+            # downstream.put 是普通函数，不要 yield
+            self.downstream.put(item)
+
     # ---- unified put/get ----
 
-    def can_get(self) -> bool:
-        return self.slots[self.discharge_pos].has_item()
+    def _peek_discharge(self) -> Optional[Item]:
+        s = self.slots[self.discharge_pos]
+        return s.peek()
 
-    def get(self) -> Generator[Process, Any, Any]:
-        item = yield self.env.process(self._get())
-        return item
+
+    def can_get(self) -> bool:
+        """
+        只有当 discharge 有货，并且 ready_at <= now 才允许 get（用于避免“advance 刚到就被搬走”）
+        """
+        it = self._peek_discharge()
+        if it is None:
+            return False
+        ready_at = getattr(it, "ready_at", None)
+        result = (ready_at is None) or (self.env.now - ready_at) > zero_tolerance
+        log(f'[{self.env.now:0f}] Conveyor {self.id} can_get={result}')
+        return result
+
+    def get(self):
+        return  self._get()
 
     def can_put(self) -> bool:
         return self.slots[self.pickup_pos].is_empty()
@@ -308,15 +374,25 @@ class Conveyor(PutGetDevice):
     def _run(self):
         while True:
             yield self.env.timeout(self.dt)
-            self._advance_one_tick()
             # A) 出料
+            log(f'[{self.env.now:0f}] Conveyor {self.id} tick')
             if self.can_get() and self.downstream is not None and self.downstream.can_put():
-                item = yield self.get()
+                item = self.get()
                 self.downstream.put(item)
-            # B) 入料
-            if self.can_put() and self.upstream is not None and self.upstream.can_get():
-                item = yield self.upstream.get()
-                self.put(item)
+
+            self._advance_one_tick()
+
+
+            # 4) 我作为“下游”如果出现空位（pickup 空），就 poke 上游来 push（解决异步 dt 漏机会）
+            if self.upstream is not None and self.can_put():
+                # 上游必须是 Conveyor 才有 poke_push（你也可以用 hasattr 保险）
+                if hasattr(self.upstream, "poke_push"):
+                    self.upstream.poke_push()
+
+            # B) 入料 (Inner rack dont auto put by conveyor), this is for conveyor to conveyor atm
+            #if self.can_put() and self.upstream is not None and not isinstance(self.upstream, RotatingRack) and self.upstream.can_get():
+            #    item = yield self.upstream.get()
+            #    self.put(item)
 
     # ---------- discharge ----------
     def _get(self):
@@ -340,12 +416,13 @@ class Conveyor(PutGetDevice):
             item_processed = result
 
             # 从 slot 取出
-            _ = yield s.store.get()
+            s.store.items.pop(0)  # 直接移除，无需 get/yield
             item = item_processed
 
         else:
-            # 无 end_device → 正常出料
-            item = yield s.store.get()
+            if not s.has_item():
+                return
+            item = s.store.items.pop(0)  # 直接移除，无需 get/yield
         # 正常 discharge
         log(f'[{self.env.now:0f}] Conveyor {self.id} discharge | item={item.id}')
         return item
@@ -361,6 +438,13 @@ class Conveyor(PutGetDevice):
                 # 同步位移（不推进 sim time）
                 it = cur.store.items.pop(0)
                 nxt.store.items.append(it)
+
+                # 如果刚进入 discharge_pos：锁存到下一 tick 才能出料/推送
+                if (i + 1) == self.discharge_pos:
+                    setattr(it, "ready_at", self.env.now + zero_tolerance)
+        # ---------- snapshot ----------
+        log(f'{self.env.now} Coneeyor {self.id} advance |   {self.snapshot()}')
+        x = 3
 
     def snapshot(self) -> list[dict]:
         """
