@@ -8,16 +8,7 @@
   ],
 
   "folder_machine": [
-    { "id": "folder_1", "target_rack_id": "outer_1", "speed": 1.0, "start_index": 0}
-  ],
-
-  "conveyors": [
-    { "id": "conv_1", "n_slots": 10, "move_speed": 1.0, "pickup_pos": 0, "discharge_pos": 9 },
-    { "id": "conv_2", "n_slots": 10, "move_speed": 1.0, "pickup_pos": 0, "discharge_pos": 9 }
-  ],
-
-  "end_devices": [
-    { "id": "knife_1", "type": "KnifeEnd", "conveyor_id": "conv_1" }
+    { "id": "folder_1", "target_rack_id": "outer_1", "speed": 0.0, "start_index": 0}
   ],
 
   "links": [
@@ -28,17 +19,6 @@
       "to_port": "upstream",
       "params": {
         "pickup_position": 4
-      }
-    },
-    {
-      "from_id": "inner_1",
-      "from_port": "drop",
-      "to_id": "conv_1",
-      "to_port": "upstream",
-      "params": {
-        "roll_length_slots": 5,
-        "conv_start_slot": 0,
-        "rack_drop_pos": 3
       }
     }
   ]

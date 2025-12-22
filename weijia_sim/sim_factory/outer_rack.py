@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from weijia_sim.sim_factory.put_get_device import PutGetDevice
 from typing import Any, Optional, Callable
 
 import simpy
@@ -8,7 +8,7 @@ import simpy
 from weijia_sim.common.upper_lower_bound_store import UpperLowerBoundStore
 from weijia_sim.common.data_config import OuterRackConfig
 
-class OuterRack:
+class OuterRack(PutGetDevice):
     """
     外纸架（单 Store + lower 派生模型）
     - upper_store: 存 paper items
@@ -25,9 +25,8 @@ class OuterRack:
     """
 
     def __init__(self, env: simpy.Environment, cfg: OuterRackConfig):
-        self.env = env
+        super().__init__(env=env, id=cfg.id)
         self.cfg = cfg
-        self.id = cfg.id
         self.store = UpperLowerBoundStore(
             env,
             total_slots=cfg.total_slots,
@@ -69,6 +68,17 @@ class OuterRack:
         assert self.upper_level + self.lower_level == self.cfg.total_slots
         assert self.cfg.upper_min <= self.upper_level <= self.store.capacity
         assert self.lower_min <= self.lower_level <= self.lower_max
+
+    # ---------- unified interface ----------
+    def can_put(self) -> bool:
+        # 只判断 capacity gate（UpperLowerBoundStore.put 自己也会 gate）
+        return self.upper_level < self.store.capacity
+
+
+    def can_get(self) -> bool:
+        # 只要高于 upper_min，就允许取
+        return self.upper_level > self.cfg.upper_min
+
 
     # ---------- physics actions ----------
 

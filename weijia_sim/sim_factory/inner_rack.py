@@ -1,9 +1,10 @@
 import simpy
-from dataclasses import dataclass
-from typing import Optional, List, Set, Any, Mapping, Tuple
+from simpy import Process
 
-from weijia_sim.sim_factory.end_device import EndDevice
 from weijia_sim.sim_factory.outer_rack import OuterRack
+from weijia_sim.sim_factory.put_get_device import PutGetDevice
+from typing import Optional, List, Set, Any, Mapping, Tuple, Generator
+from weijia_sim.sim_factory.end_device import EndDevice
 from weijia_sim.common.data_config import RotatingRackCfg, RackToConveyorDropConfig, Item
 from weijia_sim.sim_factory.logger import log
 
@@ -42,21 +43,19 @@ class Slot:
 
 
 
-class RotatingRack:
+class RotatingRack(PutGetDevice):
     def __init__(
         self,
         env: simpy.Environment,
         cfg: RotatingRackCfg,
     ):
-        self.env = env
+        super().__init__(env=env, id=cfg.id)
         self.cfg = cfg
-        self.id = cfg.id
-
         # --- from config ---
         self.n = cfg.total_slots
         self.dt = cfg.rotate_interval
         self.pickup_position =None
-        self.outer_rack = None
+        self.upper_stream: OuterRack = None
 
         # 初始化：slot_id 固定，position 分布在 0..n-1
         self.slots: List[Slot] = [Slot(env, i, i) for i in range(self.n)]
@@ -66,31 +65,52 @@ class RotatingRack:
     def setup(self):
         self.env.process(self._rotate_slots())
 
-    def _rotate_slots(self):
-        while True:
-            yield self.env.timeout(self.dt)
-            for slot in self.slots:
-                slot.position = (slot.position + 1) % self.n
-                if self.outer_rack is not None:
-                    if slot.position == self.pickup_position:
-                        if slot.is_empty() and self.outer_rack.upper_level > self.outer_rack.upper_min:
-                            # outer has items , get one from head
-                            self._log_pickup(slot, action="PICK")
-                            paper = yield self.outer_rack.get()
-                            item = Item(id=paper)
-                            yield slot.store.put(item)
-                        elif not slot.is_empty() and self.outer_rack.upper_level > self.outer_rack.upper_min:
-                            self._log_pickup(slot, action="SKIP", reason="slot occupied")
+    # ---- unified put/get ----
+    def _default_put_pos(self) -> int:
+        return self.pickup_position
 
-                        elif slot.is_empty() and self.outer_rack.upper_level <= self.outer_rack.upper_min:
-                            self._log_pickup(slot, action="SKIP", reason="outer at min level")
+    def can_put(self, slot: Slot) -> bool:
+        pos = self._default_put_pos()
+        return slot.position == pos and slot.is_empty()
 
-                        else:
-                            self._log_pickup(slot, action="SKIP", reason="slot occupied & outer at min")
-                link = self._drop_links.get(slot.position)
-                if link is not None:
-                    if slot.has_item():
-                        self._try_drop_roll_to_conveyor(slot, link)
+    def put(self, *args, **kwargs):
+        pass
+
+    def _outer_has_spare(self) -> bool:
+        """outer rack 是否允许再取一个（高于 min）"""
+        return (self.upper_stream is not None) and (self.upper_stream.upper_level > self.upper_stream.upper_min)
+
+    def get(self):
+        pass
+
+    def can_get(self) -> bool:
+        return self._outer_has_spare()
+
+    def _put(self, put_slot: Slot):
+        if self.upper_stream is None:
+            return
+
+        slot_empty = put_slot.is_empty()
+        outer_can_give = self._outer_has_spare()
+
+        if not outer_can_give:
+            # 外架到下限了：不取
+            if slot_empty:
+                self._log_pickup(put_slot, action="SKIP", reason="outer at min level")
+            else:
+                self._log_pickup(put_slot, action="SKIP", reason="slot occupied & outer at min")
+            return
+
+        # outer has item
+        if not slot_empty:
+            self._log_pickup(put_slot, action="SKIP", reason="slot occupied")
+            return
+
+        # PICK
+        self._log_pickup(put_slot, action="PICK")
+        paper = yield self.upper_stream.get()
+        item = Item(id=paper)
+        yield put_slot.store.put(item)
 
     def _try_drop_roll_to_conveyor(self, slot: Slot, link: RackToConveyorDropConfig):
         conv: Conveyor = link.conveyor_instance
@@ -110,7 +130,7 @@ class RotatingRack:
             # 本轮不能落纸，等下一圈
             log(
                 f"[{self.env.now:0f}] InnerRack drop | "
-                f"pos={slot.position} -> conv slots {start}-{end-1} "
+                f"pos={slot.position} -> conv slots {start}-{end - 1} "
                 f"SKIP | reason=conveyor not empty"
             )
             return
@@ -134,9 +154,41 @@ class RotatingRack:
 
         log(
             f"[{self.env.now:0f}] InnerRack drop | "
-            f"roll={big_item.id} -> conv slots {start}-{end-1} OK"
+            f"roll={big_item.id} -> conv slots {start}-{end - 1} OK"
         )
         x = 3
+
+    def _try_drop_to_conveyors(self):
+        """
+        每一圈旋转结束后，扫描所有 slot：
+        - 若 slot.position 在 _drop_links 里
+        - 且 slot.has_item() is false
+        则尝试 drop（drop 内部会检查 conveyor 空位，不满足则直接 SKIP + return）
+        """
+        if not self._drop_links:
+            return
+        for s in self.slots:
+            link = self._drop_links.get(s.position)
+            if link is None:
+                continue
+            if not s.has_item():
+                continue
+            self._try_drop_roll_to_conveyor(s, link)
+
+    def _rotate_slots(self):
+        while True:
+            yield self.env.timeout(self.dt)
+            put_slot = None
+            for slot in self.slots:
+                slot.position = (slot.position + 1) % self.n
+                if slot.position == self._default_put_pos():
+                    put_slot = slot
+            # 2) pickup from upper stream (e.g., outer rack)
+            if self.can_put(put_slot):
+                yield self.env.process(self._put(put_slot))
+            # 3) drop to conveyor if needed
+            self._try_drop_to_conveyors()
+
 
     def _log_pickup(self, slot, action: str, reason: str = ""):
         log(
@@ -145,7 +197,7 @@ class RotatingRack:
             f"slot={slot.slot_id} "
             f"pos={slot.position} "
             f"state={slot.empty_state()} "
-            f"outer={self.outer_rack.upper_level} "
+            f"outer={self.upper_stream.upper_level} "
             f"action={action}"
             + (f" | reason={reason}" if reason else "")
         )
@@ -180,10 +232,9 @@ class RotatingRack:
 
     def add_rack_to_conveyor_drop(self, drop_cfg: RackToConveyorDropConfig):
         self._drop_links[drop_cfg.rack_drop_pos] = drop_cfg
-        x = 3
 
 
-class Conveyor:
+class Conveyor(PutGetDevice):
     def __init__(
         self,
         env,
@@ -195,15 +246,14 @@ class Conveyor:
         init_occupied: Optional[List[Tuple[int, "Item"]]]= None,  # slot_id -> Item
 
     ):
-        self.env = env
-        self.id = id
+        super().__init__(env=env, id=id)
         self.n = n_slots
         self.dt = move_speed
         self.pickup_pos = pickup_pos
         self.discharge_pos = discharge_pos
-        self.downstream = None
-        self.end_device: EndDevice = None
-        # 关键：cap=1
+        self.upstream: PutGetDevice | None = None
+        self.downstream: PutGetDevice | None = None
+        self.end_device: EndDevice | None = None
         self.slots = [Slot(env, i, i, capacity=1) for i in range(n_slots)]
 
         if init_occupied:
@@ -213,7 +263,7 @@ class Conveyor:
                     raise ValueError(f"init_occupied slot_id={slot_id} too high (0..{self.n-1})")
 
                 if slot_id in used_slots:
-                    raise ValueError(f"init_occupied 里 slot_id={slot_id} repeated")
+                    raise ValueError(f"init_occupied  slot_id={slot_id} repeated")
                 used_slots.add(slot_id)
 
                 slot = self.slots[slot_id]
@@ -224,8 +274,12 @@ class Conveyor:
     def setup(self):
         self.env.process(self._run())
 
+
     def set_end_device(self, device: EndDevice):
         self.end_device = device
+
+    def set_upstream(self, upstream: PutGetDevice):
+        self.upstream = upstream
 
     def set_downstream(self, downstream):
         self.downstream = downstream
@@ -234,37 +288,40 @@ class Conveyor:
         s = self.slots[self.pickup_pos]
         return s.is_empty()
 
+    # ---- unified put/get ----
 
-    def put_from_upstream(self, item: Item):
+    def can_get(self) -> bool:
+        return self.slots[self.discharge_pos].has_item()
+
+    def get(self) -> Generator[Process, Any, Any]:
+        item = yield self.env.process(self._get())
+        return item
+
+    def can_put(self) -> bool:
+        return self.slots[self.pickup_pos].is_empty()
+
+    def put(self, item: Item):
+        assert self.can_put()
         s = self.slots[self.pickup_pos]
         s.store.items.append(item)
-
 
     def _run(self):
         while True:
             yield self.env.timeout(self.dt)
-
-            # A) 出料
-            yield from self._try_discharge()
-
-            # B) 同步推进（pause if front stopped）
             self._advance_one_tick()
+            # A) 出料
+            if self.can_get() and self.downstream is not None and self.downstream.can_put():
+                item = yield self.get()
+                self.downstream.put(item)
+            # B) 入料
+            if self.can_put() and self.upstream is not None and self.upstream.can_get():
+                item = yield self.upstream.get()
+                self.put(item)
 
     # ---------- discharge ----------
-    # ---------- discharge ----------
-    def _try_discharge(self):
+    def _get(self):
 
         s = self.slots[self.discharge_pos]
-        if not s.has_item():
-            return
-
-        if not self.downstream:
-            return
-
-        if not self.downstream.can_accept_from_upstream():
-            # 下游接不住 → 自己的 item 不能 pop，直接返回
-            return
-
         item_before = s.peek()
 
         # end_device 可能阻止 discharge
@@ -289,12 +346,9 @@ class Conveyor:
         else:
             # 无 end_device → 正常出料
             item = yield s.store.get()
-
-
-
         # 正常 discharge
         log(f'[{self.env.now:0f}] Conveyor {self.id} discharge | item={item.id}')
-        self.downstream.put_from_upstream(item)
+        return item
 
     # ---------- advance ----------
     def _advance_one_tick(self):
@@ -307,21 +361,6 @@ class Conveyor:
                 # 同步位移（不推进 sim time）
                 it = cur.store.items.pop(0)
                 nxt.store.items.append(it)
-
-    # ---------- pickup ----------
-    def _try_pickup(self):
-        if self.upstream is None:
-            return
-
-        s = self.slots[self.pickup_pos]
-        if not s.is_empty():
-            return
-
-        if isinstance(self.upstream, simpy.Store):
-            if len(self.upstream.items) == 0:
-                return
-            it = yield self.upstream.get()
-            yield s.store.put(it)
 
     def snapshot(self) -> list[dict]:
         """

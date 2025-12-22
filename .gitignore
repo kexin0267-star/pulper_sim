@@ -1,8 +1,11 @@
 /.idea/misc.xml
 /.idea/vcs.xml
+/.idea/copilot.data.migration.agent.xml
+/.idea/copilot.data.migration.ask.xml
 /.idea/pulper_sim_new.iml
 /.idea/inspectionProfiles/profiles_settings.xml
 /.idea/modules.xml
 /production_line_layer
 /IndusSim/output
+/weijia_sim/output
 *.pyc

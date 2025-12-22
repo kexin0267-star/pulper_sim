@@ -189,31 +189,35 @@ class SimManager:
             return
 
         # 2) Conveyor.discharge -> 任意 target_device（包含 conv1 -> conv2）
-        if isinstance(from_dev, Conveyor) and link.from_port == "discharge":
-            # 这里假定 to_dev 要么是 Conveyor，要么至少有 put() 可以接 item
+        elif isinstance(from_dev, Conveyor) and link.from_port == "discharge" \
+            and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
+            to_dev.set_upstream(from_dev)
             return
 
-        # 其他暂不支持的 link，打一行 log 方便以后扩展
-        self.log(
-            f"[SimManager] Unsupported link: "
-            f"{link.from_id}.{link.from_port} -> {link.to_id}.{link.to_port}"
-        )
 
-        if isinstance(from_dev, OuterRack) \
+        elif isinstance(from_dev, OuterRack) \
            and link.from_port == "drop" \
            and isinstance(to_dev, RotatingRack) \
            and link.to_port == 'upstream':
 
             pickup_position = link.params.get('pickup_position', None)
-            to_dev.outer_rack = from_dev
+            to_dev.upper_stream = from_dev
             to_dev.pickup_position = pickup_position
 
-        if isinstance(from_dev, FolderMachine) \
+        elif isinstance(from_dev, FolderMachine) \
            and link.from_port == "drop" \
            and isinstance(to_dev, OuterRack) \
            and link.to_port == 'upstream':
             from_dev.set_target_rack(to_dev)
+
+        # 其他暂不支持的 link，打一行 log 方便以后扩展
+        else:
+            self.log(
+            f"[SimManager] Unsupported link: "
+            f"{link.from_id}.{link.from_port} -> {link.to_id}.{link.to_port}"
+        )
+
 
 
     def run(self, until: Optional[float] = None):
