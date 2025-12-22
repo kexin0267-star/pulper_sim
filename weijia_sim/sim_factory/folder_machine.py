@@ -7,7 +7,7 @@ import simpy
 
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from IndusSim.sim_factory.logger import log  # 你项目里已有的 logger :contentReference[oaicite:2]{index=2}
-from weijia_sim.common.data_config import FolderMachineConfig
+from weijia_sim.common.data_config import FolderMachineConfig, Item
 
 
 class FolderMachine:
@@ -38,8 +38,13 @@ class FolderMachine:
     def stop(self) -> None:
         self._running = False
 
-    def _make_paper(self, i: int) -> str:
-        return f"paper_{i}"
+    def _make_paper(self, i: int) -> Item:
+        return Item(
+            id=f"paper_roll_{i}",
+            payload={
+                "created_at": float(self.env.now),
+            }
+        )
 
     def _run(self):
         while self._running:

@@ -112,8 +112,9 @@ class RotatingRack(PutGetDevice):
 
         # PICK
         self._log_pickup(put_slot, action="PICK")
-        paper = yield self.upper_stream.get()
-        item = Item(id=paper)
+        item = yield self.upper_stream.get()
+        item.payload["put_to_outer"]=float(self.env.now)
+
         yield put_slot.store.put(item)
 
     def _try_drop_roll_to_conveyor(self, slot: Slot, link: RackToConveyorDropConfig):
@@ -230,6 +231,7 @@ class RotatingRack(PutGetDevice):
                 "position": s.position,
                 "occupied": int(s.has_item()),
                 "item": s.peek().id if s.peek() else None,
+                "payload": s.peek().payload if s.peek() else None,
             }
             for s in self.slots
         ]
@@ -352,10 +354,10 @@ class Conveyor(PutGetDevice):
         """
         只有当 discharge 有货，并且 ready_at <= now 才允许 get（用于避免“advance 刚到就被搬走”）
         """
-        it = self._peek_discharge()
+        it: Item | None = self._peek_discharge()
         if it is None:
             return False
-        ready_at = getattr(it, "ready_at", None)
+        ready_at = it.payload.get("ready_at", None)
         result = (ready_at is None) or (self.env.now - ready_at) > zero_tolerance
         log(f'[{self.env.now:0f}] Conveyor {self.id} can_get={result}')
         return result
@@ -425,6 +427,8 @@ class Conveyor(PutGetDevice):
             item = s.store.items.pop(0)  # 直接移除，无需 get/yield
         # 正常 discharge
         log(f'[{self.env.now:0f}] Conveyor {self.id} discharge | item={item.id}')
+        item.payload["picked_at"] = float(self.env.now)
+
         return item
 
     # ---------- advance ----------
@@ -441,7 +445,9 @@ class Conveyor(PutGetDevice):
 
                 # 如果刚进入 discharge_pos：锁存到下一 tick 才能出料/推送
                 if (i + 1) == self.discharge_pos:
-                    setattr(it, "ready_at", self.env.now + zero_tolerance)
+                    it.payload["entered_discharge_at"] = float(self.env.now)
+                    it.payload["ready_at"] = float(self.env.now) + zero_tolerance
+
         # ---------- snapshot ----------
         log(f'{self.env.now} Coneeyor {self.id} advance |   {self.snapshot()}')
         x = 3
@@ -458,6 +464,7 @@ class Conveyor(PutGetDevice):
                 "position": s.position,
                 "occupied": 1 if s.has_item() else 0,
                 "item": (s.peek().id if s.peek() else None),
+                "payload": (s.peek().payload if s.peek() else None),
 
             }
             for s in self.slots
