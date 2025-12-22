@@ -4,11 +4,10 @@ from dataclasses import dataclass
 
 @dataclass
 class FolderMachineConfig:
-    interval: float = 1.0          # 每隔多少秒投一条纸
+    interval: float          # 每隔多少秒投一条纸
     id: str = "folder"
     start_index: int = 0           # paper_in_{i} 的起始编号
     target_rack_id:str = ''
-    speed : float = 1.0             # 折叠机速度，单位：slot/s
 
 
 @dataclass(frozen=True)
