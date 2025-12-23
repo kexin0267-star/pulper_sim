@@ -8,7 +8,7 @@ import simpy
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from IndusSim.sim_factory.logger import log  # 你项目里已有的 logger :contentReference[oaicite:2]{index=2}
 from weijia_sim.common.data_config import FolderMachineConfig, Item
-
+from weijia_sim.sim_factory.break_gate import BreakGate
 
 class FolderMachine:
     """
@@ -28,12 +28,24 @@ class FolderMachine:
         # 列式存储，便于 pandas.DataFrame(self.made_history)
         self.made_history: dict[str, list] = {"sim_time": [], "item": []}
 
+        self._gate = BreakGate(cfg.break_windows)
+
     def set_downstream(self, target_rack: OuterRack):
         self.downstream = target_rack
 
     def start_making(self):
         if self.cfg.interval > 0 and self.downstream is not None:
             self.proc = self.env.process(self._run())
+
+    def _wait_until_open(self):
+        t = self._gate.next_open_time(self.env.now)
+        if t is None:
+            return
+        yield self.env.timeout(t - self.env.now)
+
+
+    def is_working(self) -> bool:
+        return self._running and self._gate.is_open(self.env.now)
 
     def stop(self) -> None:
         self._running = False
@@ -48,8 +60,14 @@ class FolderMachine:
 
     def _run(self):
         while self._running:
-            yield self.env.timeout(self.cfg.interval)
+            if not self._gate.is_open(self.env.now):
+                yield self.env.process(self._wait_until_open())
+                continue
 
+            yield self.env.timeout(self.cfg.interval)
+            if not self.is_working():
+                # avoid making during break
+                continue
             paper = self._make_paper(self._i)
             yield self.downstream.put(paper)
             self.record_made(paper)
@@ -66,3 +84,44 @@ class FolderMachine:
         self.made_history["sim_time"].append(float(self.env.now))
         self.made_history["item"].append(item)
 
+    def snapshot(self) -> dict:
+        ts = float(self.env.now)
+
+        in_break = (not self._gate.is_open(ts))  # 你已有 BreakGate
+        is_working = self.is_working()
+
+        downstream_id = getattr(self.downstream, "id", None)
+        downstream_can_put = None
+        if self.downstream is not None and hasattr(self.downstream, "can_put"):
+            try:
+                downstream_can_put = bool(self.downstream.can_put())
+            except TypeError:
+                # 有些 can_put 需要参数（比如 RotatingRack 的 can_put(slot)），那就不给
+                downstream_can_put = None
+
+        made_count = len(self.made_history.get("sim_time", []))
+        last_made_at = self.made_history["sim_time"][-1] if made_count > 0 else None
+
+        # reason
+        if not self._running:
+            reason = "stop"
+        elif in_break:
+            reason = "break"
+        elif self.downstream is None:
+            reason = "no_downstream"
+        elif downstream_can_put is False:
+            reason = "downstream_full"
+        else:
+            reason = ""
+
+        return {
+            "running": self._running,
+            "in_break": in_break,
+            "is_working": is_working,
+            "downstream_id": downstream_id,
+            "downstream_can_put": downstream_can_put,
+            "made_count": made_count,
+            "last_made_at": last_made_at,
+            "next_index": self._i,
+            "blocked_reason": reason,
+        }

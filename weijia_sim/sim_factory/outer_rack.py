@@ -7,7 +7,7 @@ import simpy
 
 from weijia_sim.common.upper_lower_bound_store import UpperLowerBoundStore
 from weijia_sim.common.data_config import OuterRackConfig, Item
-
+from weijia_sim.sim_factory.break_gate import BreakGate
 
 class OuterRack(PutGetDevice):
     """
@@ -34,7 +34,7 @@ class OuterRack(PutGetDevice):
             upper_min=cfg.upper_min,
             upper_cap=cfg.upper_cap,
         )
-
+        self._gate = BreakGate(cfg.break_windows)
         self.lower_min = cfg.total_slots - cfg.upper_cap
         self.lower_max = cfg.total_slots - cfg.upper_min
         self._init_tokens(cfg.init_upper)
@@ -131,11 +131,13 @@ class OuterRack(PutGetDevice):
         assert self.upper_level + self.lower_level == self.cfg.total_slots
         assert self.cfg.upper_min <= self.upper_level <= self.store.capacity
         assert self.lower_min <= self.lower_level <= self.lower_max
-
+        N = 10
+        item_ids_head = [it.id for it in self.store.items[:N]]
         return {
             "upper_level": self.upper_level,
             "lower_level": self.lower_level,
             "total": self.upper_level + self.lower_level,
             "upper_min": self.cfg.upper_min,
             "upper_cap": self.store.capacity,
+            "items_head": item_ids_head,
         }

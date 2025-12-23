@@ -1,18 +1,15 @@
 from typing import Any
-
-from weijia_sim.common.data_config import Item
-
-
-from typing import Any
-from weijia_sim.common.data_config import Item
+from weijia_sim.common.data_config import Item, EndDeviceConfig
+from weijia_sim.sim_factory.break_gate import BreakGate
 
 
 class EndDevice:
     """Base class: what happens when item reaches the last slot?"""
 
-    def __init__(self, id: str = ""):
-        self.id = id
+    def __init__(self,  end_device_cfg: EndDeviceConfig):
+        self.id = end_device_cfg.id
         self.enabled = True  # 默认开启
+        self._gate = BreakGate(end_device_cfg.break_windows)
 
     def turn_on(self):
         self.enabled = True
@@ -20,7 +17,13 @@ class EndDevice:
     def turn_off(self):
         self.enabled = False
 
-    def on_arrival(self, item: Item):
+
+    def is_working(self, now: float) -> bool:
+        """总开关 AND 不在 break window 内"""
+        return self.enabled and self._gate.is_open(now)
+
+
+    def on_arrival(self, item: Item, now: float):
         """
         Return:
             - item: 处理后的 item（正常操作）
@@ -28,21 +31,54 @@ class EndDevice:
         """
         return item
 
-class KnifeEnd(EndDevice):
-    def __init__(self, id='', action_str='cut', instance: Any = None):
-        super().__init__(id=id)
-        self.action_str = action_str
-        self.instance = instance  # Conveyor
+    def snapshot(self) -> dict:
+        """
+        Snapshot for monitoring / debugging.
 
-    def on_arrival(self, item: Item):
+        Note:
+        - EndDevice itself does not own env;
+          we infer `now` from attached instance if possible.
+        """
+        now = None
+        hook_id = None
+
+        if hasattr(self, "instance") and self.instance is not None:
+            hook_id = getattr(self.instance, "id", None)
+            env = getattr(self.instance, "env", None)
+            if env is not None:
+                now = float(env.now)
+
+        in_break = None
+        is_working = None
+
+        if now is not None:
+            in_break = not self._gate.is_open(now)
+            is_working = self.is_working(now)
+
+        return {
+            "type": self.__class__.__name__,
+            "enabled": self.enabled,
+            "in_break": in_break,
+            "is_working": is_working,
+            "hook_device_id": hook_id,
+        }
+
+
+
+class KnifeEnd(EndDevice):
+    def __init__(self, end_device_cfg: EndDeviceConfig, instance: Any):
+        super().__init__(end_device_cfg=end_device_cfg)
+        self.action_str = end_device_cfg.params.get('action')
+        self.instance = instance
+
+    def on_arrival(self, item: Item, now: float):
         """
         If enabled:
             modify item and return it.
         If disabled:
             return None → Conveyor MUST keep item in slot.
         """
-        if not self.enabled:
-            # 刀停机 → 不允许出料 → item 必须留在 slot 中
+        if not self.is_working(now):
             return None
 
         # 开机 → 正常切割

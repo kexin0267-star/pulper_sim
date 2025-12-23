@@ -5,6 +5,8 @@ from abc import ABC, abstractmethod
 from typing import Optional, Any
 import simpy
 
+from weijia_sim.sim_factory.break_gate import BreakGate
+
 
 class PutGetDevice(ABC):
     """
@@ -19,9 +21,12 @@ class PutGetDevice(ABC):
     注意：put/get 的语义是“设备端口层面的收/出”，并不强行绑定你的物理含义（比如 Conveyor 的 get 是从 discharge_pos 取）。
     """
 
-    def __init__(self, env: simpy.Environment, id: str):
+    def __init__(self, env: simpy.Environment, id: str, break_gate: Optional[BreakGate] = None):
         self.env = env
         self.id = id
+        self.running: bool = True
+        self._gate: BreakGate = break_gate or BreakGate([])
+
 
     # ---- put ----
     @abstractmethod
@@ -57,3 +62,15 @@ class PutGetDevice(ABC):
         # 同步拿不合 simpy；这里给一个“启动 process 并返回 None”的版本意义不大
         # 所以默认不实现同步 try_get，避免误用
         raise NotImplementedError("Use: item = yield dev.get()")
+
+    def is_working(self) -> bool:
+        return self.running and self._gate.is_open(float(self.env.now))
+
+    def in_break(self) -> bool:
+        return not self._gate.is_open(float(self.env.now))
+
+    def stop(self):
+        self.running = False
+
+    def start(self):
+        self.running = True

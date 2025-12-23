@@ -1,10 +1,20 @@
 {
   "outer_rack": [
-    { "id": "outer_1", "total_slots": 10, "init_upper": 4, "upper_cap": 8, "upper_min": 1 }
+    { "id": "outer_1",
+      "total_slots": 10,
+      "init_upper": 4,
+      "upper_cap": 8,
+      "upper_min": 1,
+      "break_windows": [{"start": 2, "end": 4}]
+    }
   ],
 
   "inner_rack": [
-    { "id": "inner_1", "total_slots": 5, "rotate_interval": 1.0}
+    { "id": "inner_1",
+      "total_slots": 5,
+      "rotate_interval": 1.0,
+      "break_windows": [{"start": 2, "end": 4}]
+    }
   ],
 
     "conveyors": [
@@ -13,7 +23,23 @@
   ],
 
   "folder_machine": [
-    { "id": "folder_1", "target_rack_id": "outer_1", "interval": 1.0, "start_index": 0}
+    { "id": "folder_1",
+      "target_rack_id": "outer_1",
+      "interval": 1.0,
+      "start_index": 0,
+       "break_windows": [{"start": 2, "end": 4}]
+    }
+  ],
+  "end_devices": [
+    { "id": "knife_1",
+      "type": "KnifeEnd",
+      "hook_device_id": "conv_1",
+      "break_windows": [{"start": 2, "end": 4}],
+      "params": {
+        "action": "cut",
+        "hook_port": "discharge"
+      }
+    }
   ],
 
   "links": [

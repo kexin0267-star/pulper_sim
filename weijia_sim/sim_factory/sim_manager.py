@@ -82,11 +82,7 @@ class SimManager:
         for c_cfg in scenario_cfg.conveyors:
             conv = Conveyor(
                 env=self.env,
-                id=c_cfg.id,
-                n_slots=c_cfg.n_slots,
-                move_speed=c_cfg.move_speed,
-                pickup_pos=c_cfg.pickup_pos,
-                discharge_pos=c_cfg.discharge_pos,
+                cfg=c_cfg,
             )
             self.conveyors[conv.id] = conv
             self.device_registry.set(conv.id, conv)
@@ -117,17 +113,31 @@ class SimManager:
         self.end_devices: Dict[str, object] = {}
 
         for ed_cfg in scenario_cfg.end_devices:
-            if ed_cfg.type == "KnifeEnd":
-                conv = self.conveyors.get(ed_cfg.conveyor_id)
-                if conv is None:
-                    raise ValueError(
-                        f"KnifeEnd '{ed_cfg.id}' references unknown conveyor '{ed_cfg.conveyor_id}'"
-                    )
-                ed = KnifeEnd(id=ed_cfg.id, instance=conv)
-                conv.set_end_device(ed)
+            hook_id = ed_cfg.hook_device_id
+            if hook_id is None:
+                raise ValueError(
+                    f"EndDevice '{ed_cfg.id}' must provide hook_device_id."
+                )
+            target = self.device_registry.get(hook_id)
+            if target is None:
+                raise ValueError(
+                    f"EndDevice '{ed_cfg.id}' references unknown device '{hook_id}'"
+                )
 
+            params = ed_cfg.params or {}
+            hook_port = params.get("hook_port", "discharge")
+
+            if ed_cfg.type == "KnifeEnd":
+                # 如果 KnifeEnd 还有其他参数，可通过 params 扩展（这里先不强行注入）
+                ed = KnifeEnd(end_device_cfg=ed_cfg, instance=target)
             else:
                 raise ValueError(f"Unknown end_device type: {ed_cfg.type}")
+            target.set_end_device(ed, port=hook_port)
+
+            if not hasattr(target, "set_end_device"):
+                raise ValueError(
+                    f"Device '{hook_id}' does not support end devices (missing set_end_device)"
+                )
 
             self.end_devices[ed_cfg.id] = ed
             self.device_registry.set(ed_cfg.id, ed)

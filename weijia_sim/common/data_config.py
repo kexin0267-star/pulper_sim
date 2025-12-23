@@ -1,17 +1,26 @@
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import List, Dict, TypeVar, Generic, Any, Optional, TypedDict
 
+
+class BreakWindow(TypedDict):
+    start: float
+    end: float
+
+@dataclass(kw_only=True)
+class BreakableCfgMixin:
+    break_windows: List[BreakWindow] = field(default_factory=list)
 
 @dataclass
-class FolderMachineConfig:
+class FolderMachineConfig(BreakableCfgMixin):
     interval: float          # 每隔多少秒投一条纸
     id: str = "folder"
     start_index: int = 0           # paper_in_{i} 的起始编号
     target_rack_id:str = ''
 
 
-@dataclass(frozen=True)
-class OuterRackConfig:
+@dataclass
+class OuterRackConfig(BreakableCfgMixin):
     id: str = ''
     total_slots: int = 10
 
@@ -22,12 +31,10 @@ class OuterRackConfig:
     # 初始上链条纸条数（必须在 [upper_min, upper_max]）
     init_upper: int = 6  # 你 demo 是 10/5/8，建议默认别写 150
 
-from dataclasses import dataclass
-from typing import List, Dict, TypeVar, Generic, Any, Optional
 
 
-@dataclass(frozen=True)
-class RotatingRackCfg:
+@dataclass
+class RotatingRackCfg(BreakableCfgMixin):
 
     outer_rack_id: str = None
 
@@ -36,11 +43,11 @@ class RotatingRackCfg:
     total_slots: int = 10
 
     rotate_interval: float = 1.0  # 每隔多少秒转动一次槽位
-    drop_positions: List[int] = None  # 对位放料位置列表,
+    drop_positions: List[int] = field(default_factory=list)  # 对位放料位置列表,
     pickup_position: int = 4       # 对位取料位置
 
 
-@dataclass(frozen=True)
+@dataclass
 class SimMonitorConfig:
     interval: float = 1.0
     offset = 0.1
@@ -53,8 +60,6 @@ class SimManagerConfig:
     until: float = 100.0
 
 
-from dataclasses import dataclass
-
 @dataclass
 class RackToConveyorDropConfig:
 
@@ -66,18 +71,14 @@ class RackToConveyorDropConfig:
     conv_start_slot: int = 0      # 在传送带上从哪个 slot 开始铺
     conveyor_instance: Optional['Conveyor'] = None
 
-@dataclass(frozen=True)
-class ConveyorConfig:
+@dataclass
+class ConveyorConfig(BreakableCfgMixin):
     id: str
     n_slots: int
     move_speed: float
     pickup_pos: int
     discharge_pos: int
 
-
-
-from dataclasses import dataclass, field
-from typing import Dict, Generic, TypeVar
 
 T = TypeVar("T")
 
@@ -106,23 +107,17 @@ class DeviceRegistry(Generic[T]):
 @dataclass
 class Item:
     id: str
-    payload: Any = None
+    payload: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
-class EndDeviceConfig:
+class EndDeviceConfig(BreakableCfgMixin):
     id: str
     type: str
     conveyor_id: str | None = None
     params: dict[str, Any] = field(default_factory=dict)
-    conveyor_instance: 'Conveyor' = None
+    hook_device_id: str | None = None
 
-from dataclasses import dataclass, field
-from typing import Any
-
-# ... existing configs (FolderMachineConfig, OuterRackConfig, RotatingRackCfg,
-# SimMonitorConfig, SimManagerConfig, RackToConveyorDropConfig, ConveyorConfig,
-# DeviceRegistry, Item, EndDeviceConfig) ...
 
 
 @dataclass
@@ -134,13 +129,19 @@ class LinkConfig:
     from_port: source port name (e.g. "discharge", "drop", "output")
     to_id:     target device id
     to_port:   target port name (e.g. "upstream", "input")
-    params:    extra params for this link (optional), e.g. roll_length_slots, conv_start_slot
+    params:    extra params for this link (optional),
+               e.g. roll_length_slots, conv_start_slot, pickup_position
+    break_windows:
+        list of time windows [start, end) during which the link is OFF
     """
+
     from_id: str
     from_port: str
     to_id: str
     to_port: str
-    params: dict[str, Any] = field(default_factory=dict)
+
+    params: Dict[str, Any] = field(default_factory=dict)
+
 
 
 zero_tolerance = 1e-10
