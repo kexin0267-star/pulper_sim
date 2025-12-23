@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import simpy
 from typing import Optional, Dict
-
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
 from weijia_sim.sim_factory.end_device import KnifeEnd
-from weijia_sim.sim_factory.rack_and_conveyor import RotatingRack, Conveyor
+from weijia_sim.sim_factory.rotating_rack import RotatingRack
+from weijia_sim.sim_factory.conveyor import Conveyor
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
-from weijia_sim.sim_factory.logger import get_logger, log
+from weijia_sim.sim_factory.logger import get_logger
 from weijia_sim.common.data_config import (
     RackToConveyorDropConfig,
     SimMonitorConfig,
@@ -69,7 +69,8 @@ class SimManager:
         # ============================================================
         self.inner_racks: Dict[str, RotatingRack] = {}
         for cfg in scenario_cfg.inner_rack_cfgs:
-
+            params = cfg.params or {}
+            self.roll_length_slots = int(params.get("roll_length_slots"))
             ir = RotatingRack(self.env, cfg)
             self.inner_racks[ir.id] = ir
             self.device_registry.set(ir.id, ir)
@@ -138,7 +139,18 @@ class SimManager:
                 raise ValueError(
                     f"Device '{hook_id}' does not support end devices (missing set_end_device)"
                 )
+            # ---- ASSERT: cutter conveyor slots == roll_length_slots ----
+            if isinstance(target, Conveyor):
+                if self.roll_length_slots is None:
+                    raise ValueError(
+                        "roll_length_slots must be defined in inner_rack params "
+                        "when using KnifeEnd as cutter"
+                    )
 
+                assert target.n == self.roll_length_slots, (
+                    f"Cutter conveyor '{target.id}' n_slots={target.n} "
+                    f"!= roll_length_slots={self.roll_length_slots}"
+                )
             self.end_devices[ed_cfg.id] = ed
             self.device_registry.set(ed_cfg.id, ed)
             self.monitor.add_target(ed_cfg.id, ed)
@@ -174,7 +186,7 @@ class SimManager:
         if isinstance(from_dev, RotatingRack) \
            and link.from_port == "drop" \
            and isinstance(to_dev, Conveyor) \
-           and link.to_port in ("upstream", "input"):
+           and link.to_port == 'upstream':
 
             params = link.params or {}
             # 若 params 里没给 rack_drop_pos，就用 inner_rack 的第一个 drop_positions
@@ -186,7 +198,6 @@ class SimManager:
                 inner_rack_id=from_dev.id,
                 rack_drop_pos=int(rack_drop_pos),
                 conveyor_name=to_dev.id,
-                roll_length_slots=int(params.get("roll_length_slots")),
                 conv_start_slot=int(params.get("conv_start_slot", 0)),
                 conveyor_instance=to_dev,
             )
@@ -194,7 +205,7 @@ class SimManager:
             to_dev.set_upstream(from_dev)
 
         # 2) Conveyor -> Conveyor
-        elif isinstance(from_dev, Conveyor) and link.from_port == "discharge" \
+        elif isinstance(from_dev, Conveyor) and link.from_port == "drop" \
             and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
             to_dev.set_upstream(from_dev)

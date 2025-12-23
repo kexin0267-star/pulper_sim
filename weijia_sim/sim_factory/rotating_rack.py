@@ -27,6 +27,7 @@ class RotatingRack(PutGetDevice):
 
         # 初始化：slot_id 固定，position 分布在 0..n-1
         self.slots: List[Slot] = [Slot(env, i, i) for i in range(self.n)]
+        self.roll_length_slots = cfg.params.get('roll_length_slots')
 
         self._drop_links = {}
 
@@ -88,7 +89,7 @@ class RotatingRack(PutGetDevice):
     def _try_drop_roll_to_conveyor(self, slot: Slot, link: RackToConveyorDropConfig):
         conv: Conveyor = link.conveyor_instance
         start = link.conv_start_slot
-        L = link.roll_length_slots
+        L = self.roll_length_slots
         end = start + L
 
         # 边界检查

@@ -114,9 +114,7 @@ def load_scenario(name: str) -> ScenarioConfig:
         ConveyorConfig(
             id=str(c["id"]),
             n_slots=int(c["n_slots"]),
-            move_speed=float(c["move_speed"]),
-            pickup_pos=int(c["pickup_pos"]),
-            discharge_pos=int(c["discharge_pos"]),
+            move_speed=float(c["move_speed"])
         )
         for c in conveyors_raw
     ]

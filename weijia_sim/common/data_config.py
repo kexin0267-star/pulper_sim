@@ -45,6 +45,7 @@ class RotatingRackCfg(BreakableCfgMixin):
     rotate_interval: float = 1.0  # 每隔多少秒转动一次槽位
     drop_positions: List[int] = field(default_factory=list)  # 对位放料位置列表,
     pickup_position: int = 4       # 对位取料位置
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -76,8 +77,6 @@ class ConveyorConfig(BreakableCfgMixin):
     id: str
     n_slots: int
     move_speed: float
-    pickup_pos: int
-    discharge_pos: int
 
 
 T = TypeVar("T")
@@ -119,6 +118,23 @@ class EndDeviceConfig(BreakableCfgMixin):
     hook_device_id: str | None = None
 
 
+
+@dataclass(slots=True)
+class CuttingMachineConfig(BreakableCfgMixin):
+    """
+    Extremely simple cutting machine config.
+
+    Semantics:
+    - Each incoming roll segment (slot) will produce
+      exactly ONE small roll
+    - Production is rate-limited by cut_interval
+    """
+    id: str
+    # seconds per small roll output
+    cut_interval: float
+
+    # extension hook
+    params: Dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class LinkConfig:
