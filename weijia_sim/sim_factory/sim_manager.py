@@ -89,24 +89,6 @@ class SimManager:
             self.device_registry.set(conv.id, conv)
             self.monitor.add_target(conv.id, conv)
 
-        # ============================================================
-        # 5) rack_to_conveyor_drops：连接 InnerRack → Conveyor
-        # ============================================================
-        for drop_cfg in scenario_cfg.rack_to_conveyor_drops:
-            inner = self.inner_racks.get(drop_cfg.inner_rack_id)
-            if inner is None:
-                raise ValueError(
-                    f"Drop config references unknown inner_rack '{drop_cfg.inner_rack_id}'"
-                )
-
-            conv = self.conveyors.get(drop_cfg.conveyor_name)
-            if conv is None:
-                raise ValueError(
-                    f"Drop config references unknown conveyor '{drop_cfg.conveyor_name}'"
-                )
-
-            drop_cfg.conveyor_instance = conv
-            inner.add_rack_to_conveyor_drop(drop_cfg)
 
         # ============================================================
         # 6) 多 EndDevices（Knife 或未来其它设备）
@@ -217,7 +199,7 @@ class SimManager:
            and link.to_port == 'upstream':
 
             pickup_position = link.params.get('pickup_position', None)
-            to_dev.set_upper_stream(outer_rack=from_dev,pickup_position=pickup_position)
+            to_dev.set_upper_stream(upper_stream=from_dev,pickup_position=pickup_position)
 
         #4 FolderMachine -> OuterRack
         elif isinstance(from_dev, FolderMachine) \

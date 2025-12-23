@@ -34,77 +34,73 @@ class RotatingRack(PutGetDevice):
     def setup(self):
         self.env.process(self._rotate_slots())
 
-    def set_upper_stream(self, outer_rack: OuterRack, pickup_position: int):
-        self.upper_stream = outer_rack
+    def set_upper_stream(self, upper_stream: PutGetDevice, pickup_position: int):
+        self.upper_stream = upper_stream
         self.pickup_position = pickup_position
+
+    def _slot_at_position(self, position: int) -> Slot | None:
+        """Return the slot whose current spatial position == position."""
+        if position is None:
+            return None
+        for s in self.slots:
+            if s.position == position:
+                return s
+        return None
 
     # ---- unified put/get ----
     def _default_put_pos(self) -> int:
         return self.pickup_position
 
-    def can_put(self, slot: Slot) -> bool:
+    def can_put(self) -> bool:
         pos = self._default_put_pos()
-        return slot.position == pos and slot.is_empty()
+        s = self._slot_at_position(pos)
+        return s.is_empty()
 
     def put(self, *args, **kwargs):
-        pass
-
-    def _outer_has_spare(self) -> bool:
-        """outer rack 是否允许再取一个（高于 min）"""
-        return (self.upper_stream is not None) and (self.upper_stream.upper_level > self.upper_stream.upper_min)
+        return self.env.process(self._put())
 
     def get(self):
-        pass
+        assert False
 
     def can_get(self) -> bool:
-        return self._outer_has_spare()
+        assert False
 
-    def _put(self, put_slot: Slot):
+    def _put(self):
         if self.upper_stream is None:
             return
+        if not self.upper_stream.can_get():
+            return
 
+        pos = self._default_put_pos()
+        put_slot = self._slot_at_position(pos)
         slot_empty = put_slot.is_empty()
-        outer_can_give = self._outer_has_spare()
-
-        if not outer_can_give:
-            # 外架到下限了：不取
-            if slot_empty:
-                self._log_pickup(put_slot, action="SKIP", reason="outer at min level")
-            else:
-                self._log_pickup(put_slot, action="SKIP", reason="slot occupied & outer at min")
-            return
-
-        # outer has item
-        if not slot_empty:
-            self._log_pickup(put_slot, action="SKIP", reason="slot occupied")
-            return
+        assert slot_empty
 
         # PICK
         self._log_pickup(put_slot, action="PICK")
         item = yield self.upper_stream.get()
-        item.payload["put_to_outer"]=float(self.env.now)
-
+        item.payload["put_to_inner"]=float(self.env.now)
         yield put_slot.store.put(item)
 
     def _try_drop_roll_to_conveyor(self, slot: Slot, link: RackToConveyorDropConfig):
-        conv: Conveyor = link.conveyor_instance
+        downstream: Conveyor = link.conveyor_instance
         start = link.conv_start_slot
         L = self.roll_length_slots
         end = start + L
 
         # 边界检查
-        if end > conv.n:
+        if end > downstream.n:
             raise ValueError(
-                f"drop roll 超出 conveyor 长度: start={start}, L={L}, n={conv.n}"
+                f"drop roll 超出 conveyor 长度: start={start}, L={L}, n={downstream.n}"
             )
 
         # 1) 检查 start..end-1 是否全部空
-        can_place = all(conv.slots[i].is_empty() for i in range(start, end))
+        can_place = all(downstream.slots[i].is_empty() for i in range(start, end))
         if not can_place:
             # 本轮不能落纸，等下一圈
             log(
                 f"[{self.env.now:0f}] InnerRack drop | "
-                f"pos={slot.position} -> conv slots {start}-{end - 1} "
+                f"pos={slot.position} -> downstream slots {start}-{end - 1} "
                 f"SKIP | reason=conveyor not empty"
             )
             return
@@ -122,15 +118,14 @@ class RotatingRack(PutGetDevice):
                     "total_segments": L,
                 },
             )
-            conv_slot = conv.slots[start + offset]
+            conv_slot = downstream.slots[start + offset]
             # 这里直接 append，跟你 init_occupied 一样，不推进时间
             conv_slot.store.items.append(seg_item)
 
         log(
             f"[{self.env.now:0f}] InnerRack drop | "
-            f"roll={big_item.id} -> conv slots {start}-{end - 1} OK"
+            f"roll={big_item.id} -> downstream slots {start}-{end - 1} OK"
         )
-        x = 3
 
     def _try_drop_to_conveyors(self):
         """
@@ -152,17 +147,18 @@ class RotatingRack(PutGetDevice):
     def _rotate_slots(self):
         while True:
             yield self.env.timeout(self.dt)
-            put_slot = None
-            for slot in self.slots:
-                slot.position = (slot.position + 1) % self.n
-                if slot.position == self._default_put_pos():
-                    put_slot = slot
+
+            self._advance_one_tick()
+
             # 2) pickup from upper stream (e.g., outer rack)
-            if self.can_put(put_slot):
-                yield self.env.process(self._put(put_slot))
+            if self.can_put():
+                yield self.put()
             # 3) drop to conveyor if needed
             self._try_drop_to_conveyors()
 
+    def _advance_one_tick(self):
+        for slot in self.slots:
+            slot.position = (slot.position + 1) % self.n
 
     def _log_pickup(self, slot, action: str, reason: str = ""):
         log(

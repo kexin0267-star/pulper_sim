@@ -90,13 +90,13 @@ class OuterRack(PutGetDevice):
         """
         return self.env.process(self._put(paper))
 
-    def _put(self, paper: Any):
+    def _put(self, item: Item):
         """
         左侧折叠机放入新纸条（单 store）：
           - 直接 upper.put(paper)
           - lower_level 自动减少（派生）
         """
-        yield self.store.put(paper)
+        yield self.store.put(item)
 
         # invariants
         assert self.upper_level + self.lower_level == self.cfg.total_slots
