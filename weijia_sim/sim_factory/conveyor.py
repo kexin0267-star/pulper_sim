@@ -50,9 +50,9 @@ class Conveyor(PutGetDevice):
         self.env.process(self._run())
 
     def set_end_device(self, device: EndDevice,  port: str):
-        if port != "discharge":
+        if port != "drop":
             raise ValueError(
-                f"Conveyor '{self.id}' only supports end_device on port='discharge', got '{port}'"
+                f"Conveyor '{self.id}' only supports end_device on port='drop', got '{port}'"
             )
         self.end_device = device
 

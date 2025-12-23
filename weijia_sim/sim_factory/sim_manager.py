@@ -126,7 +126,7 @@ class SimManager:
                 )
 
             params = ed_cfg.params or {}
-            hook_port = params.get("hook_port", "discharge")
+            hook_port = params.get("hook_port", "drop")
 
             if ed_cfg.type == "KnifeEnd":
                 # 如果 KnifeEnd 还有其他参数，可通过 params 扩展（这里先不强行注入）
