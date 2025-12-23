@@ -3,7 +3,7 @@ import simpy
 from weijia_sim.sim_factory.put_get_device import PutGetDevice
 from typing import Optional
 from weijia_sim.sim_factory.end_device import EndDevice
-from weijia_sim.common.data_config import Item, zero_tolerance, ConveyorConfig
+from weijia_sim.common.data_config import Item, zero_tolerance, ConveyorConfig, handshake_tolerance
 from weijia_sim.sim_factory.logger import log
 from weijia_sim.sim_factory.break_gate import BreakGate
 from weijia_sim.sim_factory.slot import Slot
@@ -145,6 +145,12 @@ class Conveyor(PutGetDevice):
 
     def put(self, item: Item):
         assert self.can_put()
+        now = float(self.env.now)
+
+        # ✅ 新到货：本 tick 不允许被 advance 推走
+        item.payload["entered_pickup_at"] = now
+        item.payload["move_ready_at"] = now + handshake_tolerance
+
         s = self.slots[self.pickup_pos]
         s.store.items.append(item)
 
@@ -207,24 +213,42 @@ class Conveyor(PutGetDevice):
 
     # ---------- advance ----------
     def _advance_one_tick(self):
-        # 倒序，防止同 tick 连跳
+        now = float(self.env.now)
+
         for i in range(self.n - 2, -1, -1):
             cur = self.slots[i]
             nxt = self.slots[i + 1]
 
             if cur.has_item() and nxt.is_empty():
-                # 同步位移（不推进 sim time）
+                it = cur.peek()
+
+                # ✅ 刚 put 进来的货：本 tick 不推进
+                mra = it.payload.get("move_ready_at", None)
+                if (mra is not None) and (now - mra) < zero_tolerance:
+                    continue
+
                 it = cur.store.items.pop(0)
                 nxt.store.items.append(it)
-
                 # 如果刚进入 discharge_pos：锁存到下一 tick 才能出料/推送
                 if (i + 1) == self.discharge_pos:
                     it.payload["entered_discharge_at"] = float(self.env.now)
-                    it.payload["ready_at"] = float(self.env.now) + zero_tolerance
+                    it.payload["ready_at"] = float(self.env.now) + handshake_tolerance
 
         # ---------- snapshot ----------
         log(f'{self.env.now} Coneeyor {self.id} advance |   {self.snapshot()}')
-        x = 3
+
+    def can_put_span(self, start: int, length: int) -> bool:
+        if not self.is_working():
+            return False
+        end = start + length
+        if start < 0 or end > self.n:
+            assert False
+        return all(self.slots[i].is_empty() for i in range(start, end))
+
+    def put_span(self, start: int, items: list[Item]) -> None:
+        assert self.can_put_span(start, len(items))
+        for k, it in enumerate(items):
+            self.slots[start + k].store.items.append(it)
 
     def status(self) -> dict:
         now = float(self.env.now)

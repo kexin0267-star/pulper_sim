@@ -95,13 +95,12 @@ class RotatingRack(PutGetDevice):
             )
 
         # 1) 检查 start..end-1 是否全部空
-        can_place = all(downstream.slots[i].is_empty() for i in range(start, end))
+        can_place = downstream.can_put_span(start, L)
         if not can_place:
-            # 本轮不能落纸，等下一圈
             log(
                 f"[{self.env.now:0f}] InnerRack drop | "
-                f"pos={slot.position} -> downstream slots {start}-{end - 1} "
-                f"SKIP | reason=conveyor not empty"
+                f"pos={slot.position} -> downstream slots {start}-{start + L - 1} "
+                f"SKIP | reason=downstream span not empty"
             )
             return
 

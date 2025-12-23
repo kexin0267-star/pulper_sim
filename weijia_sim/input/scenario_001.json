@@ -2,7 +2,7 @@
   "outer_rack": [
     { "id": "outer_1",
       "total_slots": 10,
-      "init_upper": 4,
+      "init_upper": 2,
       "upper_cap": 8,
       "upper_min": 1
     }
@@ -36,7 +36,7 @@
   "folder_machine": [
     { "id": "folder_1",
       "target_rack_id": "outer_1",
-      "interval": 1.0,
+      "interval": 0.0,
       "start_index": 0
     }
   ],
