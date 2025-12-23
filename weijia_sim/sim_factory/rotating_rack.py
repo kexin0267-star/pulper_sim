@@ -104,22 +104,21 @@ class RotatingRack(PutGetDevice):
             )
             return
 
-        # 2) 真正落纸：从内圈拿出这个大卷，拆成 L 个 segment
         big_item = slot.store.items.pop(0)
 
+        items = []
         for offset in range(L):
             seg_id = f"{big_item.id}_seg{offset}"
-            seg_item = Item(
+            items.append(Item(
                 id=seg_id,
                 payload={
                     "parent_roll": big_item.id,
                     "segment_index": offset,
                     "total_segments": L,
                 },
-            )
-            conv_slot = downstream.slots[start + offset]
-            # 这里直接 append，跟你 init_occupied 一样，不推进时间
-            conv_slot.store.items.append(seg_item)
+            ))
+
+        downstream.put_span(start, items, hold_one_tick=True)
 
         log(
             f"[{self.env.now:0f}] InnerRack drop | "

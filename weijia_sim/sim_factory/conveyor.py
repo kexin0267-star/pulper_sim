@@ -245,9 +245,21 @@ class Conveyor(PutGetDevice):
             assert False
         return all(self.slots[i].is_empty() for i in range(start, end))
 
-    def put_span(self, start: int, items: list[Item]) -> None:
-        assert self.can_put_span(start, len(items))
+    def put_span(self, start: int, items: list[Item], *, hold_one_tick: bool = True) -> None:
+        L = len(items)
+        assert self.can_put_span(start, L)
+
+        now = float(self.env.now)
         for k, it in enumerate(items):
+            # 统一打时间戳/来源（可选，但非常利于 debug）
+            it.payload.setdefault("entered_conveyor", self.id)
+            it.payload.setdefault("entered_at", now)
+            it.payload.setdefault("entered_slot", start + k)
+
+            if hold_one_tick:
+                # ✅ 关键：保证本 tick 不会被 _advance_one_tick 推走
+                it.payload["move_ready_at"] = now + handshake_tolerance
+
             self.slots[start + k].store.items.append(it)
 
     def status(self) -> dict:
