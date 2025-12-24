@@ -25,11 +25,10 @@ class Conveyor(PutGetDevice):
         self.end_device: EndDevice | None = None
         self.slots = [Slot(env, i, i, capacity=1) for i in range(self.n)]
 
-        # ---- push-only + poke ----
-        self._push_lock = simpy.Resource(env, capacity=1)  # 防止并发 push
-        self._push_scheduled = False  # 去抖：避免 poke 风暴
-
         self.running = True
+
+        self._push_in_progress = False
+
         init_occupied = getattr(cfg, "init_occupied", None)
         if init_occupied:
             used_slots = set()
@@ -72,12 +71,13 @@ class Conveyor(PutGetDevice):
         if self.downstream is None:
             return
 
-        # 去抖：同一时刻多次 poke 只安排一次
-        if self._push_scheduled:
+        if self._push_in_progress:
+            # 防止同一调用栈/同一时刻重入（避免递归风暴）
             return
 
-        self._push_scheduled = True
-        self.env.process(self._push_once())
+        self._push_in_progress = True
+        self._do_push()
+        self._push_in_progress = False
 
     def _can_push_now(self) -> bool:
         """
@@ -93,13 +93,6 @@ class Conveyor(PutGetDevice):
         if not self.downstream.can_put():
             return False
         return True
-
-    def _push_once(self):
-        # 用锁避免同 timestamp 的重入（更稳）
-        with self._push_lock.request() as req:
-            yield req
-            self._push_scheduled = False
-            self._do_push()
 
 
     # ---- unified put/get ----
@@ -160,6 +153,7 @@ class Conveyor(PutGetDevice):
             self.upstream.poke_push()
 
         return True
+
     def _run(self):
         while True:
             yield self.env.timeout(self.dt)
@@ -177,9 +171,9 @@ class Conveyor(PutGetDevice):
                 self.advance_one_tick()
 
 
-            # 4) 我作为“下游”如果出现空位（pickup 空），就 poke 上游来 push（解决异步 dt 漏机会）
-            if self.upstream is not None and self.can_put() and hasattr(self.upstream, "poke_push"):
-                    self.upstream.poke_push()
+                # 4) 我作为“下游”如果出现空位（pickup 空），就 poke 上游来 push（解决异步 dt 漏机会）
+                if self.upstream is not None and self.can_put() and hasattr(self.upstream, "poke_push"):
+                        self.upstream.poke_push()
 
     # ---------- discharge ----------
     def _get(self):
