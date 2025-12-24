@@ -83,4 +83,5 @@ class KnifeEnd(EndDevice):
 
         # 开机 → 正常切割
         item.id = f"{item.id}_{self.action_str}"
+        item.payload['cut_at'] = now
         return item

@@ -78,7 +78,14 @@ class Conveyor(PutGetDevice):
         if self._can_push_now():
             item = self.get()
             self.downstream.put(item)
+            # ✅ 关键：刚把 discharge 清空了，立刻做一次“补位推进”
+            # 由于 moved_at 保护，只会推动本 tick 还没动过的那些货
+            self.advance_one_tick()
 
+            # ✅ NEW：补位后如果我的 pickup 也空了，立刻级联 poke 上游
+            if self.upstream is not None and self.can_put():
+                if hasattr(self.upstream, "poke_push"):
+                    self.upstream.poke_push()
 
     def _can_push_now(self) -> bool:
         """
@@ -164,10 +171,11 @@ class Conveyor(PutGetDevice):
             log(f'[{self.env.now:0f}] Conveyor {self.id} tick')
             if self.can_get() and self.downstream is not None and self.downstream.can_put():
                 item = self.get()
+                log(f'[{self.env.now:0f}] Conveyor {self.id} push to downstream {self.downstream.id} | item={item.id}')
                 assert item is not None
                 self.downstream.put(item)
 
-            self._advance_one_tick()
+            self.advance_one_tick()
 
 
             # 4) 我作为“下游”如果出现空位（pickup 空），就 poke 上游来 push（解决异步 dt 漏机会）
@@ -212,7 +220,7 @@ class Conveyor(PutGetDevice):
         return item
 
     # ---------- advance ----------
-    def _advance_one_tick(self):
+    def advance_one_tick(self):
         now = float(self.env.now)
 
         for i in range(self.n - 2, -1, -1):
@@ -227,8 +235,17 @@ class Conveyor(PutGetDevice):
                 if (mra is not None) and (now - mra) < zero_tolerance:
                     continue
 
+                # 2) ✅ 防止同一 tick 二次移动
+                moved_at = it.payload.get("moved_at", None)
+                if moved_at is not None and now - it.payload.get("moved_at") < zero_tolerance:
+                    continue
+
                 it = cur.store.items.pop(0)
                 nxt.store.items.append(it)
+
+                # ✅ 标记：本 tick 已移动过
+                it.payload["moved_at"] = now
+
                 # 如果刚进入 discharge_pos：锁存到下一 tick 才能出料/推送
                 if (i + 1) == self.discharge_pos:
                     it.payload["entered_discharge_at"] = float(self.env.now)
@@ -236,6 +253,7 @@ class Conveyor(PutGetDevice):
 
         # ---------- snapshot ----------
         log(f'{self.env.now} Coneeyor {self.id} advance |   {self.snapshot()}')
+        x = 3
 
     def can_put_span(self, start: int, length: int) -> bool:
         if not self.is_working():
