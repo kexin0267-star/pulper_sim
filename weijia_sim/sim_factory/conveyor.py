@@ -17,7 +17,7 @@ class Conveyor(PutGetDevice):
     ):
         super().__init__(env=env, id=cfg.id, break_gate=BreakGate(getattr(cfg, "break_windows", []) or []))
         self.n = cfg.n_slots
-        self.dt = cfg.move_speed
+        self.dt = cfg.interval
         self.pickup_pos = 0
         self.discharge_pos = self.n - 1
         self.upstream: PutGetDevice | None = None

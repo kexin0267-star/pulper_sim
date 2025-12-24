@@ -19,9 +19,9 @@
   ],
 
     "conveyors": [
-    { "id": "conv_1", "n_slots": 10, "move_speed": 1.0 },
-    { "id": "cutter_1", "n_slots": 5, "move_speed": 1.0 },
-    { "id": "conv_2", "n_slots": 10, "move_speed": 1.0 }
+    { "id": "conv_1", "n_slots": 10, "interval": 1.0 },
+    { "id": "cutter_1", "n_slots": 5, "interval": 1.0 },
+    { "id": "conv_2", "n_slots": 10, "interval": 0.5 }
   ],
   "end_devices": [
     { "id": "knife_1",
@@ -36,7 +36,7 @@
   "folder_machine": [
     { "id": "folder_1",
       "target_rack_id": "outer_1",
-      "interval": 0.0,
+      "interval": 1.0,
       "start_index": 0
     }
   ],

@@ -76,7 +76,7 @@ class RackToConveyorDropConfig:
 class ConveyorConfig(BreakableCfgMixin):
     id: str
     n_slots: int
-    move_speed: float
+    interval: float
 
 
 T = TypeVar("T")
