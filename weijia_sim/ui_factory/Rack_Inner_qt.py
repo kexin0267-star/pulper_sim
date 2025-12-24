@@ -638,7 +638,8 @@ class PhysicalPanel(QWidget):
 
         # 两条传送带（连续纸条版）
         self.conv1_widget = ContinuousConveyorWidget(total_slots=10, orientation="vertical", title="conv_1", parent=self)
-        self.conv2_widget = ContinuousConveyorWidget(total_slots=10, orientation="horizontal", title="conv_2", parent=self)
+        self.conv2_widget = ContinuousConveyorWidget(total_slots=5, orientation="horizontal", title="conv_2", parent=self)
+        self.conv3_widget = ContinuousConveyorWidget(total_slots=10,orientation="horizontal",title="conv_3",parent=self)
 
         self.padding_left = 20
         self.padding_top = 30
@@ -685,6 +686,19 @@ class PhysicalPanel(QWidget):
         conv2_y = global_c1_exit_y - conv2_entry.y()
         self.conv2_widget.move(int(conv2_x), int(conv2_y))
 
+        # 5) Conv3：入口对齐 Conv2 出口，继续向右
+        conv2_exit = self.conv2_widget.get_exit_point()
+        conv3_entry = self.conv3_widget.get_entry_point()
+
+        global_c2_exit_x = self.conv2_widget.x() + conv2_exit.x()
+        global_c2_exit_y = self.conv2_widget.y() + conv2_exit.y()
+
+        gap_c2_to_c3_x = 30
+        conv3_x = global_c2_exit_x + gap_c2_to_c3_x - conv3_entry.x()
+        conv3_y = global_c2_exit_y - conv3_entry.y()
+        self.conv3_widget.move(int(conv3_x), int(conv3_y))
+
+
         self.update()
 
     def paintEvent(self, event):
@@ -704,10 +718,17 @@ class PhysicalPanel(QWidget):
         c1_exit = gpos(self.conv1_widget, self.conv1_widget.get_exit_point())
         c2_entry = gpos(self.conv2_widget, self.conv2_widget.get_entry_point())
 
+        c2_exit = gpos(self.conv2_widget, self.conv2_widget.get_exit_point())
+        c3_entry = gpos(self.conv3_widget, self.conv3_widget.get_entry_point())
+        p.drawLine(c2_exit, c3_entry)
+
         pen = QPen(QColor("#888"), 2, Qt.PenStyle.DashLine)
         p.setPen(pen)
         p.drawLine(out_exit, in_pick)
         p.drawLine(in_drop, c1_entry)
         p.drawLine(c1_exit, c2_entry)
+        p.drawLine(c2_exit, c3_entry)
 
         p.end()
+
+

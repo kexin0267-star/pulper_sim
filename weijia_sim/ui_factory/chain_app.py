@@ -221,6 +221,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.conv2_times: List[float] = []
         self.conv1_n = 0
         self.conv2_n = 0
+        self.conv3_df: pd.DataFrame | None = None
+        self.conv3_frames: List[ConveyorFrame] = []
+        self.conv3_times: List[float] = []
+        self.conv3_n = 0
 
         # --- 播放状态 ---
         self.playing = False
@@ -270,6 +274,8 @@ class MainWindow(QtWidgets.QMainWindow):
         btn_load_in = QtWidgets.QPushButton("Load Inner CSV")
         btn_load_c1 = QtWidgets.QPushButton("Load Conveyor1 CSV")
         btn_load_c2 = QtWidgets.QPushButton("Load Conveyor2 CSV")
+        # 新增 按钮3
+        btn_load_c3 = QtWidgets.QPushButton("Load Conveyor3 CSV")
 
         btn_play = QtWidgets.QPushButton("Play")
         btn_pause = QtWidgets.QPushButton("Pause")
@@ -280,6 +286,8 @@ class MainWindow(QtWidgets.QMainWindow):
         ctrl.addWidget(btn_load_in)
         ctrl.addWidget(btn_load_c1)
         ctrl.addWidget(btn_load_c2)
+        #新增
+        ctrl.addWidget(btn_load_c3)
 
         ctrl.addSpacing(20)
         ctrl.addWidget(btn_play)
@@ -310,6 +318,8 @@ class MainWindow(QtWidgets.QMainWindow):
         btn_load_in.clicked.connect(self.on_load_inner)
         btn_load_c1.clicked.connect(self.on_load_conv1)
         btn_load_c2.clicked.connect(self.on_load_conv2)
+        #新增
+        btn_load_c3.clicked.connect(self.on_load_conv3)
 
         btn_play.clicked.connect(self.on_play)
         btn_pause.clicked.connect(self.on_pause)
@@ -366,6 +376,16 @@ class MainWindow(QtWidgets.QMainWindow):
         lc2 = QtWidgets.QVBoxLayout(tab_c2)
         lc2.addWidget(self.view_c2)
         self.data_tabs.addTab(tab_c2, "Conveyor2")
+
+        # Conveyor3 Tab
+        self.view_c3 = QtWidgets.QTableView()
+        self.model_c3 = DataFrameModel()
+        self.view_c3.setModel(self.model_c3)
+        tab_c3 = QtWidgets.QWidget()
+        lc3 = QtWidgets.QVBoxLayout(tab_c3)
+        lc3.addWidget(self.view_c3)
+
+        self.data_tabs.addTab(tab_c3, "Conveyor3")
 
         return w
 
@@ -435,7 +455,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not p:
             return
         try:
-            df, frames, times, n = load_conveyor_frames(Path(p), "conv_2")
+            df, frames, times, n = load_conveyor_frames(Path(p), "cutter_1")
             self.conv2_df, self.conv2_frames, self.conv2_times, self.conv2_n = df, frames, times, n
             self.model_c2.set_df(self.conv2_df)
             self.view_c2.resizeColumnsToContents()
@@ -444,6 +464,28 @@ class MainWindow(QtWidgets.QMainWindow):
 
             if n > 0:
                 self.phys_panel.conv2_widget.set_total_slots(n)
+                QtCore.QTimer.singleShot(50, lambda: self.phys_panel.resizeEvent(None))
+
+            self._render_scene(logic_step=False)
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "Error", str(e))
+
+    def on_load_conv3(self):
+        p, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Load Conveyor3", str(OUTPUT_DIR), "CSV (*.csv)"
+        )
+        if not p:
+            return
+        try:
+            df, frames, times, n = load_conveyor_frames(Path(p), "conv_2")
+            self.conv3_df, self.conv3_frames, self.conv3_times, self.conv3_n = df, frames, times, n
+            self.model_c3.set_df(self.conv3_df)
+            self.view_c3.resizeColumnsToContents()
+            self.lbl_status.setText(f"Conveyor3 Loaded: {len(self.conv3_df)} rows")
+            self.data_tabs.setCurrentIndex(4)
+
+            if n > 0:
+                self.phys_panel.conv3_widget.set_total_slots(n)
                 QtCore.QTimer.singleShot(50, lambda: self.phys_panel.resizeEvent(None))
 
             self._render_scene(logic_step=False)
@@ -552,6 +594,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if fr2 is not None:
             self.phys_panel.conv2_widget.set_cells(fr2.cells)
 
+        # === 新增：Conv3 ===
+        fr3 = pick_conveyor_frame(self.conv3_frames, self.conv3_times, cur_time)
+        if fr3 is not None:
+            self.phys_panel.conv3_widget.set_cells(fr3.cells)
+
+
 
 def main():
     app = QtWidgets.QApplication(sys.argv)
@@ -562,3 +610,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
+
+
