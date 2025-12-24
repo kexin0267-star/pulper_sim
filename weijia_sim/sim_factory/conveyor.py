@@ -66,26 +66,18 @@ class Conveyor(PutGetDevice):
         s = self.slots[self.pickup_pos]
         return s.is_empty()
 
-    def poke_push(self):
-        """
-        下游空位出现时调用：提醒我（上游）立刻试一次 push。
-        去抖：同一时刻多次 poke 只会触发一次 push process。
-        """
+    def poke_push(self) -> None:
         if not self.is_working():
             return
         if self.downstream is None:
             return
-        if self._can_push_now():
-            item = self.get()
-            self.downstream.put(item)
-            # ✅ 关键：刚把 discharge 清空了，立刻做一次“补位推进”
-            # 由于 moved_at 保护，只会推动本 tick 还没动过的那些货
-            self.advance_one_tick()
 
-            # ✅ NEW：补位后如果我的 pickup 也空了，立刻级联 poke 上游
-            if self.upstream is not None and self.can_put():
-                if hasattr(self.upstream, "poke_push"):
-                    self.upstream.poke_push()
+        # 去抖：同一时刻多次 poke 只安排一次
+        if self._push_scheduled:
+            return
+
+        self._push_scheduled = True
+        self.env.process(self._push_once())
 
     def _can_push_now(self) -> bool:
         """
@@ -103,23 +95,12 @@ class Conveyor(PutGetDevice):
         return True
 
     def _push_once(self):
-        """
-        真正执行一次 push：从我 discharge get -> downstream.put
-        使用锁避免并发 push。
-        """
+        # 用锁避免同 timestamp 的重入（更稳）
         with self._push_lock.request() as req:
             yield req
-            self._push_scheduled = False  # 允许后续 poke 再触发
+            self._push_scheduled = False
+            self._do_push()
 
-            if not self._can_push_now():
-                return
-
-            item = self.get()  # 你的 get() 会 env.process(self._get())
-            if item is None:
-                return
-
-            # downstream.put 是普通函数，不要 yield
-            self.downstream.put(item)
 
     # ---- unified put/get ----
 
@@ -161,6 +142,24 @@ class Conveyor(PutGetDevice):
         s = self.slots[self.pickup_pos]
         s.store.items.append(item)
 
+    def _do_push(self) -> bool:
+        """执行一次 push；成功返回 True。注意：不 yield。"""
+        if not self._can_push_now():
+            return False
+
+        item = self.get()
+
+        # push 到下游
+        self.downstream.put(item)
+
+        # ✅ 1) 同 tick 立刻补位：让后面的货补到 discharge
+        self.advance_one_tick()
+
+        # ✅ 2) 级联补货：如果我的 pickup 空了，立刻 poke 上游
+        if self.upstream is not None and self.can_put() and hasattr(self.upstream, "poke_push"):
+            self.upstream.poke_push()
+
+        return True
     def _run(self):
         while True:
             yield self.env.timeout(self.dt)
@@ -169,19 +168,17 @@ class Conveyor(PutGetDevice):
                 continue
             # A) 出料
             log(f'[{self.env.now:0f}] Conveyor {self.id} tick')
-            if self.can_get() and self.downstream is not None and self.downstream.can_put():
-                item = self.get()
-                log(f'[{self.env.now:0f}] Conveyor {self.id} push to downstream {self.downstream.id} | item={item.id}')
-                assert item is not None
-                self.downstream.put(item)
+            # A) tick 内先尝试 push（和 poke_push 共用同一套逻辑）
+            pushed = self._do_push()
 
-            self.advance_one_tick()
+            # B) 若没 push 成功，再推进一格
+            #    （push 成功时 _do_push 内已经补位推进过一次了）
+            if not pushed:
+                self.advance_one_tick()
 
 
             # 4) 我作为“下游”如果出现空位（pickup 空），就 poke 上游来 push（解决异步 dt 漏机会）
-            if self.upstream is not None and self.can_put():
-                # 上游必须是 Conveyor 才有 poke_push（你也可以用 hasattr 保险）
-                if hasattr(self.upstream, "poke_push"):
+            if self.upstream is not None and self.can_put() and hasattr(self.upstream, "poke_push"):
                     self.upstream.poke_push()
 
     # ---------- discharge ----------
