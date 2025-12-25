@@ -1,26 +1,27 @@
 
 # chain_app_new.py
-# 最终修复版：增加 [Step 单步] 按钮 + 硬编码一键加载 + 权限保护
+# 最终修复版：支持 JSON 配置驱动 UI + [Step 单步] + 硬编码一键加载 + 权限保护 + 宽松CSV校验
 from __future__ import annotations
-
 import io
 import sys
 import bisect
 import ast
 import glob
+import json  # ✨ 核心依赖
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import List, Tuple, Dict, Optional
 from dataclasses import dataclass
-
 import pandas as pd
 from PyQt6 import QtCore, QtWidgets, QtGui
 
-# 引入你的仿真组件
+# 引入仿真组件
 from weijia_sim.common.config_loader import load_scenario
 from weijia_sim.common.data_config import SimMonitorConfig, SimManagerConfig
 from weijia_sim.sim_factory.logger import get_logger
 from weijia_sim.sim_factory.sim_manager import SimManager
+
+# ✨ 引入新的配置驱动版 PhysicalPanel
 from weijia_sim.ui_factory.AII_qt import (
     PhysicalPanel,
     Frame,
@@ -34,14 +35,14 @@ from weijia_sim.ui_factory.AII_qt import (
 WEIJIA_BASE_DIR = Path(__file__).parent.parent.parent
 
 # 1. 输出目录 (CSV)
-DEFAULT_CSV_DIR = WEIJIA_BASE_DIR / r"D:\pulper_sim_new\weijia_sim\output"
+DEFAULT_CSV_DIR = WEIJIA_BASE_DIR / r"weijia_sim\output"
 if not DEFAULT_CSV_DIR.exists():
     DEFAULT_CSV_DIR = Path.cwd() / "output"
     if not DEFAULT_CSV_DIR.exists():
         DEFAULT_CSV_DIR = Path.cwd()
 
 # 2. 输入目录 (JSON Scenarios)
-INPUT_DIR = WEIJIA_BASE_DIR / r"D:\pulper_sim_new\weijia_sim\input"
+INPUT_DIR = WEIJIA_BASE_DIR / r"weijia_sim\input"
 if not INPUT_DIR.exists():
     INPUT_DIR = Path.cwd() / "input"
 
@@ -107,30 +108,20 @@ class ConveyorFrame:
 
 
 def _parse_group_id(item: str, payload_str: str) -> str:
-    # 1. 尝试从 payload 解析 parent_roll (如果有)
     s = (payload_str or "").strip()
     if s and s.lower() != "nan":
         try:
             d = ast.literal_eval(s)
             if isinstance(d, dict) and d.get("parent_roll"):
-                # 如果是还没切的纸卷，我们按 parent_roll 合并显示
                 return str(d["parent_roll"])
         except Exception:
             pass
 
     it = (item or "").strip()
-
-    # === ✨ 关键修改开始 ===
-    # 2. 如果物品名字里包含 "_cut"，说明它是切片，必须独立显示！
-    # 直接返回全名，这样每个切片都有唯一的 ID，不会被合并。
     if "_cut" in it:
         return it
-    # === 关键修改结束 ===
-
-    # 3. 只有未切割的段 (seg) 才尝试合并显示
     if "_seg" in it:
         return it.split("_seg")[0]
-
     return it if it else "paper"
 
 
@@ -159,9 +150,10 @@ def load_conveyor_frames(csv_path: Path, conveyor_name: str) -> Tuple[
 
     if "conveyor" in d.columns:
         d["conveyor"] = d["conveyor"].astype(str)
-        bad = d.loc[d["conveyor"] != conveyor_name]
-        if not bad.empty:
-            raise ValueError(f"{conveyor_name} CSV 中包含非 {conveyor_name} 的行。")
+        # ✨ 修复点：注释掉严格的名称检查，允许文件名不完全匹配
+        # bad = d.loc[d["conveyor"] != conveyor_name]
+        # if not bad.empty:
+        #     raise ValueError(f"{conveyor_name} CSV 中包含非 {conveyor_name} 的行。")
 
     n_slots = int(d["position"].max()) + 1 if len(d) else 0
     n_slots = max(1, n_slots)
@@ -243,29 +235,15 @@ class SimulationWorker(QtCore.QThread):
             f = io.StringIO()
             with redirect_stdout(f):
                 self.log_signal.emit(f"🚀 开始运行场景: {self.scenario_name} (时长: {self.duration}s)")
-
-                # 1. 加载配置
                 scenario = load_scenario(self.scenario_name)
                 get_logger(filename=self.scenario_name)
-
-                # 2. 初始化管理器
                 manager = SimManager(
                     scenario_cfg=scenario,
-                    monitor_cfg=SimMonitorConfig(
-                        interval=1,
-                        enable_log=True,
-                    ),
-                    manager_cfg=SimManagerConfig(
-                        until=self.duration,
-                    ),
+                    monitor_cfg=SimMonitorConfig(interval=1, enable_log=True),
+                    manager_cfg=SimManagerConfig(until=self.duration),
                 )
-
-                # 3. 运行仿真
                 manager.run()
-
-                # 4. 保存数据
                 self.log_signal.emit("仿真完成，正在保存数据到 output/ ...")
-
                 try:
                     save_path = manager.save_info()
                     print("records head:", save_path)
@@ -287,12 +265,12 @@ class SimulationWorker(QtCore.QThread):
 
 
 # =========================
-# 主窗口
+# 主窗口 (修改了 UI 构建部分)
 # =========================
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Unified Sim: Control & Visualization")
+        self.setWindowTitle("Unified Sim: Control & Visualization (JSON Driven)")
         self.resize(1500, 900)
 
         # 数据存储
@@ -314,9 +292,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.k = 0
         self._prev_upper = None
 
+        # 默认场景配置 (可以为空，稍后加载)
+        self.current_scenario_config = {}
+
         # UI 构建
         self.tabs = QtWidgets.QTabWidget()
         self.setCentralWidget(self.tabs)
+
+        # 预先加载一个默认场景用于初始化 UI
+        self.load_default_scenario_config()
 
         self.tab_sim = self._build_simulation_tab()
         self.tab_data = self._build_data_tab()
@@ -331,10 +315,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.clock = QtCore.QElapsedTimer()
         self.clock.start()
 
+    def load_default_scenario_config(self):
+        """尝试加载第一个可用的 json 配置文件"""
+        json_files = sorted(glob.glob(str(INPUT_DIR / "*.json")))
+        if json_files:
+            try:
+                with open(json_files[0], "r", encoding="utf-8") as f:
+                    self.current_scenario_config = json.load(f)
+                print(f"✅ Initialized UI with config: {Path(json_files[0]).name}")
+            except Exception as e:
+                print(f"⚠️ Failed to load default config: {e}")
+        else:
+            print("⚠️ No JSON files found in input directory.")
+
     def _build_simulation_tab(self):
-        """
-        构建 左控右显 布局
-        """
+        """构建 左控右显 布局"""
         wrapper = QtWidgets.QWidget()
         main_layout = QtWidgets.QHBoxLayout(wrapper)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -365,6 +360,8 @@ class MainWindow(QtWidgets.QMainWindow):
         l1.addWidget(QtWidgets.QLabel("Select Scenario (input/*.json):"))
         self.combo_scenarios = QtWidgets.QComboBox()
         self._refresh_scenarios()
+        # ✨ 当选择改变时，重新加载 UI 布局
+        self.combo_scenarios.currentTextChanged.connect(self.on_scenario_changed)
         l1.addWidget(self.combo_scenarios)
 
         time_layout = QtWidgets.QHBoxLayout()
@@ -403,7 +400,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_status.setStyleSheet("color: #666; font-size: 11px;")
         l2.addWidget(self.lbl_status)
 
-        # ✨ 硬编码一键自动加载
         self.btn_load_auto = self._create_styled_btn("⚡ 一键自动加载 (Auto Load)", "#673AB7")
         self.btn_load_auto.clicked.connect(self.on_load_hardcoded_files)
         l2.addWidget(self.btn_load_auto)
@@ -437,13 +433,12 @@ class MainWindow(QtWidgets.QMainWindow):
         row_btns = QtWidgets.QHBoxLayout()
         self.btn_play = self._create_styled_btn("▶ Play", "#66BB6A")
         self.btn_pause = self._create_styled_btn("⏸ Pause", "#FFA726")
-        # === ✨ 新增的 Step 按钮 ===
         self.btn_step = self._create_styled_btn("⏭ Step", "#78909C")
         self.btn_reset = self._create_styled_btn("↺ Reset", "#EF5350")
 
         row_btns.addWidget(self.btn_play)
         row_btns.addWidget(self.btn_pause)
-        row_btns.addWidget(self.btn_step)  # 加到布局里
+        row_btns.addWidget(self.btn_step)
         row_btns.addWidget(self.btn_reset)
         l3.addLayout(row_btns)
 
@@ -456,17 +451,22 @@ class MainWindow(QtWidgets.QMainWindow):
         left_layout.addWidget(grp3, 0)
         left_layout.addStretch()
 
-        # === 右侧：可视化视图 ===
+        # === 右侧：可视化视图 (✨ 使用配置驱动的 Panel) ===
         right_panel = QtWidgets.QWidget()
         right_panel.setStyleSheet("background-color: white;")
         right_layout = QtWidgets.QVBoxLayout(right_panel)
         right_layout.setContentsMargins(10, 10, 10, 10)
 
-        view_container = QtWidgets.QFrame()
-        view_container.setStyleSheet("border: 1px solid #DDD; border-radius: 4px;")
-        vc_layout = QtWidgets.QVBoxLayout(view_container)
-        self.phys_panel = PhysicalPanel()
-        vc_layout.addWidget(self.phys_panel)
+        # 容器 Frame
+        self.view_container = QtWidgets.QFrame()
+        self.view_container.setStyleSheet("border: 1px solid #DDD; border-radius: 4px;")
+
+        # 布局
+        self.vc_layout = QtWidgets.QVBoxLayout(self.view_container)
+
+        # ✨ 实例化新的 PhysicalPanel，传入配置
+        self.phys_panel = PhysicalPanel(self.current_scenario_config)
+        self.vc_layout.addWidget(self.phys_panel)
 
         bottom_bar = QtWidgets.QWidget()
         bottom_bar.setFixedHeight(50)
@@ -487,7 +487,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bb_layout.addWidget(self.frame_slider)
         bb_layout.addWidget(self.lbl_time)
 
-        right_layout.addWidget(view_container, 1)
+        right_layout.addWidget(self.view_container, 1)
         right_layout.addWidget(bottom_bar, 0)
 
         splitter.addWidget(left_panel)
@@ -503,10 +503,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.btn_play.clicked.connect(self.on_play)
         self.btn_pause.clicked.connect(self.on_pause)
-        self.btn_step.clicked.connect(self.on_step)  # 绑定 Step 事件
+        self.btn_step.clicked.connect(self.on_step)
         self.btn_reset.clicked.connect(self.on_reset)
         self.speed_slider.valueChanged.connect(lambda v: setattr(self, "step_ms", v))
         self.frame_slider.valueChanged.connect(self.on_seek)
+
+        # 手动触发一次，确保启动时加载默认选中的场景
+        self.on_scenario_changed(self.combo_scenarios.currentText())
 
         return wrapper
 
@@ -547,6 +550,44 @@ class MainWindow(QtWidgets.QMainWindow):
         return "#555555"
 
     # =========================
+    # ✨ 新增：场景切换联动逻辑
+    # =========================
+    def on_scenario_changed(self, text):
+        """
+        当下拉框选中的场景改变时，立刻读取对应的 JSON，
+        更新内存配置，并刷新 UI 布局。
+        """
+        if not text or "not found" in text: return
+
+        json_path = INPUT_DIR / f"{text}.json"
+        if not json_path.exists():
+            return
+
+        try:
+            # 1. 立即读取 JSON
+            with open(json_path, "r", encoding="utf-8") as f:
+                new_config = json.load(f)
+
+            # 2. 更新程序的“记忆”
+            self.current_scenario_config = new_config
+
+            # 3. 立即刷新右侧的布局 (PhysicalPanel)
+            if self.phys_panel:
+                self.vc_layout.removeWidget(self.phys_panel)
+                self.phys_panel.deleteLater()
+
+            self.phys_panel = PhysicalPanel(new_config)
+            self.vc_layout.addWidget(self.phys_panel)
+
+            # 4. 顺便重置一下播放器状态
+            self.on_reset()
+            self.lbl_status.setText(f"Scenario switched to: {text}")
+            print(f"✅ Switched context to: {text} (Ready to load data)")
+
+        except Exception as e:
+            print(f"⚠️ Failed to switch scenario: {e}")
+
+    # =========================
     # 仿真运行
     # =========================
     def on_run_simulation(self):
@@ -554,6 +595,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if not name or "not found" in name or "No .json" in name:
             QtWidgets.QMessageBox.warning(self, "提示", "请选择有效的场景文件。")
             return
+
+        # 开始后台仿真
         self.btn_run_sim.setEnabled(False)
         self.btn_run_sim.setText("Running...")
         self.txt_sim_log.clear()
@@ -581,91 +624,122 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.critical(self, "Simulation Error", f"仿真出错 (文件可能被占用):\n{err_msg}")
 
     # =========================
-    # 硬编码一键自动加载
+    # 修复版：基于 JSON ID 的智能自动加载 + 自动重命名标签页
     # =========================
     def on_load_hardcoded_files(self):
         if not DEFAULT_CSV_DIR.exists():
             QtWidgets.QMessageBox.critical(self, "错误", f"默认文件夹不存在:\n{DEFAULT_CSV_DIR}")
             return
 
-        TARGET_RULES = {
-            "outer": "outer",
-            "inner": "inner",
-            "conv1": "conv_1",
-            "conv2": "cutter_1",
-            "conv3": "conv_2"
-        }
-
-        self.lbl_status.setText("Auto loading files...")
-        loaded_list = []
-        all_csvs = list(DEFAULT_CSV_DIR.glob("*.csv"))
-        if not all_csvs:
-            QtWidgets.QMessageBox.warning(self, "警告", "输出目录下没有找到任何 CSV 文件。")
+        cfg = self.current_scenario_config
+        if not cfg:
+            QtWidgets.QMessageBox.warning(self, "警告", "请先在上方下拉框选择并加载一个 Scenario (JSON)。")
             return
 
-        def find_file(keyword):
+        self.lbl_status.setText("Auto matching files by JSON IDs...")
+        loaded_list = []
+        all_csvs = list(DEFAULT_CSV_DIR.glob("*.csv"))
+
+        if not all_csvs:
+            QtWidgets.QMessageBox.warning(self, "警告", "输出目录下没有找到任何 CSV 文件。\n请先运行仿真。")
+            return
+
+        def find_file_by_id(target_id):
+            if not target_id: return None
+            t = target_id.lower()
             for p in all_csvs:
-                if keyword in p.name.lower():
+                if t in p.name.lower():
                     return p
             return None
 
-        # 1. Outer
-        f_outer = find_file(TARGET_RULES["outer"])
-        if f_outer:
-            self._execute_load_outer(f_outer)
-            loaded_list.append(f"✅ Outer: {f_outer.name}")
+        # --- 1. 加载 Outer Rack ---
+        outer_list = cfg.get("outer_rack", [])
+        if outer_list:
+            oid = outer_list[0].get("id")
+            f_path = find_file_by_id(oid)
+            if f_path:
+                self._execute_load_outer(f_path)
+                self.data_tabs.setTabText(0, oid)
+                loaded_list.append(f"✅ Outer ({oid}): {f_path.name}")
+            else:
+                loaded_list.append(f"❌ Missing Outer: {oid}")
 
-        # 2. Inner
-        f_inner = find_file(TARGET_RULES["inner"]) or find_file("rotating")
-        if f_inner:
-            self._execute_load_inner(f_inner)
-            loaded_list.append(f"✅ Inner: {f_inner.name}")
+        # --- 2. 加载 Inner Rack ---
+        inner_list = cfg.get("inner_rack", [])
+        if inner_list:
+            iid = inner_list[0].get("id")
+            f_path = find_file_by_id(iid)
+            if f_path:
+                self._execute_load_inner(f_path)
+                self.data_tabs.setTabText(1, iid)
+                loaded_list.append(f"✅ Inner ({iid}): {f_path.name}")
+            else:
+                loaded_list.append(f"❌ Missing Inner: {iid}")
 
-        # 3. Conv 1
-        f_c1 = find_file(TARGET_RULES["conv1"])
-        if f_c1:
-            self._execute_load_conv(f_c1, "conv_1", self.model_c1, self.view_c1,
-                                    lambda df, fr, tm, n: setattr(self, 'conv1_frames', fr) or
-                                                          setattr(self, 'conv1_times', tm) or
-                                                          self.phys_panel.conv1_widget.set_total_slots(n))
-            loaded_list.append(f"✅ Conv 1: {f_c1.name}")
+        # --- 3. 加载 Conveyors ---
+        conv_configs = cfg.get("conveyors", [])
 
-        # 4. Conv 2 (Cutter)
-        f_c2 = find_file(TARGET_RULES["conv2"])
-        if f_c2:
-            self._execute_load_conv(f_c2, "cutter_1", self.model_c2, self.view_c2,
-                                    lambda df, fr, tm, n: setattr(self, 'conv2_frames', fr) or
-                                                          setattr(self, 'conv2_times', tm) or
-                                                          self.phys_panel.conv2_widget.set_total_slots(n))
-            loaded_list.append(f"✅ Conv 2: {f_c2.name}")
+        # 定义 App 里的 3 个槽位 (Model, View, DataContainer, Widget, TabIndex)
+        app_slots = [
+            (self.model_c1, self.view_c1, 'conv1_frames', 'conv1_times', self.phys_panel.conv1_widget, 2),
+            (self.model_c2, self.view_c2, 'conv2_frames', 'conv2_times', self.phys_panel.conv2_widget, 3),
+            (self.model_c3, self.view_c3, 'conv3_frames', 'conv3_times', self.phys_panel.conv3_widget, 4),
+        ]
 
-        # 5. Conv 3
-        f_c3 = find_file(TARGET_RULES["conv3"])
-        if f_c3:
-            self._execute_load_conv(f_c3, "conv_2", self.model_c3, self.view_c3,
-                                    lambda df, fr, tm, n: setattr(self, 'conv3_frames', fr) or
-                                                          setattr(self, 'conv3_times', tm) or
-                                                          self.phys_panel.conv3_widget.set_total_slots(n))
-            loaded_list.append(f"✅ Conv 3: {f_c3.name}")
+        for i, c_cfg in enumerate(conv_configs):
+            if i >= len(app_slots): break
 
+            cid = c_cfg.get("id")
+            f_path = find_file_by_id(cid)
+
+            model, view, frame_attr, time_attr, _, tab_idx = app_slots[i]
+            real_widget = self.phys_panel.devices.get(cid)
+
+            if f_path and real_widget:
+                try:
+                    # 注意：这里传入真实的 cid
+                    df, frames, times, n = load_conveyor_frames(f_path, cid)
+                    model.set_df(df)
+                    view.resizeColumnsToContents()
+
+                    setattr(self, frame_attr, frames)
+                    setattr(self, time_attr, times)
+                    real_widget.set_total_slots(n)
+
+                    if i == 0: self.phys_panel.conv1_widget = real_widget
+                    if i == 1: self.phys_panel.conv2_widget = real_widget
+                    if i == 2: self.phys_panel.conv3_widget = real_widget
+
+                    self.data_tabs.setTabText(tab_idx, cid)
+                    loaded_list.append(f"✅ Conv #{i + 1} ({cid}): {f_path.name}")
+                except Exception as e:
+                    print(e)
+                    loaded_list.append(f"⚠️ Error loading {cid}: {e}")
+            else:
+                if not f_path:
+                    loaded_list.append(f"❌ Missing CSV for: {cid}")
+                if not real_widget:
+                    loaded_list.append(f"❌ UI Widget not found for: {cid}")
+
+        # 完成
         self.on_reset()
-        if loaded_list:
-            msg = "已自动加载以下文件：\n\n" + "\n".join(loaded_list)
-            self.lbl_status.setText(f"Auto Load: {len(loaded_list)} files ready.")
-            QtWidgets.QMessageBox.information(self, "自动加载完成", msg)
-        else:
-            self.lbl_status.setText("Auto Load: No matching files.")
-            QtWidgets.QMessageBox.warning(self, "加载失败",
-                                          f"在 {DEFAULT_CSV_DIR.name} 中未找到匹配文件。")
+        QtCore.QTimer.singleShot(100, lambda: self.phys_panel.update())
 
-    # --- 辅助加载函数 ---
+        msg = "自动加载报告：\n\n" + "\n".join(loaded_list)
+        if "❌" in msg:
+            QtWidgets.QMessageBox.warning(self, "加载完成 (有缺失)", msg)
+        else:
+            QtWidgets.QMessageBox.information(self, "加载成功", msg)
+            self.lbl_status.setText(f"Auto Load: Match by ID success.")
+
+    # --- 辅助加载函数 (保持不变) ---
     def _get_file_path(self, title):
         p, _ = QtWidgets.QFileDialog.getOpenFileName(self, title, str(DEFAULT_CSV_DIR), "CSV (*.csv)")
         return Path(p) if p else None
 
     def on_load_outer(self):
         p = self._get_file_path("Load Outer")
-        if p: self._execute_load_outer(p)
+        if p and self.phys_panel.outer_widget: self._execute_load_outer(p)
 
     def _execute_load_outer(self, path: Path):
         try:
@@ -676,14 +750,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self.on_reset()
             if self.outer_frames:
                 self.phys_panel.outer_widget.set_total_slots(self.outer_frames[0].total)
-                QtCore.QTimer.singleShot(50, lambda: self.phys_panel.resizeEvent(None))
+                QtCore.QTimer.singleShot(50, lambda: self.phys_panel.update())
             self.lbl_status.setText(f"Loaded: Outer Rack")
         except Exception as e:
             print(f"Error loading Outer {path}: {e}")
 
     def on_load_inner(self):
         p = self._get_file_path("Load Inner")
-        if p: self._execute_load_inner(p)
+        if p and self.phys_panel.inner_widget: self._execute_load_inner(p)
 
     def _execute_load_inner(self, path: Path):
         try:
@@ -699,24 +773,27 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def on_load_conv1(self):
         p = self._get_file_path("Load Conveyor 1")
-        if p: self._execute_load_conv(p, "conv_1", self.model_c1, self.view_c1,
-                                      lambda df, fr, tm, n: setattr(self, 'conv1_frames', fr) or
-                                                            setattr(self, 'conv1_times', tm) or
-                                                            self.phys_panel.conv1_widget.set_total_slots(n))
+        if p and self.phys_panel.conv1_widget:
+            self._execute_load_conv(p, "conv_1", self.model_c1, self.view_c1,
+                                    lambda df, fr, tm, n: setattr(self, 'conv1_frames', fr) or
+                                                          setattr(self, 'conv1_times', tm) or
+                                                          self.phys_panel.conv1_widget.set_total_slots(n))
 
     def on_load_conv2(self):
         p = self._get_file_path("Load Conveyor 2")
-        if p: self._execute_load_conv(p, "cutter_1", self.model_c2, self.view_c2,
-                                      lambda df, fr, tm, n: setattr(self, 'conv2_frames', fr) or
-                                                            setattr(self, 'conv2_times', tm) or
-                                                            self.phys_panel.conv2_widget.set_total_slots(n))
+        if p and self.phys_panel.conv2_widget:
+            self._execute_load_conv(p, "cutter_1", self.model_c2, self.view_c2,
+                                    lambda df, fr, tm, n: setattr(self, 'conv2_frames', fr) or
+                                                          setattr(self, 'conv2_times', tm) or
+                                                          self.phys_panel.conv2_widget.set_total_slots(n))
 
     def on_load_conv3(self):
         p = self._get_file_path("Load Conveyor 3")
-        if p: self._execute_load_conv(p, "conv_2", self.model_c3, self.view_c3,
-                                      lambda df, fr, tm, n: setattr(self, 'conv3_frames', fr) or
-                                                            setattr(self, 'conv3_times', tm) or
-                                                            self.phys_panel.conv3_widget.set_total_slots(n))
+        if p and self.phys_panel.conv3_widget:
+            self._execute_load_conv(p, "conv_2", self.model_c3, self.view_c3,
+                                    lambda df, fr, tm, n: setattr(self, 'conv3_frames', fr) or
+                                                          setattr(self, 'conv3_times', tm) or
+                                                          self.phys_panel.conv3_widget.set_total_slots(n))
 
     def _execute_load_conv(self, path: Path, name_in_csv, model, view, setter_cb):
         try:
@@ -724,7 +801,7 @@ class MainWindow(QtWidgets.QMainWindow):
             model.set_df(df)
             view.resizeColumnsToContents()
             setter_cb(df, frames, times, n)
-            QtCore.QTimer.singleShot(50, lambda: self.phys_panel.resizeEvent(None))
+            QtCore.QTimer.singleShot(50, lambda: self.phys_panel.update())
             self._render_scene(logic_step=False)
             current_text = self.lbl_status.text()
             if "Auto" not in current_text:
@@ -748,9 +825,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.acc_ms = 0.0
         self._prev_upper = None
         self.frame_slider.setValue(0)
-        self.phys_panel.conv1_widget.clear()
-        self.phys_panel.conv2_widget.clear()
-        self.phys_panel.conv3_widget.clear()
+        if self.phys_panel.conv1_widget: self.phys_panel.conv1_widget.clear()
+        if self.phys_panel.conv2_widget: self.phys_panel.conv2_widget.clear()
+        if self.phys_panel.conv3_widget: self.phys_panel.conv3_widget.clear()
         self._render_scene(logic_step=False)
 
     def on_step(self):
@@ -766,7 +843,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._render_scene(logic_step=False)
 
     def _tick(self):
-        self.phys_panel.outer_widget.tick_anim()
+        if self.phys_panel.outer_widget: self.phys_panel.outer_widget.tick_anim()
         if not self.playing or not self.outer_frames:
             return
         dt = self.clock.restart()
@@ -795,19 +872,30 @@ class MainWindow(QtWidgets.QMainWindow):
             cur_time = f_curr.t + (f_next.t - f_curr.t) * alpha
         else:
             cur_time = f_curr.t
+
         self.lbl_time.setText(f"t={cur_time:.2f}")
-        if logic_step:
-            if self._prev_upper is not None and f_curr.upper < self._prev_upper:
-                self.phys_panel.outer_widget.transfer_one_from_right()
-            self._prev_upper = f_curr.upper
-        self.phys_panel.outer_widget.set_state(f_curr.upper, f_curr.lower)
-        if self.inner_frames: self.phys_panel.inner_widget.set_time(cur_time)
-        fr1 = pick_conveyor_frame(self.conv1_frames, self.conv1_times, cur_time)
-        if fr1: self.phys_panel.conv1_widget.set_cells(fr1.cells)
-        fr2 = pick_conveyor_frame(self.conv2_frames, self.conv2_times, cur_time)
-        if fr2: self.phys_panel.conv2_widget.set_cells(fr2.cells)
-        fr3 = pick_conveyor_frame(self.conv3_frames, self.conv3_times, cur_time)
-        if fr3: self.phys_panel.conv3_widget.set_cells(fr3.cells)
+
+        if self.phys_panel.outer_widget:
+            if logic_step:
+                if self._prev_upper is not None and f_curr.upper < self._prev_upper:
+                    self.phys_panel.outer_widget.transfer_one_from_right()
+                self._prev_upper = f_curr.upper
+            self.phys_panel.outer_widget.set_state(f_curr.upper, f_curr.lower)
+
+        if self.inner_frames and self.phys_panel.inner_widget:
+            self.phys_panel.inner_widget.set_time(cur_time)
+
+        if self.phys_panel.conv1_widget:
+            fr1 = pick_conveyor_frame(self.conv1_frames, self.conv1_times, cur_time)
+            if fr1: self.phys_panel.conv1_widget.set_cells(fr1.cells)
+
+        if self.phys_panel.conv2_widget:
+            fr2 = pick_conveyor_frame(self.conv2_frames, self.conv2_times, cur_time)
+            if fr2: self.phys_panel.conv2_widget.set_cells(fr2.cells)
+
+        if self.phys_panel.conv3_widget:
+            fr3 = pick_conveyor_frame(self.conv3_frames, self.conv3_times, cur_time)
+            if fr3: self.phys_panel.conv3_widget.set_cells(fr3.cells)
 
     def _build_data_tab(self):
         w = QtWidgets.QWidget();
@@ -843,6 +931,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
