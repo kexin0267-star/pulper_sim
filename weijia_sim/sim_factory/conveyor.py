@@ -111,6 +111,10 @@ class Conveyor(PutGetDevice):
         it: Item | None = self._peek_discharge()
         if it is None:
             return False
+
+        if self.end_device is not None and not self.end_device.is_working(self.env.now):
+            return False
+
         ready_at = it.payload.get("ready_at", None)
         result = (ready_at is None) or (self.env.now - ready_at) > zero_tolerance
         log(f'[{self.env.now:0f}] Conveyor {self.id} can_get={result}')
@@ -127,7 +131,7 @@ class Conveyor(PutGetDevice):
     def put(self, item: Item):
         assert self.can_put()
         now = float(self.env.now)
-
+        log(f'[{self.env.now:0f}] Conveyor {self.id} put | item={item.id}')
         # ✅ 新到货：本 tick 不允许被 advance 推走
         item.payload["entered_pickup_at"] = now
         item.payload["move_ready_at"] = now + handshake_tolerance
@@ -141,7 +145,7 @@ class Conveyor(PutGetDevice):
             return False
 
         item = self.get()
-
+        assert item is not None
         # push 到下游
         self.downstream.put(item)
 

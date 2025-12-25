@@ -3,6 +3,8 @@ from __future__ import annotations
 import simpy
 from typing import Optional, Dict
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
+from weijia_sim.common.break_utils import merge_break_windows
+from weijia_sim.common.data_config import BreakWindow
 from weijia_sim.sim_factory.end_device import KnifeEnd
 from weijia_sim.sim_factory.rotating_rack import RotatingRack
 from weijia_sim.sim_factory.conveyor import Conveyor
@@ -43,6 +45,11 @@ class SimManager:
             cfg=monitor_cfg,
             log_fn=self.log,
         )
+
+        self.run_id = manager_cfg.run_id
+        if self.run_id and scenario_cfg.break_events is not None:
+            if self.run_id not in scenario_cfg.break_events:
+                raise KeyError(f"run_id not found in break_events: {self.run_id}")
 
         # ============================================================
         # 1) 初始化多个 OuterRack
@@ -112,7 +119,7 @@ class SimManager:
 
             if ed_cfg.type == "KnifeEnd":
                 # 如果 KnifeEnd 还有其他参数，可通过 params 扩展（这里先不强行注入）
-                ed = KnifeEnd(end_device_cfg=ed_cfg, instance=target)
+                ed = KnifeEnd(cfg=ed_cfg, instance=target)
             else:
                 raise ValueError(f"Unknown end_device type: {ed_cfg.type}")
             target.set_end_device(ed, port=hook_port)
@@ -139,6 +146,8 @@ class SimManager:
 
         for link in scenario_cfg.links:
             self._bind_link(link)
+
+        self._apply_effective_breaks()
 
 
         # ============================================================
@@ -214,6 +223,46 @@ class SimManager:
             f"{link.from_id}.{link.from_port} -> {link.to_id}.{link.to_port}"
         )
 
+    def _apply_effective_breaks(self) -> None:
+        """
+        Apply effective break windows to all devices for this run_id:
+            effective = planned(cfg.break_windows) + run(scenario.break_events[run_id][device_id])
+
+        Must be called BEFORE starting any device processes (start_making/setup).
+        """
+        if self.run_id is None:
+            return
+        if self.scenario_cfg.break_events is None:
+            return
+
+        run_map = self.scenario_cfg.break_events.get(self.run_id, {}) or {}
+
+        for dev_id, dev in self.device_registry.all().items():
+            # planned windows from cfg (most devices)
+            planned = []
+            cfg = getattr(dev, "cfg", None)
+            if cfg is not None and hasattr(cfg, "break_windows"):
+                planned = list(cfg.break_windows or [])
+
+            # planned windows from end_device_cfg (KnifeEnd etc.)
+            ed_cfg = getattr(dev, "end_device_cfg", None)
+            if ed_cfg is not None and hasattr(ed_cfg, "break_windows"):
+                planned = list(ed_cfg.break_windows or [])
+
+            run_wins = list(run_map.get(dev_id, []) or [])
+
+            if not planned and not run_wins:
+                continue
+
+            effective = merge_break_windows(planned, run_wins)
+
+            # Preferred: a public setter on the device
+            if hasattr(dev, "set_break_windows"):
+                dev.set_break_windows(effective)
+            else:
+                raise ValueError('Device does not support setting break windows: {dev_id}')
+
+
     def run(self, until: Optional[float] = None):
         t = until if until is not None else self.manager_cfg.until
         self.env.run(until=t)
@@ -234,6 +283,7 @@ if __name__ == "__main__":
         ),
         manager_cfg=SimManagerConfig(
             until=30,
+            run_id='r001',
         ),
     )
 

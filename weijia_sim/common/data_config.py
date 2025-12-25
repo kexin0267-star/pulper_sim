@@ -1,15 +1,18 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import List, Dict, TypeVar, Generic, Any, Optional, TypedDict
+from typing import List, Dict, TypeVar, Generic, Any, Optional, TypedDict, TypeAlias
 
 
 class BreakWindow(TypedDict):
     start: float
     end: float
 
+PlannedBreakWindow: TypeAlias = BreakWindow
+RunBreakWindow: TypeAlias = BreakWindow
+
 @dataclass(kw_only=True)
 class BreakableCfgMixin:
-    break_windows: List[BreakWindow] = field(default_factory=list)
+    break_windows: List[PlannedBreakWindow] = field(default_factory=list)
 
 @dataclass
 class FolderMachineConfig(BreakableCfgMixin):
@@ -59,7 +62,7 @@ class SimMonitorConfig:
 @dataclass(frozen=True)
 class SimManagerConfig:
     until: float = 100.0
-
+    run_id: str | None = None
 
 @dataclass
 class RackToConveyorDropConfig:

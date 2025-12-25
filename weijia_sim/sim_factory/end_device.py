@@ -1,15 +1,16 @@
 from typing import Any
-from weijia_sim.common.data_config import Item, EndDeviceConfig
+from weijia_sim.common.data_config import Item, EndDeviceConfig, BreakWindow
 from weijia_sim.sim_factory.break_gate import BreakGate
 
 
 class EndDevice:
     """Base class: what happens when item reaches the last slot?"""
 
-    def __init__(self,  end_device_cfg: EndDeviceConfig):
-        self.id = end_device_cfg.id
+    def __init__(self, cfg: EndDeviceConfig):
+        self.id = cfg.id
+        self.cfg= cfg
         self.enabled = True  # 默认开启
-        self._gate = BreakGate(end_device_cfg.break_windows)
+        self._gate = BreakGate(cfg.break_windows)
 
     def turn_on(self):
         self.enabled = True
@@ -30,6 +31,9 @@ class EndDevice:
             - None: 表示 item 不应被 discharge，应该继续留在槽位
         """
         return item
+
+    def set_break_windows(self, windows: list[BreakWindow]) -> None:
+        self._gate.set_windows(windows)
 
     def snapshot(self) -> dict:
         """
@@ -66,9 +70,9 @@ class EndDevice:
 
 
 class KnifeEnd(EndDevice):
-    def __init__(self, end_device_cfg: EndDeviceConfig, instance: Any):
-        super().__init__(end_device_cfg=end_device_cfg)
-        self.action_str = end_device_cfg.params.get('action')
+    def __init__(self, cfg: EndDeviceConfig, instance: Any):
+        super().__init__(cfg=cfg)
+        self.action_str = cfg.params.get('action')
         self.instance = instance
 
     def on_arrival(self, item: Item, now: float):

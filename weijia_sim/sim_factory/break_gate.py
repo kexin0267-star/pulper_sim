@@ -23,3 +23,6 @@ class BreakGate:
             if w["start"] <= now < w["end"]:
                 return float(w["end"])
         return None
+
+    def set_windows(self, windows: List[BreakWindow]) -> None:
+        self.break_windows = windows or []

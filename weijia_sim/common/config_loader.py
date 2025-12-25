@@ -1,8 +1,8 @@
 import json
 import os
 from dataclasses import field, dataclass
-from typing import Any, Dict, List
-
+from typing import Any, Dict, List, Optional
+from weijia_sim.common.break_source_loader import RunBreakWindow,load_break_source_csv
 from weijia_sim.common.data_config import (
     OuterRackConfig,
     RotatingRackCfg,
@@ -35,6 +35,8 @@ class ScenarioConfig:
     rack_to_conveyor_drops: List[RackToConveyorDropConfig] = field(default_factory=list)
     end_devices: List[EndDeviceConfig] = field(default_factory=list)
     links: List[LinkConfig] = field(default_factory=list)
+    break_source_file: Optional[str] = None
+    break_events: dict[str, dict[str, list[RunBreakWindow]]] | None = None
 
 
 def _as_dict(v: Any) -> dict[str, Any]:
@@ -122,9 +124,20 @@ def load_scenario(name: str) -> ScenarioConfig:
     # --- end_devices (list) ---
     end_devices_raw = root.get("end_devices") or []
     end_devices = [EndDeviceConfig(**_as_dict(x)) for x in end_devices_raw]
+
     # --- links (list) ---
     links_raw: List[Dict[str, Any]] = list(root.get("links", []) or [])
     links = [LinkConfig(**_as_dict(d)) for d in links_raw]
+
+    # --- event_sources / break source file ---
+    event_sources = _as_dict(root.get("event_sources"))
+    break_src = _as_dict(event_sources.get("break"))
+    break_source_file = break_src.get("file")
+    break_events = None
+    if break_source_file is not None:
+        break_source_file = str(break_source_file)
+        csv_path = os.path.join(INPUT_DIR, break_source_file)
+        break_events = load_break_source_csv(csv_path)
 
     # --- build ScenarioConfig (only lists, no single cfgs) ---
     cfg = ScenarioConfig(
@@ -137,6 +150,8 @@ def load_scenario(name: str) -> ScenarioConfig:
         rack_to_conveyor_drops=rack_to_conveyor_drops,
         end_devices=end_devices,
         links=links,
+        break_source_file=break_source_file,
+        break_events=break_events,
     )
 
     return cfg
@@ -151,4 +166,4 @@ if __name__ == "__main__":
     print("Rack to Conveyor Drops:", scenario.rack_to_conveyor_drops)
     print("Conveyors:", scenario.conveyors)
     print("End Devices:", scenario.end_devices)
-    print("Links:", scenario.links)   # 👈 新增
+    print("Links:", scenario.links)

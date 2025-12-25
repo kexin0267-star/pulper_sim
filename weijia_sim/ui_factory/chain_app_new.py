@@ -34,14 +34,14 @@ from weijia_sim.ui_factory.AII_qt import (
 WEIJIA_BASE_DIR = Path(__file__).parent.parent.parent
 
 # 1. 输出目录 (CSV)
-DEFAULT_CSV_DIR = WEIJIA_BASE_DIR / r"C:\Users\msr\Desktop\working_Codex\pulper_sim_new\weijia_sim\output"
+DEFAULT_CSV_DIR = WEIJIA_BASE_DIR / r"D:\pulper_sim_new\weijia_sim\output"
 if not DEFAULT_CSV_DIR.exists():
     DEFAULT_CSV_DIR = Path.cwd() / "output"
     if not DEFAULT_CSV_DIR.exists():
         DEFAULT_CSV_DIR = Path.cwd()
 
 # 2. 输入目录 (JSON Scenarios)
-INPUT_DIR = WEIJIA_BASE_DIR / r"C:\Users\msr\Desktop\working_Codex\pulper_sim_new\weijia_sim\input"
+INPUT_DIR = WEIJIA_BASE_DIR / r"D:\pulper_sim_new\weijia_sim\input"
 if not INPUT_DIR.exists():
     INPUT_DIR = Path.cwd() / "input"
 
