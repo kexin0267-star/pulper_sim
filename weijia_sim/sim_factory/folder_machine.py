@@ -52,7 +52,7 @@ class FolderMachine:
 
     def _make_paper(self, i: int) -> Item:
         return Item(
-            id=f"paper_roll_{i}",
+            id=f"p_roll_{i}",
             payload={
                 "created_at": float(self.env.now),
             }
