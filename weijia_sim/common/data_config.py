@@ -16,23 +16,23 @@ class BreakableCfgMixin:
 
 @dataclass
 class FolderMachineConfig(BreakableCfgMixin):
-    interval: float          # 每隔多少秒投一条纸
-    id: str = "folder"
-    start_index: int = 0           # paper_in_{i} 的起始编号
-    target_rack_id:str = ''
+    interval: float # 每隔多少秒投一条纸
+    id: str
+    start_index: int # 初始纸条编号
+    target_rack_id:str
 
 
 @dataclass
 class OuterRackConfig(BreakableCfgMixin):
-    id: str = ''
-    total_slots: int = 10
+    id: str
+    total_slots: int
 
     # 上链条有效存储区间（折叠空间）
-    upper_min: int = 5
-    upper_cap: int = 8
+    upper_min: int
+    upper_cap: int
 
     # 初始上链条纸条数（必须在 [upper_min, upper_max]）
-    init_upper: int = 6  # 你 demo 是 10/5/8，建议默认别写 150
+    init_upper: int
 
 
 
@@ -119,25 +119,6 @@ class EndDeviceConfig(BreakableCfgMixin):
     conveyor_id: str | None = None
     params: dict[str, Any] = field(default_factory=dict)
     hook_device_id: str | None = None
-
-
-
-@dataclass(slots=True)
-class CuttingMachineConfig(BreakableCfgMixin):
-    """
-    Extremely simple cutting machine config.
-
-    Semantics:
-    - Each incoming roll segment (slot) will produce
-      exactly ONE small roll
-    - Production is rate-limited by cut_interval
-    """
-    id: str
-    # seconds per small roll output
-    cut_interval: float
-
-    # extension hook
-    params: Dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class LinkConfig:
