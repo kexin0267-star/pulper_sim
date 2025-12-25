@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Protocol, Callable
 
@@ -28,6 +29,21 @@ class SimMonitor:
 
     proc: Optional[simpy.Process] = None
     _running: bool = True
+
+    def _clear_output_dir(self, out_dir: str) -> None:
+        """Delete all files/subdirs under out_dir to avoid stale monitor outputs."""
+        if not os.path.exists(out_dir):
+            return
+        for name in os.listdir(out_dir):
+            path = os.path.join(out_dir, name)
+            try:
+                if os.path.isfile(path) or os.path.islink(path):
+                    os.remove(path)
+                elif os.path.isdir(path):
+                    shutil.rmtree(path, ignore_errors=True)
+            except OSError:
+                # Best-effort cleanup; keep going even if a file is locked
+                continue
 
     def add_target(self, name: str, obj: Snapshotable) -> None:
         self.targets[name] = obj
@@ -68,6 +84,7 @@ class SimMonitor:
         """
         out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
         os.makedirs(out_dir, exist_ok=True)
+        self._clear_output_dir(out_dir)
 
         # 单 target 输出
         if target is not None:
@@ -105,6 +122,7 @@ class SimMonitor:
 
         out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
         os.makedirs(out_dir, exist_ok=True)
+        self._clear_output_dir(out_dir)
 
         paths: dict[str, str] = {}
 
