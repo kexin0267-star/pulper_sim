@@ -283,7 +283,7 @@ if __name__ == "__main__":
         ),
         manager_cfg=SimManagerConfig(
             until=30,
-            run_id='r001',
+            run_id='',
         ),
     )
 

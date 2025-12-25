@@ -2,7 +2,7 @@
   "outer_rack": [
     { "id": "outer_1",
       "total_slots": 10,
-      "init_upper": 2,
+      "init_upper": 3,
       "upper_cap": 8,
       "upper_min": 1
     }
@@ -10,7 +10,7 @@
 
   "inner_rack": [
     { "id": "inner_1",
-      "total_slots": 5,
+      "total_slots": 19,
       "rotate_interval": 1.0,
       "params": {
         "roll_length_slots": 5
@@ -19,7 +19,7 @@
   ],
 
     "conveyors": [
-    { "id": "conv_1", "n_slots": 10, "interval": 1.0 },
+    { "id": "conv_1", "n_slots": 10, "interval": 0.2 },
     { "id": "cutter_1", "n_slots": 5, "interval": 1.0 },
     { "id": "conv_2", "n_slots": 10, "interval": 0.5 }
   ],
@@ -54,7 +54,7 @@
       "to_id": "inner_1",
       "to_port": "upstream",
       "params": {
-        "pickup_position": 4
+        "pickup_position": 16
       }
     },
     {
@@ -64,7 +64,7 @@
       "to_port": "upstream",
       "params": {
         "conv_start_slot": 0,
-        "rack_drop_pos": 3
+        "rack_drop_pos": 9
       }
     },
     {
@@ -79,5 +79,11 @@
       "to_id": "conv_2",
       "to_port": "upstream"
     }
-  ]
+  ],
+
+    "event_sources": {
+    "break": {
+      "file": "break_events.csv"
+    }
+  }
 }
