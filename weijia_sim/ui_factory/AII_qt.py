@@ -1,5 +1,5 @@
+# AII_qt.py  V2.5
 
-# AII_qt.py (V1.9 - 支持传送带多级垂直级联)
 from __future__ import annotations
 import math
 import bisect
@@ -100,17 +100,27 @@ class BaseDeviceWidget(QWidget):
 
 
 class RackSlotsWidget(BaseDeviceWidget):
+    """
+    外循环组件：
+    - 包含 Upper/Lower 轨道
+    - [新增] 红绿灯 (Stall Light)
+    """
+
     def __init__(self, dev_id: str, total_slots: int = 10, parent=None):
         super().__init__(dev_id, parent)
         self.total_slots = max(1, int(total_slots))
         self.upper_level = 0
         self.lower_level = 0
+
+        # [新增] 阻塞状态 flag
+        self.is_stalled = False
+
         self.margin_x = 30
         self.margin_y = 15
         self.text_width = 40
         self.radius = 8
         self.gap = 8
-        self.row_gap = 35
+        self.row_gap = 40  # 稍微增加一点间距给红绿灯
         self.update_geometry_size()
 
     def update_geometry_size(self):
@@ -139,6 +149,12 @@ class RackSlotsWidget(BaseDeviceWidget):
         self.lower_level = lower
         self.update()
 
+    # [新增] 设置红绿灯状态方法
+    def set_stall_status(self, is_stalled: bool):
+        if self.is_stalled != is_stalled:
+            self.is_stalled = is_stalled
+            self.update()
+
     def tick_anim(self):
         pass
 
@@ -150,16 +166,48 @@ class RackSlotsWidget(BaseDeviceWidget):
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             self.paint_id(p)
+
             y_up = self.margin_y + self.radius
             y_low = y_up + 2 * self.radius + self.row_gap
+
+            # 1. 绘制轨道
             self._draw_lane(p, y_up, "Upper", self.upper_level)
             self._draw_lane(p, y_low, "Lower", self.lower_level)
+
+            # 2. [新增] 绘制中间的红绿灯
+            self._draw_traffic_light(p, y_up, y_low)
+
             p.end()
         except Exception:
             traceback.print_exc()
 
+    def _draw_traffic_light(self, p: QPainter, y_top, y_bottom):
+        """在上下轨道中间绘制红绿灯"""
+        center_y = (y_top + y_bottom) / 2 + self.radius
+        center_x = self.margin_x + self.text_width / 2  # 放在文字标签列的中间
+
+        light_radius = 6
+
+        # 绘制灯体背景
+        p.setPen(Qt.PenStyle.NoPen)
+        color = QColor("#F44336") if self.is_stalled else QColor("#4CAF50")  # 红/绿
+        p.setBrush(color)
+        p.drawEllipse(QPointF(center_x, center_y), float(light_radius), float(light_radius))
+
+        # 绘制发光效果 (简单的同心圆)
+        p.setBrush(QColor(255, 255, 255, 100))
+        p.drawEllipse(QPointF(center_x - 2, center_y - 2), 2.0, 2.0)
+
+        # 绘制文字
+        p.setPen(color)
+        p.setFont(QFont("Arial", 7, QFont.Weight.Bold))
+        text = "STOP" if self.is_stalled else "GO"
+        p.drawText(QRectF(center_x + 10, center_y - 10, 40, 20),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
+
     def _draw_lane(self, p, y, label, count):
         p.setPen(Qt.GlobalColor.black)
+        p.setFont(QFont("Arial", 8))
         p.drawText(QRectF(0, y - 15, self.text_width + self.margin_x, 30),
                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, label)
         step_x = 2 * self.radius + self.gap
@@ -623,3 +671,6 @@ class PhysicalPanel(QWidget):
             p.drawPolygon(QPolygonF([end, p1, p2]))
         except Exception:
             pass
+
+
+
