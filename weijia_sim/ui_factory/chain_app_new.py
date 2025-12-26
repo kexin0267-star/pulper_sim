@@ -1,32 +1,15 @@
-# chain_app_new.py  V2.5
-
+# chain_app_new.py  V2.5 (Main)
+# 基础配置与依赖层 + UI 组织层 + 播放渲染层（主文件）
 from __future__ import annotations
-import io
 import sys
-import bisect
-import ast
 import glob
 import json
-from contextlib import redirect_stdout
 from pathlib import Path
-from typing import List, Tuple, Dict, Optional, Any
-from dataclasses import dataclass
-
+from typing import List, Dict, Any
 import pandas as pd
 from PyQt6 import QtCore, QtWidgets
-from PyQt6.QtGui import QFont
 
-
-# 引入你的仿真组件
-try:
-    from weijia_sim.common.config_loader import load_scenario
-    from weijia_sim.common.data_config import SimMonitorConfig, SimManagerConfig
-    from weijia_sim.sim_factory.logger import get_logger
-    from weijia_sim.sim_factory.sim_manager import SimManager
-except ImportError:
-    print("⚠️ Warning: weijia_sim module not found. Simulation run might fail, but UI will open.")
-
-# 引入配置驱动版 PhysicalPanel（AII_qt.py 同目录）
+# --- AII_qt（物理面板/内循环帧/传送带 cell 类型）---
 from AII_qt import (
     PhysicalPanel,
     Frame,
@@ -34,8 +17,20 @@ from AII_qt import (
     ConveyorCellState,
 )
 
+#--调用的组件文件（数据解析/表格/仿真worker/json编辑）--
+from chain_app_components import (
+    OuterFrame,
+    load_outer_frames,
+    ConveyorFrame,
+    load_conveyor_frames,
+    pick_conveyor_frame,
+    DataFrameModel,
+    SimulationWorker,
+    JsonEditorPage,
+)
+
 # ==========================================
-# [配置] 路径配置
+# [配置] 路径配置（基础配置与依赖层）
 # ==========================================
 WEIJIA_BASE_DIR = Path(__file__).parent.parent.parent
 
@@ -51,402 +46,34 @@ if not INPUT_DIR.exists():
 
 
 # =========================
-# 数据加载 (Outer)
-# =========================
-@dataclass
-class OuterFrame:
-    t: float
-    upper: int
-    lower: int
-    total: int
-    stall: bool
-
-
-def load_outer_frames(csv_path: Path) -> Tuple[pd.DataFrame, List[OuterFrame]]:
-    if not csv_path or not csv_path.exists():
-        return pd.DataFrame(), []
-
-    df = pd.read_csv(csv_path)
-    if df is None or len(df) == 0:
-        return pd.DataFrame(), []
-
-    d = df.copy()
-
-    col_map = {
-        "upper_level": ["upper"],
-        "lower_level": ["lower"],
-        "total_slots": ["total"],
-        "sim_time": ["time", "ts", "timestamp"],
-        "stall_status": ["stall", "is_stalled", "blocked", "outer_1_stall"],
-    }
-    for k, v_list in col_map.items():
-        if k not in d.columns:
-            for v in v_list:
-                found = next((c for c in d.columns if v.lower() in c.lower()), None)
-                if found:
-                    d.rename(columns={found: k}, inplace=True)
-                    break
-
-    if "sim_time" not in d.columns:
-        d["sim_time"] = range(len(d))
-    if "total_slots" not in d.columns:
-        d["total_slots"] = 10
-
-    if "stall_status" not in d.columns:
-        d["stall_status"] = False
-    else:
-        d["stall_status"] = d["stall_status"].apply(lambda x: str(x).lower() in ["true", "1", "yes", "t"])
-
-    d["upper_level"] = pd.to_numeric(d.get("upper_level", 0), errors="coerce").fillna(0).astype(int)
-    d["lower_level"] = pd.to_numeric(d.get("lower_level", 0), errors="coerce").fillna(0).astype(int)
-    d.sort_values("sim_time", inplace=True)
-
-    frames = [
-        OuterFrame(
-            float(r["sim_time"]),
-            int(r["upper_level"]),
-            int(r["lower_level"]),
-            int(r["total_slots"]),
-            bool(r["stall_status"]),
-        )
-        for _, r in d.iterrows()
-    ]
-    return d, frames
-
-
-# =========================
-# Conveyor 数据结构/加载
-# =========================
-@dataclass
-class ConveyorFrame:
-    t: float
-    cells: List[ConveyorCellState]
-
-
-def _parse_group_id(item: str, payload_str: str) -> str:
-    s = (payload_str or "").strip()
-    if s and s.lower() != "nan":
-        try:
-            d = ast.literal_eval(s)
-            if isinstance(d, dict) and d.get("parent_roll"):
-                return str(d["parent_roll"])
-        except Exception:
-            pass
-
-    it = (item or "").strip()
-    if "_cut" in it:
-        return it
-    if "_seg" in it:
-        return it.split("_seg")[0]
-    return it if it else "paper"
-
-
-def load_conveyor_frames(csv_path: Path, conveyor_name: str) -> Tuple[pd.DataFrame, List[ConveyorFrame], List[float], int]:
-    if not csv_path or not csv_path.exists():
-        return pd.DataFrame(), [], [], 0
-
-    df = pd.read_csv(csv_path)
-    if df is None or df.empty:
-        return pd.DataFrame(), [], [], 0
-
-    required = {"sim_time", "position", "occupied"}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"{conveyor_name} CSV 缺少必要列：{sorted(missing)}")
-
-    d = df.copy()
-    d["sim_time"] = pd.to_numeric(d["sim_time"], errors="coerce").fillna(0).astype(float)
-    d["position"] = pd.to_numeric(d["position"], errors="coerce").fillna(0).astype(int)
-
-    def to_bool(v):
-        s = str(v).strip().lower()
-        return s in ("true", "1", "yes", "t", "y")
-
-    d["occupied"] = d["occupied"].apply(to_bool)
-    if "item" not in d.columns:
-        d["item"] = ""
-    if "payload" not in d.columns:
-        d["payload"] = ""
-
-    n_slots = int(d["position"].max()) + 1 if len(d) else 0
-    n_slots = max(1, n_slots)
-
-    frames: List[ConveyorFrame] = []
-    times: List[float] = []
-
-    for t, g in d.groupby("sim_time", sort=True):
-        cells = [ConveyorCellState(False, None) for _ in range(n_slots)]
-        for _, r in g.iterrows():
-            pos = int(r["position"])
-            if not (0 <= pos < n_slots):
-                continue
-            if bool(r["occupied"]):
-                gid = _parse_group_id(str(r.get("item", "")), str(r.get("payload", "")))
-                cells[pos] = ConveyorCellState(True, gid)
-            else:
-                cells[pos] = ConveyorCellState(False, None)
-        frames.append(ConveyorFrame(float(t), cells))
-        times.append(float(t))
-
-    frames.sort(key=lambda f: f.t)
-    times.sort()
-    return df, frames, times, n_slots
-
-
-def pick_conveyor_frame(frames: List[ConveyorFrame], times: List[float], t: float) -> Optional[ConveyorFrame]:
-    if not frames or not times:
-        return None
-    i = bisect.bisect_right(times, t) - 1
-    i = max(0, min(i, len(frames) - 1))
-    return frames[i]
-
-
-# =========================
-# 表格模型
-# =========================
-class DataFrameModel(QtCore.QAbstractTableModel):
-    def __init__(self, df: pd.DataFrame | None = None):
-        super().__init__()
-        self._df = df if df is not None else pd.DataFrame()
-
-    def rowCount(self, parent=None):
-        return len(self._df)
-
-    def columnCount(self, parent=None):
-        return len(self._df.columns)
-
-    def data(self, index, role=QtCore.Qt.ItemDataRole.DisplayRole):
-        if role == QtCore.Qt.ItemDataRole.DisplayRole:
-            return str(self._df.iat[index.row(), index.column()])
-        return None
-
-    def headerData(self, section, orientation, role=QtCore.Qt.ItemDataRole.DisplayRole):
-        if role == QtCore.Qt.ItemDataRole.DisplayRole and orientation == QtCore.Qt.Orientation.Horizontal:
-            return str(self._df.columns[section])
-        return None
-
-    def set_df(self, df: pd.DataFrame | None):
-        self.beginResetModel()
-        self._df = df if df is not None else pd.DataFrame()
-        self.endResetModel()
-
-
-# =========================
-# 仿真 Worker 线程
-# =========================
-class SimulationWorker(QtCore.QThread):
-    log_signal = QtCore.pyqtSignal(str)
-    finished_signal = QtCore.pyqtSignal()
-    error_signal = QtCore.pyqtSignal(str)
-
-    def __init__(self, scenario_name: str, duration: int):
-        super().__init__()
-        self.scenario_name = scenario_name
-        self.duration = duration
-
-    def run(self):
-        try:
-            f = io.StringIO()
-            with redirect_stdout(f):
-                self.log_signal.emit(f"🚀 开始运行场景: {self.scenario_name} (时长: {self.duration}s)")
-                try:
-                    scenario = load_scenario(self.scenario_name)
-                    get_logger(filename=self.scenario_name)
-                    manager = SimManager(
-                        scenario_cfg=scenario,
-                        monitor_cfg=SimMonitorConfig(interval=1, enable_log=True),
-                        manager_cfg=SimManagerConfig(until=self.duration),
-                    )
-                    manager.run()
-                    self.log_signal.emit("仿真完成，正在保存数据到 output/ ...")
-                    save_path = manager.save_info()
-                    print("records saved:", save_path)
-                    self.log_signal.emit(f.getvalue())
-                    self.finished_signal.emit()
-                except NameError:
-                    self.log_signal.emit("❌ 仿真模块导入失败，无法运行实际仿真。")
-                    self.error_signal.emit("weijia_sim 模块未正确导入。")
-        except PermissionError:
-            error_msg = (
-                "❌ 保存失败：权限被拒绝！\n"
-                "原因：目标 CSV 文件可能正在被 Excel 或其他程序占用。\n"
-                "解决：请关闭所有已打开的 output 目录下的 CSV 文件，然后重试。"
-            )
-            self.error_signal.emit(error_msg)
-        except Exception:
-            import traceback
-            self.error_signal.emit(traceback.format_exc())
-
-
-# =========================
-# 支持 Ctrl+滚轮 缩放 的 JSON 编辑器
-# =========================
-class ZoomPlainTextEdit(QtWidgets.QPlainTextEdit):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._font_pt = 12
-        f = QFont("Consolas")
-        f.setPointSize(self._font_pt)
-        self.setFont(f)
-
-    def wheelEvent(self, e):
-        # Ctrl + 滚轮 => 缩放字体
-        if e.modifiers() & QtCore.Qt.KeyboardModifier.ControlModifier:
-            delta = e.angleDelta().y()
-            if delta > 0:
-                self._font_pt = min(40, self._font_pt + 1)
-            elif delta < 0:
-                self._font_pt = max(7, self._font_pt - 1)
-            f = self.font()
-            f.setPointSize(self._font_pt)
-            self.setFont(f)
-            e.accept()
-            return
-        super().wheelEvent(e)
-
-
-# =========================
-# 顶层 JSON 编辑页
-# =========================
-class JsonEditorPage(QtWidgets.QWidget):
-    saved = QtCore.pyqtSignal(str)  # path str
-
-    def __init__(self, json_path: Path, parent=None):
-        super().__init__(parent)
-        self.json_path = Path(json_path)
-
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
-
-        top_row = QtWidgets.QHBoxLayout()
-        self.lbl_path = QtWidgets.QLabel(str(self.json_path))
-        self.lbl_path.setStyleSheet("color:#444; font-family: monospace;")
-        top_row.addWidget(self.lbl_path, 1)
-
-        self.btn_reload = QtWidgets.QPushButton("↻ Reload")
-        self.btn_reload.clicked.connect(self.reload_from_disk)
-        top_row.addWidget(self.btn_reload, 0)
-        layout.addLayout(top_row)
-
-        self.editor = ZoomPlainTextEdit()
-        # ✅ 浅色主题
-        self.editor.setStyleSheet(
-            "QPlainTextEdit{background:#FFFFFF; color:#111; border:1px solid #D0D7DE; border-radius:8px; padding:10px;}"
-        )
-        self.editor.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
-        layout.addWidget(self.editor, 1)
-
-        hint = QtWidgets.QLabel("提示：Ctrl + 鼠标滚轮 可放大/缩小字体；普通滚轮为滚动。")
-        hint.setStyleSheet("color:#666; font-size:11px;")
-        layout.addWidget(hint, 0)
-
-        bottom_row = QtWidgets.QHBoxLayout()
-        bottom_row.addStretch(1)
-
-        self.btn_save = QtWidgets.QPushButton("💾 Save")
-        self.btn_save.setFixedHeight(34)
-        self.btn_save.setStyleSheet("background:#4CAF50; color:white; font-weight:bold; border-radius:4px; padding:6px 14px;")
-        self.btn_save.clicked.connect(self.on_save)
-
-        self.btn_save_as = QtWidgets.QPushButton("📝 Save As...")
-        self.btn_save_as.setFixedHeight(34)
-        self.btn_save_as.setStyleSheet("background:#673AB7; color:white; font-weight:bold; border-radius:4px; padding:6px 14px;")
-        self.btn_save_as.clicked.connect(self.on_save_as)
-
-        bottom_row.addWidget(self.btn_save)
-        bottom_row.addWidget(self.btn_save_as)
-        layout.addLayout(bottom_row)
-
-        self.reload_from_disk()
-
-    def _validate_json_text(self, text: str) -> Optional[dict]:
-        try:
-            return json.loads(text)
-        except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "JSON 格式错误", f"当前文本不是合法 JSON：\n{e}")
-            return None
-
-    def reload_from_disk(self):
-        if not self.json_path.exists():
-            self.editor.setPlainText("")
-            self.lbl_path.setText(f"{self.json_path}  (NOT FOUND)")
-            return
-        try:
-            raw = self.json_path.read_text(encoding="utf-8")
-            try:
-                obj = json.loads(raw)
-                pretty = json.dumps(obj, ensure_ascii=False, indent=2)
-                self.editor.setPlainText(pretty)
-            except Exception:
-                self.editor.setPlainText(raw)
-            self.lbl_path.setText(str(self.json_path))
-        except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "读取失败", str(e))
-
-    def on_save(self):
-        obj = self._validate_json_text(self.editor.toPlainText())
-        if obj is None:
-            return
-        try:
-            self.json_path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
-            self.saved.emit(str(self.json_path))
-            QtWidgets.QMessageBox.information(self, "保存成功", f"已保存：\n{self.json_path}")
-        except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "保存失败", str(e))
-
-    def on_save_as(self):
-        obj = self._validate_json_text(self.editor.toPlainText())
-        if obj is None:
-            return
-
-        default_dir = str(INPUT_DIR) if INPUT_DIR.exists() else str(Path.cwd())
-        fn, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self,
-            "另存为 JSON",
-            str(Path(default_dir) / self.json_path.name),
-            "JSON Files (*.json);;All Files (*)",
-        )
-        if not fn:
-            return
-        new_path = Path(fn)
-        if new_path.suffix.lower() != ".json":
-            new_path = new_path.with_suffix(".json")
-
-        try:
-            new_path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
-            self.json_path = new_path
-            self.lbl_path.setText(str(self.json_path))
-            self.saved.emit(str(self.json_path))
-            QtWidgets.QMessageBox.information(self, "另存成功", f"已另存为：\n{self.json_path}")
-        except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "另存失败", str(e))
-
-
-# =========================
-# 主窗口
+# 主窗口（UI 组织层 + 播放渲染层）
 # =========================
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Unified Sim: Dynamic Control & Visualization (V2.5)")
+        self.setWindowTitle("Unified Sim: Dynamic Control & Visualization (V2.5 - Split)")
         self.resize(1500, 900)
 
+        # 动态数据存储
         self.conveyor_data: Dict[str, Any] = {}
 
+        # Outer / Inner
         self.outer_frames: List[OuterFrame] = []
         self.outer_df = None
         self.inner_frames: List[Frame] = []
         self.inner_df = None
 
+        # 播放状态
         self.playing = False
         self.step_ms = 300
         self.acc_ms = 0.0
         self.k = 0
         self._prev_upper = None
 
+        # 当前场景 json
         self.current_scenario_config: Dict[str, Any] = {}
 
+        # 顶层 tabs：固定两个 + 动态 JSON tab
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self.on_top_tab_close_requested)
@@ -461,12 +88,16 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._refresh_scenarios()
 
+        # 定时器（播放渲染层）
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(16)
         self.clock = QtCore.QElapsedTimer()
         self.clock.start()
 
+    # -------------------------
+    # 顶层 Tab 关闭控制
+    # -------------------------
     def _hide_fixed_tab_close_buttons(self):
         bar = self.tabs.tabBar()
         for idx in (0, 1):
@@ -483,6 +114,9 @@ class MainWindow(QtWidgets.QMainWindow):
             w.deleteLater()
         self._hide_fixed_tab_close_buttons()
 
+    # -------------------------
+    # JSON 编辑（顶层 Tab）
+    # -------------------------
     def _open_selected_json_as_top_tab(self):
         scenario_name = self.combo_scenarios.currentText().strip()
         if not scenario_name or "not found" in scenario_name or "No .json" in scenario_name:
@@ -494,6 +128,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, "错误", f"文件不存在：\n{json_path}")
             return
 
+        # 已打开则切换到该页
         for i in range(2, self.tabs.count()):
             w = self.tabs.widget(i)
             if isinstance(w, JsonEditorPage) and Path(w.json_path) == json_path:
@@ -501,7 +136,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._hide_fixed_tab_close_buttons()
                 return
 
-        page = JsonEditorPage(json_path)
+        page = JsonEditorPage(json_path, input_dir=INPUT_DIR)
         page.saved.connect(self._on_json_saved_refresh)
 
         idx = self.tabs.addTab(page, f" {json_path.stem}.json ")
@@ -529,7 +164,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
 
     # -------------------------
-    # Simulation Tab UI
+    # UI 组织层：Simulation Tab
     # -------------------------
     def _build_simulation_tab(self):
         wrapper = QtWidgets.QWidget()
@@ -541,6 +176,7 @@ class MainWindow(QtWidgets.QMainWindow):
         splitter.setStyleSheet("QSplitter::handle { background-color: #DDD; }")
         main_layout.addWidget(splitter)
 
+        # 左侧控制
         left_panel = QtWidgets.QWidget()
         left_panel.setMinimumWidth(320)
         left_panel.setMaximumWidth(600)
@@ -568,7 +204,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.btn_open_json = QtWidgets.QPushButton("📂 Open")
         self.btn_open_json.setFixedHeight(28)
-        self.btn_open_json.setStyleSheet("background:#1976D2; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;")
+        self.btn_open_json.setStyleSheet(
+            "background:#1976D2; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"
+        )
         self.btn_open_json.clicked.connect(self._open_selected_json_as_top_tab)
         row_scn.addWidget(self.btn_open_json, 0)
         l1.addLayout(row_scn)
@@ -591,9 +229,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.txt_sim_log.setPlaceholderText("Simulation logs will appear here...")
         self.txt_sim_log.setReadOnly(True)
         self.txt_sim_log.setMaximumHeight(500)
-        self.txt_sim_log.setStyleSheet(
-            "background-color: #222; color: #00E676; font-family: monospace; font-size: 11px; border-radius: 4px;"
-        )
+        self.txt_sim_log.setStyleSheet("background-color: #222; color: #00E676; font-family: monospace; font-size: 11px; border-radius: 4px;")
         l1.addWidget(self.txt_sim_log)
 
         left_layout.addWidget(grp1, 0)
@@ -644,6 +280,7 @@ class MainWindow(QtWidgets.QMainWindow):
         left_layout.addWidget(grp3, 0)
         left_layout.addStretch()
 
+        # 右侧显示
         right_panel = QtWidgets.QWidget()
         right_panel.setStyleSheet("background-color: white;")
         right_layout = QtWidgets.QVBoxLayout(right_panel)
@@ -682,6 +319,7 @@ class MainWindow(QtWidgets.QMainWindow):
         splitter.addWidget(right_panel)
         splitter.setSizes([350, 1150])
 
+        # 信号绑定
         self.btn_play.clicked.connect(self.on_play)
         self.btn_pause.clicked.connect(self.on_pause)
         self.btn_step.clicked.connect(self.on_step)
@@ -702,6 +340,36 @@ class MainWindow(QtWidgets.QMainWindow):
         btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         return btn
 
+    # -------------------------
+    # UI 组织层：Raw Data Tables
+    # -------------------------
+    def _build_data_tab(self):
+        w = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(w)
+        self.data_tabs = QtWidgets.QTabWidget()
+        layout.addWidget(self.data_tabs)
+
+        self.view_out, self.model_out = self._add_table_tab_helper("Outer")
+        self.view_in, self.model_in = self._add_table_tab_helper("Inner")
+        return w
+
+    def _add_table_tab_helper(self, name: str):
+        view = QtWidgets.QTableView()
+        model = DataFrameModel()
+        view.setModel(model)
+        view.setAlternatingRowColors(True)
+        t = QtWidgets.QWidget()
+        l = QtWidgets.QVBoxLayout(t)
+        l.addWidget(view)
+        self.data_tabs.addTab(t, name)
+        return view, model
+
+    def _add_table_tab_dynamic(self, name: str):
+        return self._add_table_tab_helper(name)
+
+    # -------------------------
+    # 场景刷新 / 选择变化
+    # -------------------------
     def _refresh_scenarios(self):
         self.combo_scenarios.blockSignals(True)
         self.combo_scenarios.clear()
@@ -734,9 +402,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         try:
-            with open(json_path, "r", encoding="utf-8") as f:
-                new_config = json.load(f)
-
+            new_config = json.loads(json_path.read_text(encoding="utf-8"))
             self.current_scenario_config = new_config
 
             if self.phys_panel:
@@ -751,6 +417,9 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as e:
             self.lbl_status.setText(f"Error loading layout: {e}")
 
+    # -------------------------
+    # 仿真分析层：Run Simulation（worker 在 components 文件）
+    # -------------------------
     def on_run_simulation(self):
         name = self.combo_scenarios.currentText()
         if not name or "not found" in name or "No .json" in name:
@@ -784,6 +453,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.txt_sim_log.append(f"\n❌ Error:\n{err_msg}")
         QtWidgets.QMessageBox.critical(self, "Simulation Error", f"仿真出错:\n{err_msg}")
 
+    # -------------------------
+    # 数据加载：Auto Load（解析层在 components 文件）
+    # -------------------------
     def on_load_hardcoded_files(self):
         if not DEFAULT_CSV_DIR.exists():
             QtWidgets.QMessageBox.critical(self, "错误", f"默认文件夹不存在:\n{DEFAULT_CSV_DIR}")
@@ -797,7 +469,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_status.setText("Auto matching files dynamically...")
         loaded_list = []
         all_csvs = list(DEFAULT_CSV_DIR.glob("*.csv"))
-
         if not all_csvs:
             QtWidgets.QMessageBox.warning(self, "警告", "输出目录下没有找到任何 CSV 文件。\n请先运行仿真。")
             return
@@ -805,12 +476,13 @@ class MainWindow(QtWidgets.QMainWindow):
         def find_file_by_id(target_id):
             if not target_id:
                 return None
-            t = target_id.lower()
+            t = str(target_id).lower()
             for p in all_csvs:
                 if t in p.name.lower():
                     return p
             return None
 
+        # Outer
         outer_list = cfg.get("outer_rack", [])
         if outer_list:
             oid = outer_list[0].get("id")
@@ -822,6 +494,7 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 loaded_list.append(f"❌ Missing Outer: {oid}")
 
+        # Inner
         inner_list = cfg.get("inner_rack", [])
         if inner_list:
             iid = inner_list[0].get("id")
@@ -833,6 +506,7 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 loaded_list.append(f"❌ Missing Inner: {iid}")
 
+        # 清理旧 conveyors tabs
         while self.data_tabs.count() > 2:
             self.data_tabs.removeTab(2)
         self.conveyor_data.clear()
@@ -849,7 +523,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
             if f_path and real_widget:
                 try:
-                    df, frames, times, n = load_conveyor_frames(f_path, cid)
+                    # 注意：ConveyorCellState 由 AII_qt 导入，这里传给解析函数
+                    df, frames, times, n = load_conveyor_frames(f_path, cid, ConveyorCellState)
+
                     view, model = self._add_table_tab_dynamic(cid)
                     model.set_df(df)
                     view.resizeColumnsToContents()
@@ -903,6 +579,9 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as e:
             print(f"Error loading Inner: {e}")
 
+    # -------------------------
+    # 播放渲染层
+    # -------------------------
     def on_play(self):
         self.playing = True
         self.clock.restart()
@@ -918,8 +597,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.frame_slider.setValue(0)
 
         for _, data in self.conveyor_data.items():
-            if data.get("widget"):
-                data["widget"].clear()
+            w = data.get("widget")
+            if w:
+                w.clear()
 
         self._render_scene(logic_step=False)
 
@@ -936,6 +616,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._render_scene(logic_step=False)
 
     def _tick(self):
+        # outer 的动画 tick
         if hasattr(self.phys_panel, "outer_widget") and self.phys_panel.outer_widget:
             self.phys_panel.outer_widget.tick_anim()
 
@@ -952,9 +633,11 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 self.k = len(self.outer_frames) - 1
                 self.playing = False
+
             self.frame_slider.blockSignals(True)
             self.frame_slider.setValue(self.k)
             self.frame_slider.blockSignals(False)
+
             self._render_scene(logic_step=True)
         else:
             self._render_scene(logic_step=False)
@@ -973,6 +656,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.lbl_time.setText(f"t={cur_time:.2f}")
 
+        # Outer + 红绿灯 + 掉球触发
         if hasattr(self.phys_panel, "outer_widget") and self.phys_panel.outer_widget:
             if logic_step:
                 if self._prev_upper is not None and f_curr.upper < self._prev_upper:
@@ -982,9 +666,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.phys_panel.outer_widget.set_state(f_curr.upper, f_curr.lower)
             self.phys_panel.outer_widget.set_stall_status(f_curr.stall)
 
+        # Inner：按时间更新
         if self.inner_frames and hasattr(self.phys_panel, "inner_widget") and self.phys_panel.inner_widget:
             self.phys_panel.inner_widget.set_time(cur_time)
 
+        # Conveyors：按时间取帧更新
         for _, data in self.conveyor_data.items():
             frames = data.get("frames")
             times = data.get("times")
@@ -993,30 +679,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 fr = pick_conveyor_frame(frames, times, cur_time)
                 if fr:
                     widget.set_cells(fr.cells)
-
-    def _build_data_tab(self):
-        w = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(w)
-        self.data_tabs = QtWidgets.QTabWidget()
-        layout.addWidget(self.data_tabs)
-
-        self.view_out, self.model_out = self._add_table_tab_helper("Outer")
-        self.view_in, self.model_in = self._add_table_tab_helper("Inner")
-        return w
-
-    def _add_table_tab_helper(self, name: str):
-        view = QtWidgets.QTableView()
-        model = DataFrameModel()
-        view.setModel(model)
-        view.setAlternatingRowColors(True)
-        t = QtWidgets.QWidget()
-        l = QtWidgets.QVBoxLayout(t)
-        l.addWidget(view)
-        self.data_tabs.addTab(t, name)
-        return view, model
-
-    def _add_table_tab_dynamic(self, name: str):
-        return self._add_table_tab_helper(name)
 
 
 def main():
