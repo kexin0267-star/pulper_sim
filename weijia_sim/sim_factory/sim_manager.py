@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import simpy
 from typing import Optional, Dict
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
@@ -18,7 +17,6 @@ from weijia_sim.common.data_config import (
     SimManagerConfig,
     DeviceRegistry
 )
-
 
 class SimManager:
     """
