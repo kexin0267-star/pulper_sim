@@ -10,3 +10,4 @@
 /weijia_sim/output
 /weijia_sim/input
 *.pyc
+/weijia_sim/llm_ui_explore/.env
