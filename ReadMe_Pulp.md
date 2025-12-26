@@ -37,3 +37,7 @@
 ## Simulation assumptions
 
 - When multiple tanks share the same source and that source does not have enough to satisfy all of them, allocation is greedy: the first scanned/linked tank draws from the source first and later tanks may receive less or none.
+
+### Backup patch
+# 只导出“modified in (changes)”（不包含 ?? 新文件）
+git diff --binary > backup_modified.patch

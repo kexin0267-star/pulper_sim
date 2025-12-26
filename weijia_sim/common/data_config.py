@@ -118,7 +118,7 @@ class EndDeviceConfig(BreakableCfgMixin):
     type: str
     conveyor_id: str | None = None
     params: dict[str, Any] = field(default_factory=dict)
-    hook_device_id: str | None = None
+    hook_device_ids: list[str] = field(default_factory=list)
 
 @dataclass
 class LinkConfig:

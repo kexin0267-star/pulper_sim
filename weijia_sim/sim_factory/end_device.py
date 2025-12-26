@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Dict
 from weijia_sim.common.data_config import Item, EndDeviceConfig, BreakWindow
 from weijia_sim.sim_factory.break_gate import BreakGate
 
@@ -38,23 +38,23 @@ class EndDevice:
     def snapshot(self) -> dict:
         """
         Snapshot for monitoring / debugging.
-
-        Note:
-        - EndDevice itself does not own env;
-          we infer `now` from attached instance if possible.
+        We try to infer `now` from any hooked instance that has `env`.
         """
-        now = None
-        hook_id = None
+        now: float | None = None
 
-        if hasattr(self, "instance") and self.instance is not None:
-            hook_id = getattr(self.instance, "id", None)
-            env = getattr(self.instance, "env", None)
-            if env is not None:
-                now = float(env.now)
+        hook_ids = None
+        if hasattr(self, "instances") and isinstance(getattr(self, "instances"), dict):
+            hook_ids = sorted(list(self.instances.keys()))
+
+            # infer now from any instance.env
+            for inst in self.instances.values():
+                env = getattr(inst, "env", None)
+                if env is not None:
+                    now = float(env.now)
+                    break
 
         in_break = None
         is_working = None
-
         if now is not None:
             in_break = not self._gate.is_open(now)
             is_working = self.is_working(now)
@@ -64,16 +64,18 @@ class EndDevice:
             "enabled": self.enabled,
             "in_break": in_break,
             "is_working": is_working,
-            "hook_device_id": hook_id,
+            "hook_device_ids": hook_ids,
         }
 
 
-
 class KnifeEnd(EndDevice):
-    def __init__(self, cfg: EndDeviceConfig, instance: Any):
+    def __init__(self, cfg: EndDeviceConfig):
         super().__init__(cfg=cfg)
         self.action_str = cfg.params.get('action')
-        self.instance = instance
+        self.instances: Dict[str, Any] = {}  # 关联的设备实例
+
+    def add_instance(self, instance_id: str, instance: Any) -> None:
+        self.instances[instance_id] = instance
 
     def on_arrival(self, item: Item, now: float):
         """

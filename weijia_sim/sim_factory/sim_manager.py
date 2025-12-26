@@ -103,43 +103,47 @@ class SimManager:
         self.end_devices: Dict[str, object] = {}
 
         for ed_cfg in scenario_cfg.end_devices:
-            hook_id = ed_cfg.hook_device_id
-            if hook_id is None:
-                raise ValueError(
-                    f"EndDevice '{ed_cfg.id}' must provide hook_device_id."
-                )
-            target = self.device_registry.get(hook_id)
-            if target is None:
-                raise ValueError(
-                    f"EndDevice '{ed_cfg.id}' references unknown device '{hook_id}'"
-                )
+            hook_ids = getattr(ed_cfg, "hook_device_ids", None)
+            if not hook_ids:
+                continue
 
-            params = ed_cfg.params or {}
-            hook_port = params.get("hook_port", "drop")
 
             if ed_cfg.type == "KnifeEnd":
                 # 如果 KnifeEnd 还有其他参数，可通过 params 扩展（这里先不强行注入）
-                ed = KnifeEnd(cfg=ed_cfg, instance=target)
+                ed = KnifeEnd(cfg=ed_cfg)
             else:
                 raise ValueError(f"Unknown end_device type: {ed_cfg.type}")
-            target.set_end_device(ed, port=hook_port)
+            for hook_id in hook_ids:
 
-            if not hasattr(target, "set_end_device"):
-                raise ValueError(
-                    f"Device '{hook_id}' does not support end devices (missing set_end_device)"
-                )
-            # ---- ASSERT: cutter conveyor slots == roll_length_slots ----
-            if isinstance(target, Conveyor):
-                if self.roll_length_slots is None:
+                target = self.device_registry.get(hook_id)
+                if target is None:
                     raise ValueError(
-                        "roll_length_slots must be defined in inner_rack params "
-                        "when using KnifeEnd as cutter"
+                        f"EndDevice '{ed_cfg.id}' references unknown device '{hook_id}'"
                     )
 
-                assert target.n == self.roll_length_slots, (
-                    f"Cutter conveyor '{target.id}' n_slots={target.n} "
-                    f"!= roll_length_slots={self.roll_length_slots}"
-                )
+                params = ed_cfg.params or {}
+                hook_port = params.get("hook_port", "drop")
+                if not hasattr(target, "set_end_device"):
+                    raise ValueError(
+                        f"Device '{hook_id}' does not support end devices (missing set_end_device)"
+                    )
+
+                target.set_end_device(ed, port=hook_port)
+                ed.add_instance(target.id, target)
+
+
+                # ---- ASSERT: cutter conveyor slots == roll_length_slots ----
+                if isinstance(target, Conveyor):
+                    if self.roll_length_slots is None:
+                        raise ValueError(
+                            "roll_length_slots must be defined in inner_rack params "
+                            "when using KnifeEnd as cutter"
+                        )
+
+                    assert target.n == self.roll_length_slots, (
+                        f"Cutter conveyor '{target.id}' n_slots={target.n} "
+                        f"!= roll_length_slots={self.roll_length_slots}"
+                    )
             self.end_devices[ed_cfg.id] = ed
             self.device_registry.set(ed_cfg.id, ed)
             self.monitor.add_target(ed_cfg.id, ed)
@@ -272,8 +276,8 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    scenario = load_scenario("scenario_001")
-    get_logger(filename='scenario_001')
+    scenario = load_scenario("scenario_002")
+    get_logger(filename='scenario_002')
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
         scenario_cfg=scenario,
