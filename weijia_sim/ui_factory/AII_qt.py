@@ -1,6 +1,4 @@
-
-# AII_qt.py
-# 最终修复版：包含 ConveyorCellState 定义，支持 JSON 配置驱动 UI + 自动布局 + 端口标记
+# AII_qt.py (V1.7 - 紧凑布局版：左外右内 + 传送带跟随)
 from __future__ import annotations
 import math
 import bisect
@@ -16,7 +14,7 @@ from PyQt6.QtWidgets import QWidget
 
 
 # =========================
-# 辅助函数 & 数据结构
+# 辅助函数 & 数据结构 (不变)
 # =========================
 
 @dataclass
@@ -33,7 +31,6 @@ class Frame:
     n_slots: int
 
 
-# ✨ 关键修复：确保这个类在模块顶层定义，以便 chain_app_new.py 可以导入它
 @dataclass
 class ConveyorCellState:
     occupied: bool
@@ -77,15 +74,8 @@ def shortest_step_delta(p0: int, p1: int, n: int) -> int:
     return diff if diff <= n // 2 else diff - n
 
 
-def crossed_into_position(prev_pos_f: float, curr_pos_f: float, target_pos: int, n: int) -> bool:
-    dp = (curr_pos_f - prev_pos_f) % n
-    if dp == 0: return False
-    rel = (target_pos - prev_pos_f) % n
-    return 0 < rel <= dp + 1e-9
-
-
 # =========================
-# 1. 基础组件类 (Base Widget)
+# 组件类 (Base, Rack, Inner, Conveyor) - 保持不变
 # =========================
 class BaseDeviceWidget(QWidget):
     def __init__(self, dev_id: str, parent=None):
@@ -108,9 +98,6 @@ class BaseDeviceWidget(QWidget):
         return QPointF(float(self.width()), float(self.height() / 2))
 
 
-# =========================
-# 2. Outer Rack 组件
-# =========================
 class RackSlotsWidget(BaseDeviceWidget):
     def __init__(self, dev_id: str, total_slots: int = 10, parent=None):
         super().__init__(dev_id, parent)
@@ -118,11 +105,11 @@ class RackSlotsWidget(BaseDeviceWidget):
         self.upper_level = 0
         self.lower_level = 0
         self.margin_x = 30
-        self.margin_y = 20
+        self.margin_y = 15
         self.text_width = 40
-        self.radius = 12
-        self.gap = 10
-        self.row_gap = 40
+        self.radius = 8
+        self.gap = 8
+        self.row_gap = 35
         self.update_geometry_size()
 
     def update_geometry_size(self):
@@ -135,7 +122,7 @@ class RackSlotsWidget(BaseDeviceWidget):
         step_x = 2 * self.radius + self.gap
         start_x = self.margin_x + self.text_width
         last_center_x = start_x + self.radius + (self.total_slots - 1) * step_x
-        return QPointF(float(last_center_x + self.radius), float(self.margin_y + self.radius))
+        return QPointF(float(last_center_x + self.radius), float(self.margin_y + self.radius + 5))
 
     def get_entry_point(self) -> QPointF:
         return QPointF(0.0, float(self.margin_y + self.radius))
@@ -161,18 +148,13 @@ class RackSlotsWidget(BaseDeviceWidget):
         try:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setBrush(QColor("#E1F5FE"))
-            p.setPen(QPen(QColor("#0288D1"), 1))
-            p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 5, 5)
             self.paint_id(p)
-
             y_up = self.margin_y + self.radius
             y_low = y_up + 2 * self.radius + self.row_gap
             self._draw_lane(p, y_up, "Upper", self.upper_level)
             self._draw_lane(p, y_low, "Lower", self.lower_level)
             p.end()
         except Exception:
-            print(f"Error in RackSlotsWidget({self.dev_id}).paintEvent")
             traceback.print_exc()
 
     def _draw_lane(self, p, y, label, count):
@@ -197,9 +179,6 @@ class RackSlotsWidget(BaseDeviceWidget):
             p.drawEllipse(QPointF(cx, y), float(self.radius), float(self.radius))
 
 
-# =========================
-# 3. Inner Rack 组件
-# =========================
 class InnerRackWidget(BaseDeviceWidget):
     def __init__(self, dev_id: str, total_slots: int = 10, parent=None):
         super().__init__(dev_id, parent)
@@ -253,14 +232,10 @@ class InnerRackWidget(BaseDeviceWidget):
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             cx, cy = self.center_offset, self.center_offset
-
-            # 背景
             p.setBrush(QColor("#FFF3E0"))
             p.setPen(QPen(QColor("#FF9800"), 1))
             p.drawEllipse(5, 5, self.width() - 10, self.height() - 10)
             self.paint_id(p)
-
-            # 轨道
             p.setPen(QPen(QColor("#CCC"), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(QPointF(cx, cy), float(self.orbit_r), float(self.orbit_r))
@@ -275,10 +250,8 @@ class InnerRackWidget(BaseDeviceWidget):
                 uu = 0.0
                 n = self.total_slots
 
-            # 绘制所有槽位
             for i in range(n):
                 sid = i
-
                 if f0:
                     st0 = f0.by_id.get(sid)
                     if not st0: continue
@@ -290,26 +263,20 @@ class InnerRackWidget(BaseDeviceWidget):
                 else:
                     pos_f = float(i)
                     occ = False
-
                 ang = 2 * math.pi * pos_f / n - math.pi / 2
                 bx = cx + self.orbit_r * math.cos(ang)
                 by = cy + self.orbit_r * math.sin(ang)
-
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor("#424242") if occ else QColor("#E0E0E0"))
                 p.drawEllipse(QPointF(bx, by), float(self.dot_r), float(self.dot_r))
-
                 p.setPen(Qt.GlobalColor.white if occ else Qt.GlobalColor.black)
                 p.setFont(QFont("Arial", 7, QFont.Weight.Bold))
                 p.drawText(QRectF(bx - 10, by - 10, 20, 20), Qt.AlignmentFlag.AlignCenter, str(sid))
 
-            # 绘制端口标记
             for slot_idx, label in self.port_markers.items():
                 self._draw_port_marker(p, slot_idx, label)
-
             p.end()
         except Exception:
-            print(f"Error in InnerRackWidget({self.dev_id}).paintEvent")
             traceback.print_exc()
 
     def _draw_port_marker(self, p: QPainter, slot_idx: int, label: str):
@@ -319,7 +286,6 @@ class InnerRackWidget(BaseDeviceWidget):
         mx = self.center_offset + r_marker * math.cos(angle)
         my = self.center_offset + r_marker * math.sin(angle)
         rect = QRectF(mx - 8, my - 8, 16, 16)
-
         color = QColor("#4CAF50") if "P" in label else QColor("#F44336")
         p.setBrush(color)
         p.setPen(Qt.GlobalColor.black)
@@ -329,17 +295,14 @@ class InnerRackWidget(BaseDeviceWidget):
         p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
 
 
-# =========================
-# 4. Conveyor 组件
-# =========================
 class ContinuousConveyorWidget(BaseDeviceWidget):
-    def __init__(self, dev_id: str, total_slots: int = 10, orientation: str = "horizontal", parent=None):
+    def __init__(self, dev_id: str, total_slots: int = 10, orientation: str = "vertical", parent=None):
         super().__init__(dev_id, parent)
         self.total_slots = max(1, int(total_slots))
-        self.orientation = orientation
+        self.orientation = "vertical"
         self._reverse = False
         self.margin = 10
-        self.label_h = 15
+        self.label_h = 20
         self.slot_w = 40
         self.slot_h = 20
         self.gap = 5
@@ -347,18 +310,12 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
         self.update_geometry_size()
 
     def set_reverse(self, reverse: bool):
-        self._reverse = reverse
-        self.update()
+        pass
 
     def update_geometry_size(self):
-        step_x = self.slot_w + self.gap
         step_y = self.slot_h + self.gap
-        if self.orientation == "vertical":
-            w = self.margin * 2 + self.slot_w
-            h = self.margin * 2 + self.label_h + self.total_slots * step_y
-        else:
-            w = self.margin * 2 + self.total_slots * step_x
-            h = self.margin * 2 + self.label_h + self.slot_h
+        w = self.margin * 2 + self.slot_w
+        h = self.margin * 2 + self.label_h + self.total_slots * step_y
         self.setFixedSize(int(w), int(h))
 
     def set_total_slots(self, total: int):
@@ -376,44 +333,25 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
         self.update()
 
     def get_entry_point(self) -> QPointF:
-        if self.orientation == "vertical": return QPointF(float(self.width() / 2), 0.0)
-        if self._reverse:
-            return QPointF(float(self.width()), float(self.height() / 2))
-        else:
-            return QPointF(0.0, float(self.height() / 2))
+        return QPointF(float(self.width() / 2), 0.0)
 
     def get_exit_point(self) -> QPointF:
-        if self.orientation == "vertical": return QPointF(float(self.width() / 2), float(self.height()))
-        if self._reverse:
-            return QPointF(0.0, float(self.height() / 2))
-        else:
-            return QPointF(float(self.width()), float(self.height() / 2))
+        return QPointF(float(self.width() / 2), float(self.height()))
 
     def paintEvent(self, _):
         try:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-
             p.setBrush(QColor("#F5F5F5"))
             p.setPen(QPen(QColor("#BDBDBD"), 1))
             p.drawRect(self.rect().adjusted(1, 1, -1, -1))
             self.paint_id(p)
-
-            if self.orientation == "vertical":
-                x0, y0 = self.margin, self.margin + self.label_h
-                for i in range(self.total_slots):
-                    rect = QRectF(x0, y0 + i * (self.slot_h + self.gap), self.slot_w, self.slot_h)
-                    self._draw_cell(p, rect, self._cells[i])
-            else:
-                x0, y0 = self.margin, self.margin + self.label_h
-                for i in range(self.total_slots):
-                    idx = (self.total_slots - 1 - i) if self._reverse else i
-                    rect = QRectF(x0 + i * (self.slot_w + self.gap), y0, self.slot_w, self.slot_h)
-                    if 0 <= idx < len(self._cells):
-                        self._draw_cell(p, rect, self._cells[idx])
+            x0, y0 = self.margin, self.margin + self.label_h
+            for i in range(self.total_slots):
+                rect = QRectF(x0, y0 + i * (self.slot_h + self.gap), self.slot_w, self.slot_h)
+                self._draw_cell(p, rect, self._cells[i])
             p.end()
         except Exception:
-            print(f"Error in Conveyor({self.dev_id}).paintEvent")
             traceback.print_exc()
 
     def _draw_cell(self, p, rect, cell):
@@ -474,65 +412,109 @@ class PhysicalPanel(QWidget):
             # 3. 创建 Conveyors
             for cfg in config.get("conveyors", []):
                 wid = cfg.get("id")
-                orient = "horizontal"
-                if "cutter" in wid: orient = "vertical"
-                w = ContinuousConveyorWidget(wid, cfg.get("n_slots", 10), orient, self)
+                w = ContinuousConveyorWidget(wid, cfg.get("n_slots", 10), "vertical", self)
                 self.devices[wid] = w
+
                 if "conv_1" in wid:
                     self.conv1_widget = w
-                    w.set_reverse(True)
                 elif "cutter" in wid:
                     self.conv2_widget = w
                 elif "conv_2" in wid:
                     self.conv3_widget = w
 
-            # 4. 解析链接，标记端口 (P/D)
+            # 4. 端口标记
             for link in self.links:
                 from_id = link.get("from_id")
                 to_id = link.get("to_id")
                 params = link.get("params", {})
-
                 if to_id in self.devices and isinstance(self.devices[to_id], InnerRackWidget):
                     if "pickup_position" in params:
                         self.devices[to_id].set_port_marker(int(params["pickup_position"]), "P")
-
                 if from_id in self.devices and isinstance(self.devices[from_id], InnerRackWidget):
                     if "rack_drop_pos" in params:
                         self.devices[from_id].set_port_marker(int(params["rack_drop_pos"]), "D")
 
-            # 5. 自动布局
+            # 5. 执行布局
             self.perform_auto_layout()
+
         except Exception:
             print("Error building UI from config")
             traceback.print_exc()
 
     def perform_auto_layout(self):
-        x_start, y_start = 50, 50
-        x, y = x_start, y_start
-        max_h = 0
-        ordered_ids = []
-        for k, v in self.devices.items():
-            if isinstance(v, RackSlotsWidget): ordered_ids.append(k)
-        for k, v in self.devices.items():
-            if isinstance(v, InnerRackWidget): ordered_ids.append(k)
-        for k, v in self.devices.items():
-            if isinstance(v, ContinuousConveyorWidget): ordered_ids.append(k)
+        """
+        布局逻辑 V1.7 (最终修正版)：
+        1. 放置 Outer Rack (左上)。
+        2. 放置 Inner Rack (Outer 的右侧，不换行，间距较小)。
+        3. 放置 Conveyors (Inner 的出口正下方)。
+        """
+        x_margin, y_margin = 50, 50
+        gap_between_racks = 20 # ✨ 将间距从 150 减小到 20，拉近距离
 
-        col_count = 0
-        for dev_id in ordered_ids:
-            w = self.devices[dev_id]
-            w.move(x, y)
+        placed_ids = set()
+
+        # --- 1. 放置 Outer Rack (最左边) ---
+        current_x = x_margin
+        current_y = y_margin
+
+        outer_ids = [k for k, v in self.devices.items() if isinstance(v, RackSlotsWidget)]
+        for oid in outer_ids:
+            w = self.devices[oid]
+            w.move(current_x, current_y)
             w.show()
-            w_w = w.width()
-            w_h = w.height()
-            x += w_w + 80
-            max_h = max(max_h, w_h)
-            col_count += 1
-            if col_count >= 2:
-                col_count = 0
-                x = x_start
-                y += max_h + 80
-                max_h = 0
+            placed_ids.add(oid)
+            # 向右移动光标
+            current_x += w.width() + gap_between_racks
+
+            # --- 2. 放置 Inner Rack (紧接着 Outer 放在右边) ---
+
+        inner_ids = [k for k, v in self.devices.items() if isinstance(v, InnerRackWidget)]
+        for iid in inner_ids:
+            w_inner = self.devices[iid]
+            w_inner.move(current_x, current_y)
+            w_inner.show()
+            placed_ids.add(iid)
+
+            current_x += w_inner.width() + gap_between_racks
+
+        # --- 3. 放置 Conveyors (根据 Inner 的位置定点投放) ---
+        for link in self.links:
+            fid = link.get("from_id")
+            tid = link.get("to_id")
+
+            f_dev = self.devices.get(fid)  # Inner
+            t_dev = self.devices.get(tid)  # Conveyor
+
+            # 只有 "Inner -> Conveyor" 的情况才进行特殊定位
+            if isinstance(f_dev, InnerRackWidget) and isinstance(t_dev, ContinuousConveyorWidget):
+
+                drop_slot = 0
+                if "params" in link and "rack_drop_pos" in link["params"]:
+                    drop_slot = int(link["params"]["rack_drop_pos"])
+
+                # 计算绝对坐标
+                anchor_pos = f_dev.get_anchor_by_slot(drop_slot)
+                abs_exit_x = f_dev.pos().x() + anchor_pos.x()
+                abs_exit_y = f_dev.pos().y() + anchor_pos.y()
+
+                # 设置传送带位置：居中对齐出口，位于下方
+                target_x = abs_exit_x - (t_dev.width() / 2)
+                target_y = abs_exit_y + 60
+
+                t_dev.move(int(target_x), int(target_y))
+                t_dev.show()
+                placed_ids.add(tid)
+
+        # --- 4. 处理未放置的组件 (孤立的) ---
+        orphan_y = current_y + 500
+        orphan_x = x_margin
+
+        remaining = [k for k in self.devices.keys() if k not in placed_ids]
+        for rid in remaining:
+            w = self.devices[rid]
+            w.move(orphan_x, orphan_y)
+            w.show()
+            orphan_x += w.width() + 50
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -551,7 +533,7 @@ class PhysicalPanel(QWidget):
                 w_to = self.devices[to_id]
                 params = link.get("params", {})
 
-                # 起点
+                # 计算连线起点
                 start_pos = QPointF(float(w_from.pos().x()), float(w_from.pos().y()))
                 if hasattr(w_from, "get_exit_point"):
                     if isinstance(w_from, InnerRackWidget) and "rack_drop_pos" in params:
@@ -564,7 +546,7 @@ class PhysicalPanel(QWidget):
                 else:
                     start_pos += QPointF(float(w_from.width()), float(w_from.height() / 2))
 
-                # 终点
+                # 计算连线终点
                 end_pos = QPointF(float(w_to.pos().x()), float(w_to.pos().y()))
                 if hasattr(w_to, "get_entry_point"):
                     if isinstance(w_to, InnerRackWidget) and "pickup_position" in params:
@@ -580,8 +562,7 @@ class PhysicalPanel(QWidget):
                 self.draw_connection(p, start_pos, end_pos)
             p.end()
         except Exception:
-            print("Error in PhysicalPanel.paintEvent")
-            traceback.print_exc()
+            pass
 
     def draw_connection(self, p, start, end):
         try:
@@ -596,4 +577,5 @@ class PhysicalPanel(QWidget):
             p.drawPolygon(QPolygonF([end, p1, p2]))
         except Exception:
             pass
+
 
