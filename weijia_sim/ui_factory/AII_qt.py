@@ -1,4 +1,5 @@
-# AII_qt.py (V1.7 - 紧凑布局版：左外右内 + 传送带跟随)
+
+# AII_qt.py (V1.9 - 支持传送带多级垂直级联)
 from __future__ import annotations
 import math
 import bisect
@@ -14,7 +15,7 @@ from PyQt6.QtWidgets import QWidget
 
 
 # =========================
-# 辅助函数 & 数据结构 (不变)
+# 辅助函数 & 数据结构
 # =========================
 
 @dataclass
@@ -75,7 +76,7 @@ def shortest_step_delta(p0: int, p1: int, n: int) -> int:
 
 
 # =========================
-# 组件类 (Base, Rack, Inner, Conveyor) - 保持不变
+# 组件类
 # =========================
 class BaseDeviceWidget(QWidget):
     def __init__(self, dev_id: str, parent=None):
@@ -232,10 +233,11 @@ class InnerRackWidget(BaseDeviceWidget):
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             cx, cy = self.center_offset, self.center_offset
-            p.setBrush(QColor("#FFF3E0"))
-            p.setPen(QPen(QColor("#FF9800"), 1))
-            p.drawEllipse(5, 5, self.width() - 10, self.height() - 10)
+
+            # 绘制 ID
             self.paint_id(p)
+
+            # 绘制轨道线
             p.setPen(QPen(QColor("#CCC"), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(QPointF(cx, cy), float(self.orbit_r), float(self.orbit_r))
@@ -301,11 +303,14 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
         self.total_slots = max(1, int(total_slots))
         self.orientation = "vertical"
         self._reverse = False
-        self.margin = 10
-        self.label_h = 20
-        self.slot_w = 40
-        self.slot_h = 20
-        self.gap = 5
+
+        # === 尺寸参数 (ID在内部顶部，紧凑型) ===
+        self.margin = 5
+        self.label_h = 15  # 顶部预留文字高度
+        self.slot_w = 30  # 槽位宽
+        self.slot_h = 12  # 槽位高 (紧凑)
+        self.gap = 3.5  # 间距
+
         self._cells = [ConveyorCellState(False, None) for _ in range(self.total_slots)]
         self.update_geometry_size()
 
@@ -315,6 +320,7 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
     def update_geometry_size(self):
         step_y = self.slot_h + self.gap
         w = self.margin * 2 + self.slot_w
+        # 高度包含顶部的 label_h
         h = self.margin * 2 + self.label_h + self.total_slots * step_y
         self.setFixedSize(int(w), int(h))
 
@@ -333,20 +339,31 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
         self.update()
 
     def get_entry_point(self) -> QPointF:
+        # 入口在顶部中心
         return QPointF(float(self.width() / 2), 0.0)
 
     def get_exit_point(self) -> QPointF:
+        # 出口在底部中心
         return QPointF(float(self.width() / 2), float(self.height()))
 
     def paintEvent(self, _):
         try:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+            # 绘制整体背景框
             p.setBrush(QColor("#F5F5F5"))
             p.setPen(QPen(QColor("#BDBDBD"), 1))
             p.drawRect(self.rect().adjusted(1, 1, -1, -1))
+
+            # 绘制顶部 ID
             self.paint_id(p)
-            x0, y0 = self.margin, self.margin + self.label_h
+
+            # 绘制槽位
+            x0 = self.margin
+            # y0 起始点要避开顶部的 ID 区域
+            y0 = self.margin + self.label_h
+
             for i in range(self.total_slots):
                 rect = QRectF(x0, y0 + i * (self.slot_h + self.gap), self.slot_w, self.slot_h)
                 self._draw_cell(p, rect, self._cells[i])
@@ -359,7 +376,7 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
         if cell.occupied:
             p.setBrush(QColor("#8BC34A"))
             p.drawRect(rect)
-            if cell.group_id:
+            if cell.group_id and rect.height() > 10:
                 p.setPen(Qt.GlobalColor.black)
                 p.setFont(QFont("Arial", 6))
                 p.drawText(rect, Qt.AlignmentFlag.AlignCenter, cell.group_id[:4])
@@ -380,9 +397,6 @@ class PhysicalPanel(QWidget):
 
         self.outer_widget = None
         self.inner_widget = None
-        self.conv1_widget = None
-        self.conv2_widget = None
-        self.conv3_widget = None
 
         if config_data:
             self.build_from_config(config_data)
@@ -415,13 +429,6 @@ class PhysicalPanel(QWidget):
                 w = ContinuousConveyorWidget(wid, cfg.get("n_slots", 10), "vertical", self)
                 self.devices[wid] = w
 
-                if "conv_1" in wid:
-                    self.conv1_widget = w
-                elif "cutter" in wid:
-                    self.conv2_widget = w
-                elif "conv_2" in wid:
-                    self.conv3_widget = w
-
             # 4. 端口标记
             for link in self.links:
                 from_id = link.get("from_id")
@@ -443,17 +450,20 @@ class PhysicalPanel(QWidget):
 
     def perform_auto_layout(self):
         """
-        布局逻辑 V1.7 (最终修正版)：
-        1. 放置 Outer Rack (左上)。
-        2. 放置 Inner Rack (Outer 的右侧，不换行，间距较小)。
-        3. 放置 Conveyors (Inner 的出口正下方)。
+        布局逻辑 V1.9 (支持多级传送带垂直级联)：
+        1. Outer Rack (左上基准)
+        2. Inner Rack (紧贴 Outer 右侧)
+        3. 传送带链式布局:
+           - 先放置连接到 Inner Rack 的头传送带
+           - 再循环处理 Conveyor -> Conveyor 的连接，将其放置在上游传送带的正下方
         """
-        x_margin, y_margin = 50, 50
-        gap_between_racks = 20 # ✨ 将间距从 150 减小到 20，拉近距离
+        x_margin, y_margin = 20, 2
+        gap_between_racks = 20
+        vertical_gap_conveyors = 20  # 传送带之间的垂直间隙
 
         placed_ids = set()
 
-        # --- 1. 放置 Outer Rack (最左边) ---
+        # --- 1. 放置 Outer Rack (基准) ---
         current_x = x_margin
         current_y = y_margin
 
@@ -463,31 +473,31 @@ class PhysicalPanel(QWidget):
             w.move(current_x, current_y)
             w.show()
             placed_ids.add(oid)
-            # 向右移动光标
             current_x += w.width() + gap_between_racks
 
-            # --- 2. 放置 Inner Rack (紧接着 Outer 放在右边) ---
-
+        # --- 2. 放置 Inner Rack (紧贴 Outer 右侧) ---
         inner_ids = [k for k, v in self.devices.items() if isinstance(v, InnerRackWidget)]
         for iid in inner_ids:
             w_inner = self.devices[iid]
             w_inner.move(current_x, current_y)
             w_inner.show()
             placed_ids.add(iid)
-
             current_x += w_inner.width() + gap_between_racks
 
-        # --- 3. 放置 Conveyors (根据 Inner 的位置定点投放) ---
+        # --- 3. 传送带链式布局 ---
+
+        # 3.1 第一步：处理 "Inner -> Conveyor" (链条头部)
         for link in self.links:
             fid = link.get("from_id")
             tid = link.get("to_id")
 
-            f_dev = self.devices.get(fid)  # Inner
-            t_dev = self.devices.get(tid)  # Conveyor
+            if tid in placed_ids: continue
 
-            # 只有 "Inner -> Conveyor" 的情况才进行特殊定位
+            f_dev = self.devices.get(fid)
+            t_dev = self.devices.get(tid)
+
+            # [Inner -> Conveyor]
             if isinstance(f_dev, InnerRackWidget) and isinstance(t_dev, ContinuousConveyorWidget):
-
                 drop_slot = 0
                 if "params" in link and "rack_drop_pos" in link["params"]:
                     drop_slot = int(link["params"]["rack_drop_pos"])
@@ -497,16 +507,52 @@ class PhysicalPanel(QWidget):
                 abs_exit_x = f_dev.pos().x() + anchor_pos.x()
                 abs_exit_y = f_dev.pos().y() + anchor_pos.y()
 
-                # 设置传送带位置：居中对齐出口，位于下方
                 target_x = abs_exit_x - (t_dev.width() / 2)
-                target_y = abs_exit_y + 60
+                target_y = abs_exit_y + 40  # 与 Inner 的间距
 
                 t_dev.move(int(target_x), int(target_y))
                 t_dev.show()
                 placed_ids.add(tid)
 
-        # --- 4. 处理未放置的组件 (孤立的) ---
-        orphan_y = current_y + 500
+        # 3.2 第二步：处理 "Conveyor -> Conveyor" (链条延伸)
+        # 使用循环以处理多级级联 (A->B->C->D)
+        # 循环次数上限设为设备总数，防止死循环
+        max_loops = len(self.devices)
+        for _ in range(max_loops):
+            changes_made = False
+            for link in self.links:
+                fid = link.get("from_id")
+                tid = link.get("to_id")
+
+                # 如果目标已放置，跳过
+                if tid in placed_ids: continue
+                # 如果源头还没放置，先跳过等待下一轮
+                if fid not in placed_ids: continue
+
+                f_dev = self.devices.get(fid)
+                t_dev = self.devices.get(tid)
+
+                # [Conveyor -> Conveyor]
+                if isinstance(f_dev, ContinuousConveyorWidget) and isinstance(t_dev, ContinuousConveyorWidget):
+                    # 父级传送带的位置
+                    parent_center_x = f_dev.pos().x() + (f_dev.width() / 2)
+                    parent_bottom_y = f_dev.pos().y() + f_dev.height()
+
+                    # 子级传送带位置：水平居中对齐，位于下方
+                    target_x = parent_center_x - (t_dev.width() / 2)
+                    target_y = parent_bottom_y + vertical_gap_conveyors
+
+                    t_dev.move(int(target_x), int(target_y))
+                    t_dev.show()
+                    placed_ids.add(tid)
+                    changes_made = True
+
+            # 如果这一轮没有任何新设备被放置，说明所有能放的都放了
+            if not changes_made:
+                break
+
+        # --- 4. 处理孤立组件 ---
+        orphan_y = current_y + 400
         orphan_x = x_margin
 
         remaining = [k for k in self.devices.keys() if k not in placed_ids]
@@ -521,7 +567,7 @@ class PhysicalPanel(QWidget):
         try:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            pen = QPen(QColor("#FF5722"), 2, Qt.PenStyle.DashLine)
+            pen = QPen(QColor("#FF5722"), 1, Qt.PenStyle.DashLine)
             p.setPen(pen)
 
             for link in self.links:
@@ -570,12 +616,10 @@ class PhysicalPanel(QWidget):
             dx, dy = end.x() - start.x(), end.y() - start.y()
             if abs(dx) < 1 and abs(dy) < 1: return
             angle = math.atan2(dy, dx)
-            arrow_size = 10
+            arrow_size = 5
             p1 = end - QPointF(math.cos(angle + math.pi / 6) * arrow_size, math.sin(angle + math.pi / 6) * arrow_size)
             p2 = end - QPointF(math.cos(angle - math.pi / 6) * arrow_size, math.sin(angle - math.pi / 6) * arrow_size)
             p.setBrush(QColor("#FF5722"))
             p.drawPolygon(QPolygonF([end, p1, p2]))
         except Exception:
             pass
-
-
