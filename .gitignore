@@ -8,4 +8,5 @@
 /production_line_layer
 /IndusSim/output
 /weijia_sim/output
+/weijia_sim/input
 *.pyc
