@@ -608,7 +608,7 @@ class PhysicalPanel(QWidget):
                 self.draw_connection(p, start_pos, end_pos)
             p.end()
         except Exception:
-            vufeheuhfu
+            pass
 
     def draw_connection(self, p, start, end):
         try:
