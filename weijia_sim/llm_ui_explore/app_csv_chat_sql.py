@@ -3,6 +3,7 @@ import tempfile
 import duckdb
 import pandas as pd
 import streamlit as st
+import math
 
 from df_llm import client  # your existing HF InferenceClient
 

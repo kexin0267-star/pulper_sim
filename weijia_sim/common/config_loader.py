@@ -12,6 +12,8 @@ from weijia_sim.common.data_config import (
     RackToConveyorDropConfig,
     LinkConfig
 )
+from weijia_sim.common.event import EventManager
+from weijia_sim.common.event_source_loader import load_events_csv
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
 INPUT_DIR = os.path.join(WEIJIA_BASE_DIR, "input")
@@ -36,7 +38,7 @@ class ScenarioConfig:
     end_devices: List[EndDeviceConfig] = field(default_factory=list)
     links: List[LinkConfig] = field(default_factory=list)
     break_source_file: Optional[str] = None
-    break_events: dict[str, dict[str, list[RunBreakWindow]]] | None = None
+    event_manager: EventManager | None = None
 
 
 def _as_dict(v: Any) -> dict[str, Any]:
@@ -131,13 +133,14 @@ def load_scenario(name: str) -> ScenarioConfig:
 
     # --- event_sources / break source file ---
     event_sources = _as_dict(root.get("event_sources"))
-    break_src = _as_dict(event_sources.get("break"))
-    break_source_file = break_src.get("file")
-    break_events = None
-    if break_source_file is not None:
-        break_source_file = str(break_source_file)
-        csv_path = os.path.join(INPUT_DIR, break_source_file)
-        break_events = load_break_source_csv(csv_path)
+    source_file = event_sources.get("file")
+    event_manager = None
+    if source_file is not None:
+        source_file = str(source_file)
+        csv_path = os.path.join(INPUT_DIR, source_file)
+        event_manager = load_events_csv(
+            csv_path)
+        x = 3
 
     # --- build ScenarioConfig (only lists, no single cfgs) ---
     cfg = ScenarioConfig(
@@ -150,8 +153,8 @@ def load_scenario(name: str) -> ScenarioConfig:
         rack_to_conveyor_drops=rack_to_conveyor_drops,
         end_devices=end_devices,
         links=links,
-        break_source_file=break_source_file,
-        break_events=break_events,
+        break_source_file=source_file,
+        event_manager= event_manager,
     )
 
     return cfg

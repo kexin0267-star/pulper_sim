@@ -47,8 +47,8 @@ class SimManager:
         )
 
         self.run_id = manager_cfg.run_id
-        if self.run_id and scenario_cfg.break_events is not None:
-            if self.run_id not in scenario_cfg.break_events:
+        if self.run_id and scenario_cfg.event_manager is not None:
+            if self.run_id not in scenario_cfg.event_manager.break_events:
                 raise KeyError(f"run_id not found in break_events: {self.run_id}")
 
         # ============================================================
@@ -152,6 +152,7 @@ class SimManager:
             self._bind_link(link)
 
         self._apply_effective_breaks()
+        self._apply_rate_changes()
 
 
         # ============================================================
@@ -230,16 +231,19 @@ class SimManager:
     def _apply_effective_breaks(self) -> None:
         """
         Apply effective break windows to all devices for this run_id:
-            effective = planned(cfg.break_windows) + run(scenario.break_events[run_id][device_id])
+            effective = planned(cfg.break_windows) + run(event_manager.break_events[run_id][device_id])
 
         Must be called BEFORE starting any device processes (start_making/setup).
         """
         if self.run_id is None:
             return
-        if self.scenario_cfg.break_events is None:
+
+        em = getattr(self.scenario_cfg, "event_manager", None)
+        if em is None:
             return
 
-        run_map = self.scenario_cfg.break_events.get(self.run_id, {}) or {}
+        # run_map: device_id -> List[BreakEvent]
+        run_map = (em.break_events.get(self.run_id, {}) or {})
 
         for dev_id, dev in self.device_registry.all().items():
             # planned windows from cfg (most devices)
@@ -253,19 +257,78 @@ class SimManager:
             if ed_cfg is not None and hasattr(ed_cfg, "break_windows"):
                 planned = list(ed_cfg.break_windows or [])
 
-            run_wins = list(run_map.get(dev_id, []) or [])
+            # convert BreakEvent -> BreakWindow List
+            run_events = list(run_map.get(dev_id, []) or [])
+
+            run_wins: list[BreakWindow] = [
+                {"start": float(ev.start), "end": float(ev.end)}
+                for ev in run_events
+            ]
 
             if not planned and not run_wins:
                 continue
 
             effective = merge_break_windows(planned, run_wins)
 
-            # Preferred: a public setter on the device
             if hasattr(dev, "set_break_windows"):
                 dev.set_break_windows(effective)
             else:
-                raise ValueError('Device does not support setting break windows: {dev_id}')
+                raise ValueError(f"Device does not support setting break windows: {dev_id}")
 
+    def _apply_rate_changes(self) -> None:
+        """
+        Schedule rate_change events for this run_id.
+
+        Source:
+            scenario_cfg.event_manager.rate_change_events[run_id][device_id] -> List[RateChangeEvent]
+
+        Each RateChangeEvent uses:
+            start: trigger time
+            params["interval"]: new interval
+        """
+        if self.run_id is None:
+            return
+
+        em = getattr(self.scenario_cfg, "event_manager", None)
+        if em is None:
+            return
+
+        run_map = em.rate_change_events.get(self.run_id, {}) or {}
+
+        for dev_id, evs in run_map.items():
+            # 找到设备实例
+            dev = self.device_registry.all().get(dev_id)
+            if dev is None:
+                raise KeyError(f"rate_change references unknown device_id: {dev_id}")
+
+            # 必须支持 set_interval
+            if not hasattr(dev, "set_interval"):
+                raise ValueError(f"Device does not support set_interval: {dev_id}")
+
+            for ev in (evs or []):
+                # 每个事件一个 process（简单直观）
+                self.env.process(self._run_rate_change_event(dev_id, dev, ev))
+
+    def _run_rate_change_event(self, dev_id: str, dev: object, ev):
+        """
+        One scheduled rate_change event.
+        """
+        # ev.start is absolute simulation time
+        delay = float(ev.start) - float(self.env.now)
+        if delay > 0:
+            yield self.env.timeout(delay)
+
+        # interval comes from params
+        new_interval = float(ev.params["interval"])
+
+        # apply
+        dev.set_interval(new_interval)
+
+        # optional log
+        try:
+            self.log(f"[{self.env.now:0.2f}] rate_change | {dev_id}.interval = {new_interval}")
+        except Exception:
+            pass
 
     def run(self, until: Optional[float] = None):
         t = until if until is not None else self.manager_cfg.until
@@ -276,8 +339,8 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    scenario = load_scenario("scenario_002")
-    get_logger(filename='scenario_002')
+    scenario = load_scenario("scenario_001")
+    get_logger(filename='scenario_001')
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
         scenario_cfg=scenario,
@@ -287,7 +350,7 @@ if __name__ == "__main__":
         ),
         manager_cfg=SimManagerConfig(
             until=30,
-            run_id='',
+            run_id='r001',
         ),
     )
 

@@ -17,7 +17,7 @@ class Conveyor(PutGetDevice):
     ):
         super().__init__(env=env, id=cfg.id, break_gate=BreakGate(getattr(cfg, "break_windows", []) or []))
         self.n = cfg.n_slots
-        self.dt = cfg.interval
+        self.interval = cfg.interval
         self.pickup_pos = 0
         self.discharge_pos = self.n - 1
         self.upstream: PutGetDevice | None = None
@@ -47,6 +47,9 @@ class Conveyor(PutGetDevice):
 
     def setup(self):
         self.env.process(self._run())
+
+    def set_interval(self, interval):
+        self.interval = interval
 
     def set_end_device(self, device: EndDevice,  port: str):
         if port != "drop":
@@ -160,7 +163,7 @@ class Conveyor(PutGetDevice):
 
     def _run(self):
         while True:
-            yield self.env.timeout(self.dt)
+            yield self.env.timeout(self.interval)
             if not self.is_working():
                 log(f'[{self.env.now:0f}] Conveyor {self.id} BREAK/STOP')
                 continue
@@ -297,6 +300,7 @@ class Conveyor(PutGetDevice):
             "running": running,
             "in_break": in_break,
             "is_working": is_working,
+            "interval": self.interval,
             "blocked_reason": reason,
             "upstream_id": upstream_id,
             "downstream_id": downstream_id,

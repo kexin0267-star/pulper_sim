@@ -30,6 +30,8 @@ class FolderMachine:
 
         self._gate = BreakGate(cfg.break_windows)
 
+        self.interval = cfg.interval  # 每隔多少秒投一条纸
+
     def set_downstream(self, target_rack: OuterRack):
         self.downstream = target_rack
 
@@ -46,6 +48,9 @@ class FolderMachine:
 
     def is_working(self) -> bool:
         return self._running and self._gate.is_open(self.env.now)
+
+    def set_interval(self, interval):
+        self.interval = interval
 
     def stop(self) -> None:
         self._running = False
@@ -64,7 +69,7 @@ class FolderMachine:
                 yield self.env.process(self._wait_until_open())
                 continue
 
-            yield self.env.timeout(self.cfg.interval)
+            yield self.env.timeout(self.interval)
             if not self.is_working():
                 # avoid making during break
                 continue
@@ -116,6 +121,7 @@ class FolderMachine:
 
         return {
             "running": self._running,
+            "interval": self.interval,
             "in_break": in_break,
             "is_working": is_working,
             "downstream_id": downstream_id,
