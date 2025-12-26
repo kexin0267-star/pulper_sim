@@ -63,7 +63,7 @@ class OuterRack(PutGetDevice):
         # 原型：直接塞 items
         self.store.items.clear()
         for i in range(init_upper):
-            self.store.items.append(Item(id=f"i_roll_{i}", payload={'created_at': self.env.now}))
+            self.store.items.append(Item(id=f"{self.id}_{i}", payload={'created_at': self.env.now}))
 
         # 派生检查
         assert self.upper_level + self.lower_level == self.cfg.total_slots
@@ -83,48 +83,48 @@ class OuterRack(PutGetDevice):
 
     # ---------- physics actions ----------
 
-    def put(self, paper: Any):
+    def put(self, item: Item) -> None:
         """
-        对外接口：返回一个 Event，内部用 env.process 包装 _put 协程。
-        用法：yield rack.put(paper)
+        Synchronous put (to support being downstream of Conveyor).
+        Usage: rack.put(item)  # no yield
         """
-        return self.env.process(self._put(paper))
+        if not self.can_put():
+            raise ValueError(f"OuterRack '{self.id}' cannot put now (full/break).")
 
-    def _put(self, item: Item):
-        """
-        左侧折叠机放入新纸条（单 store）：
-          - 直接 upper.put(paper)
-          - lower_level 自动减少（派生）
-        """
-        yield self.store.put(item)
+        # 直接塞入 upper（UpperLowerBoundStore 的 upper_level 通常由 len(items) 派生）
+        self.store.items.append(item)
 
         # invariants
         assert self.upper_level + self.lower_level == self.cfg.total_slots
         assert self.upper_level <= self.store.capacity
         assert self.lower_min <= self.lower_level <= self.lower_max
 
-    def get(self, *, select: Optional[Callable[[list], Any]] = None):
+    def get(self, *, select=None) -> Item:
         """
-        对外接口：返回一个 Event，内部用 env.process 包装 _get 协程。
-        用法：paper = yield rack.get()
+        Synchronous get.
+        Usage: item = rack.get()
         """
-        return self.env.process(self._get(select=select))
+        if not self.can_get():
+            raise ValueError(f"OuterRack '{self.id}' cannot get now (min-level/break).")
 
-    def _get(self, *, select: Optional[Callable[[list], Any]] = None):
-        """
-        右侧抽纸（单 store）：
-          - 直接 upper.get(select)
-          - min-level gate 保证不会抽到 < upper_min
-          - lower_level 自动增加（派生）
-        """
-        paper = yield self.store.get(select=select)
+        if not self.store.items:
+            raise ValueError(f"OuterRack '{self.id}' store is empty unexpectedly.")
+
+        # 支持选择策略：select(items)->item
+        if select is None:
+            item = self.store.items.pop(0)
+        else:
+            chosen = select(self.store.items)
+            # 从 list 里移除 chosen
+            idx = self.store.items.index(chosen)
+            item = self.store.items.pop(idx)
 
         # invariants
         assert self.upper_level + self.lower_level == self.cfg.total_slots
         assert self.cfg.upper_min <= self.upper_level <= self.store.capacity
         assert self.lower_min <= self.lower_level <= self.lower_max
 
-        return paper
+        return item
 
     # ---------- debug helper ----------
     def snapshot(self) -> dict:

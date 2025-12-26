@@ -78,7 +78,7 @@ class RotatingRack(PutGetDevice):
 
         # PICK
         self._log_pickup(put_slot, action="PICK")
-        item = yield self.upper_stream.get()
+        item = self.upper_stream.get()
         item.payload["put_to_inner"]=float(self.env.now)
         yield put_slot.store.put(item)
 

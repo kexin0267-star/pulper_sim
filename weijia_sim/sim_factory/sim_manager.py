@@ -222,6 +222,14 @@ class SimManager:
            and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
 
+        #5 Conveyor -> OuterRack
+        elif isinstance(from_dev, Conveyor) \
+           and link.from_port == "drop" \
+           and isinstance(to_dev, OuterRack) \
+           and link.to_port == 'upstream':
+            from_dev.set_downstream(to_dev)
+
+
         else:
             self.log(
             f"[SimManager] Unsupported link: "
@@ -339,8 +347,9 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    scenario = load_scenario("scenario_001")
-    get_logger(filename='scenario_001')
+    file_name = 'scenario_003'
+    scenario = load_scenario(file_name)
+    get_logger(filename=file_name)
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
         scenario_cfg=scenario,
