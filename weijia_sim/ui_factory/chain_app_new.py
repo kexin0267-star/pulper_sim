@@ -1,4 +1,6 @@
-# # chain_app_new.py  V2.5 (Main)
+# # ======================
+# # chain_app_new.py  V2.5 (Main) (patched)
+# # ======================
 # # 基础配置与依赖层 + UI 组织层 + 播放渲染层（主文件）
 # from __future__ import annotations
 # import sys
@@ -17,7 +19,7 @@
 #     ConveyorCellState,
 # )
 #
-# #--调用的组件文件（数据解析/表格/仿真worker/json编辑）--
+# # --调用的组件文件（数据解析/表格/仿真worker/json编辑）--
 # from chain_app_components import (
 #     OuterFrame,
 #     load_outer_frames,
@@ -27,6 +29,7 @@
 #     DataFrameModel,
 #     SimulationWorker,
 #     JsonEditorPage,
+#     CsvEditorPage,  # <--- [新增] 导入 CSV 编辑器
 # )
 #
 # # ==========================================
@@ -73,7 +76,7 @@
 #         # 当前场景 json
 #         self.current_scenario_config: Dict[str, Any] = {}
 #
-#         # 顶层 tabs：固定两个 + 动态 JSON tab
+#         # 顶层 tabs：固定两个 + 动态 JSON/CSV tab
 #         self.tabs = QtWidgets.QTabWidget()
 #         self.tabs.setTabsClosable(True)
 #         self.tabs.tabCloseRequested.connect(self.on_top_tab_close_requested)
@@ -164,6 +167,52 @@
 #                 pass
 #
 #     # -------------------------
+#     # CSV 编辑（顶层 Tab） [新增功能]
+#     # -------------------------
+#     def _open_selected_csv_as_top_tab(self):
+#         csv_name = self.combo_events.currentText().strip()
+#         if not csv_name or "not found" in csv_name or "No .csv" in csv_name:
+#             QtWidgets.QMessageBox.warning(self, "提示", "请选择有效的 CSV 文件。")
+#             return
+#
+#         # 这里的 csv_name 包含后缀
+#         csv_path = INPUT_DIR / csv_name
+#
+#         if not csv_path.exists():
+#             QtWidgets.QMessageBox.critical(self, "错误", f"文件不存在：\n{csv_path}")
+#             return
+#
+#         # 检查是否已打开
+#         for i in range(2, self.tabs.count()):
+#             w = self.tabs.widget(i)
+#             if isinstance(w, CsvEditorPage) and Path(w.csv_path) == csv_path:
+#                 self.tabs.setCurrentIndex(i)
+#                 self._hide_fixed_tab_close_buttons()
+#                 return
+#
+#         # 创建新页
+#         page = CsvEditorPage(csv_path, input_dir=INPUT_DIR)
+#         page.saved.connect(self._on_csv_saved_refresh)
+#
+#         idx = self.tabs.addTab(page, f" {csv_path.name} ")
+#         self.tabs.setCurrentIndex(idx)
+#         self._hide_fixed_tab_close_buttons()
+#
+#     def _on_csv_saved_refresh(self, saved_path_str: str):
+#         saved_path = Path(saved_path_str)
+#         self._refresh_scenarios()
+#
+#         if saved_path.exists() and saved_path.suffix.lower() == ".csv":
+#             try:
+#                 if INPUT_DIR.exists() and saved_path.parent.resolve() == INPUT_DIR.resolve():
+#                     fname = saved_path.name
+#                     idx = self.combo_events.findText(fname)
+#                     if idx >= 0:
+#                         self.combo_events.setCurrentIndex(idx)
+#             except Exception:
+#                 pass
+#
+#     # -------------------------
 #     # UI 组织层：Simulation Tab
 #     # -------------------------
 #     def _build_simulation_tab(self):
@@ -195,6 +244,7 @@
 #         l1.setSpacing(10)
 #         l1.setContentsMargins(10, 20, 10, 10)
 #
+#         # === 1.1 Scenario Select ===
 #         l1.addWidget(QtWidgets.QLabel("Select Scenario (input/*.json):"))
 #
 #         row_scn = QtWidgets.QHBoxLayout()
@@ -210,6 +260,23 @@
 #         self.btn_open_json.clicked.connect(self._open_selected_json_as_top_tab)
 #         row_scn.addWidget(self.btn_open_json, 0)
 #         l1.addLayout(row_scn)
+#
+#         # === 1.2 Event Source Select [新增] ===
+#         l1.addWidget(QtWidgets.QLabel("Select Event Source (input/*.csv):"))
+#
+#         row_csv = QtWidgets.QHBoxLayout()
+#         self.combo_events = QtWidgets.QComboBox()
+#         row_csv.addWidget(self.combo_events, 1)
+#
+#         self.btn_open_csv = QtWidgets.QPushButton("📂 Open")
+#         self.btn_open_csv.setFixedHeight(28)
+#         self.btn_open_csv.setStyleSheet(
+#             "background:#0097A7; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"
+#         )
+#         self.btn_open_csv.clicked.connect(self._open_selected_csv_as_top_tab)
+#         row_csv.addWidget(self.btn_open_csv, 0)
+#         l1.addLayout(row_csv)
+#         # =======================================
 #
 #         time_layout = QtWidgets.QHBoxLayout()
 #         time_layout.addWidget(QtWidgets.QLabel("Duration (s):"))
@@ -371,27 +438,40 @@
 #     # 场景刷新 / 选择变化
 #     # -------------------------
 #     def _refresh_scenarios(self):
+#         # 1. 刷新 JSON List
 #         self.combo_scenarios.blockSignals(True)
 #         self.combo_scenarios.clear()
 #
 #         if not INPUT_DIR.exists():
 #             self.combo_scenarios.addItem("input folder not found")
-#             self.combo_scenarios.blockSignals(False)
-#             return
-#
-#         files = sorted(glob.glob(str(INPUT_DIR / "*.json")))
-#         if not files:
-#             self.combo_scenarios.addItem("No .json files found")
-#             self.combo_scenarios.blockSignals(False)
-#             return
-#
-#         for f in files:
-#             self.combo_scenarios.addItem(Path(f).stem)
+#         else:
+#             files = sorted(glob.glob(str(INPUT_DIR / "*.json")))
+#             if not files:
+#                 self.combo_scenarios.addItem("No .json files found")
+#             else:
+#                 for f in files:
+#                     self.combo_scenarios.addItem(Path(f).stem)
 #
 #         self.combo_scenarios.blockSignals(False)
-#
 #         if self.combo_scenarios.count() > 0:
 #             self.on_scenario_changed(self.combo_scenarios.currentText())
+#
+#         # 2. [新增] 刷新 CSV List
+#         self.combo_events.blockSignals(True)
+#         self.combo_events.clear()
+#
+#         if not INPUT_DIR.exists():
+#             self.combo_events.addItem("input folder not found")
+#         else:
+#             csv_files = sorted(glob.glob(str(INPUT_DIR / "*.csv")))
+#             if not csv_files:
+#                 self.combo_events.addItem("No .csv files")
+#             else:
+#                 for f in csv_files:
+#                     # 使用 name (带后缀) 以区分不同文件
+#                     self.combo_events.addItem(Path(f).name)
+#
+#         self.combo_events.blockSignals(False)
 #
 #     def on_scenario_changed(self, scenario_name: str):
 #         if not scenario_name or "not found" in scenario_name or "No .json" in scenario_name:
@@ -418,7 +498,7 @@
 #             self.lbl_status.setText(f"Error loading layout: {e}")
 #
 #     # -------------------------
-#     # 仿真分析层：Run Simulation（worker 在 components 文件）
+#     # 仿真分析层：Run Simulation
 #     # -------------------------
 #     def on_run_simulation(self):
 #         name = self.combo_scenarios.currentText()
@@ -454,7 +534,7 @@
 #         QtWidgets.QMessageBox.critical(self, "Simulation Error", f"仿真出错:\n{err_msg}")
 #
 #     # -------------------------
-#     # 数据加载：Auto Load（解析层在 components 文件）
+#     # 数据加载：Auto Load
 #     # -------------------------
 #     def on_load_hardcoded_files(self):
 #         if not DEFAULT_CSV_DIR.exists():
@@ -523,7 +603,6 @@
 #
 #             if f_path and real_widget:
 #                 try:
-#                     # 注意：ConveyorCellState 由 AII_qt 导入，这里传给解析函数
 #                     df, frames, times, n = load_conveyor_frames(f_path, cid, ConveyorCellState)
 #
 #                     view, model = self._add_table_tab_dynamic(cid)
@@ -562,8 +641,11 @@
 #             self.view_out.resizeColumnsToContents()
 #             self.frame_slider.setMaximum(max(0, len(self.outer_frames) - 1))
 #             self.on_reset()
-#             if self.outer_frames and hasattr(self.phys_panel, "outer_widget"):
+#             if self.outer_frames and hasattr(self.phys_panel, "outer_widget") and self.phys_panel.outer_widget:
 #                 self.phys_panel.outer_widget.set_total_slots(self.outer_frames[0].total)
+#                 # 首帧把 items_head 喂给 UI（用于从右向左显示）
+#                 if hasattr(self.phys_panel.outer_widget, "set_items_head"):
+#                     self.phys_panel.outer_widget.set_items_head(self.outer_frames[0].items_head)
 #                 QtCore.QTimer.singleShot(50, lambda: self.phys_panel.update())
 #         except Exception as e:
 #             print(f"Error loading Outer: {e}")
@@ -574,7 +656,7 @@
 #             self.inner_df = pd.read_csv(path)
 #             self.model_in.set_df(self.inner_df)
 #             self.view_in.resizeColumnsToContents()
-#             if hasattr(self.phys_panel, "inner_widget"):
+#             if hasattr(self.phys_panel, "inner_widget") and self.phys_panel.inner_widget:
 #                 self.phys_panel.inner_widget.set_frames(self.inner_frames)
 #         except Exception as e:
 #             print(f"Error loading Inner: {e}")
@@ -656,15 +738,28 @@
 #
 #         self.lbl_time.setText(f"t={cur_time:.2f}")
 #
-#         # Outer + 红绿灯 + 掉球触发
+#         # Outer：items_head(从右向左显示) + 红绿灯 + 掉球触发(掉的是上一帧 items_head[0])
 #         if hasattr(self.phys_panel, "outer_widget") and self.phys_panel.outer_widget:
+#             ow = self.phys_panel.outer_widget
+#
+#             if hasattr(ow, "set_items_head"):
+#                 ow.set_items_head(getattr(f_curr, "items_head", []))
+#
 #             if logic_step:
 #                 if self._prev_upper is not None and f_curr.upper < self._prev_upper:
-#                     self.phys_panel.outer_widget.transfer_one_from_right()
+#                     drop_id = None
+#                     if self.k > 0:
+#                         prev_items = getattr(self.outer_frames[self.k - 1], "items_head", [])
+#                         if prev_items:
+#                             drop_id = prev_items[0]
+#                     try:
+#                         ow.transfer_one_from_right(drop_id)
+#                     except TypeError:
+#                         ow.transfer_one_from_right()
 #                 self._prev_upper = f_curr.upper
 #
-#             self.phys_panel.outer_widget.set_state(f_curr.upper, f_curr.lower)
-#             self.phys_panel.outer_widget.set_stall_status(f_curr.stall)
+#             ow.set_state(f_curr.upper, f_curr.lower)
+#             ow.set_stall_status(f_curr.stall)
 #
 #         # Inner：按时间更新
 #         if self.inner_frames and hasattr(self.phys_panel, "inner_widget") and self.phys_panel.inner_widget:
@@ -691,16 +786,18 @@
 # if __name__ == "__main__":
 #     main()
 
+
 # ======================
-# chain_app_new.py  V2.5 (Main) (patched)
+# chain_app_new.py  V2.5 (Main) (patched: multi-outer load & render)
 # ======================
 # 基础配置与依赖层 + UI 组织层 + 播放渲染层（主文件）
 from __future__ import annotations
 import sys
 import glob
 import json
+import bisect
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import pandas as pd
 from PyQt6 import QtCore, QtWidgets
 
@@ -722,6 +819,7 @@ from chain_app_components import (
     DataFrameModel,
     SimulationWorker,
     JsonEditorPage,
+    CsvEditorPage,  # <--- CSV 编辑器
 )
 
 # ==========================================
@@ -752,23 +850,28 @@ class MainWindow(QtWidgets.QMainWindow):
         # 动态数据存储
         self.conveyor_data: Dict[str, Any] = {}
 
-        # Outer / Inner
+        # Outer / Inner（主 outer 的帧仍用于时间轴/播放推进）
         self.outer_frames: List[OuterFrame] = []
         self.outer_df = None
         self.inner_frames: List[Frame] = []
         self.inner_df = None
+
+        # --- [新增] 多 Outer 支持容器 ---
+        # oid -> {df, frames, times, widget, model, view}
+        self.outer_data: Dict[str, Any] = {}
+        self.outer_primary_id: Optional[str] = None
+        self._prev_upper_map: Dict[str, int] = {}  # 每个 outer 的上一帧 upper（用于掉球逻辑）
 
         # 播放状态
         self.playing = False
         self.step_ms = 300
         self.acc_ms = 0.0
         self.k = 0
-        self._prev_upper = None
-
+        self._prev_upper = None  # 保留兼容（旧逻辑）
         # 当前场景 json
         self.current_scenario_config: Dict[str, Any] = {}
 
-        # 顶层 tabs：固定两个 + 动态 JSON tab
+        # 顶层 tabs：固定两个 + 动态 JSON/CSV tab
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self.on_top_tab_close_requested)
@@ -823,7 +926,6 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, "错误", f"文件不存在：\n{json_path}")
             return
 
-        # 已打开则切换到该页
         for i in range(2, self.tabs.count()):
             w = self.tabs.widget(i)
             if isinstance(w, JsonEditorPage) and Path(w.json_path) == json_path:
@@ -859,6 +961,48 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
 
     # -------------------------
+    # CSV 编辑（顶层 Tab）
+    # -------------------------
+    def _open_selected_csv_as_top_tab(self):
+        csv_name = self.combo_events.currentText().strip()
+        if not csv_name or "not found" in csv_name or "No .csv" in csv_name:
+            QtWidgets.QMessageBox.warning(self, "提示", "请选择有效的 CSV 文件。")
+            return
+
+        csv_path = INPUT_DIR / csv_name
+        if not csv_path.exists():
+            QtWidgets.QMessageBox.critical(self, "错误", f"文件不存在：\n{csv_path}")
+            return
+
+        for i in range(2, self.tabs.count()):
+            w = self.tabs.widget(i)
+            if isinstance(w, CsvEditorPage) and Path(w.csv_path) == csv_path:
+                self.tabs.setCurrentIndex(i)
+                self._hide_fixed_tab_close_buttons()
+                return
+
+        page = CsvEditorPage(csv_path, input_dir=INPUT_DIR)
+        page.saved.connect(self._on_csv_saved_refresh)
+
+        idx = self.tabs.addTab(page, f" {csv_path.name} ")
+        self.tabs.setCurrentIndex(idx)
+        self._hide_fixed_tab_close_buttons()
+
+    def _on_csv_saved_refresh(self, saved_path_str: str):
+        saved_path = Path(saved_path_str)
+        self._refresh_scenarios()
+
+        if saved_path.exists() and saved_path.suffix.lower() == ".csv":
+            try:
+                if INPUT_DIR.exists() and saved_path.parent.resolve() == INPUT_DIR.resolve():
+                    fname = saved_path.name
+                    idx = self.combo_events.findText(fname)
+                    if idx >= 0:
+                        self.combo_events.setCurrentIndex(idx)
+            except Exception:
+                pass
+
+    # -------------------------
     # UI 组织层：Simulation Tab
     # -------------------------
     def _build_simulation_tab(self):
@@ -890,6 +1034,7 @@ class MainWindow(QtWidgets.QMainWindow):
         l1.setSpacing(10)
         l1.setContentsMargins(10, 20, 10, 10)
 
+        # === 1.1 Scenario Select ===
         l1.addWidget(QtWidgets.QLabel("Select Scenario (input/*.json):"))
 
         row_scn = QtWidgets.QHBoxLayout()
@@ -905,6 +1050,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_open_json.clicked.connect(self._open_selected_json_as_top_tab)
         row_scn.addWidget(self.btn_open_json, 0)
         l1.addLayout(row_scn)
+
+        # === 1.2 Event Source Select ===
+        l1.addWidget(QtWidgets.QLabel("Select Event Source (input/*.csv):"))
+
+        row_csv = QtWidgets.QHBoxLayout()
+        self.combo_events = QtWidgets.QComboBox()
+        row_csv.addWidget(self.combo_events, 1)
+
+        self.btn_open_csv = QtWidgets.QPushButton("📂 Open")
+        self.btn_open_csv.setFixedHeight(28)
+        self.btn_open_csv.setStyleSheet(
+            "background:#0097A7; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"
+        )
+        self.btn_open_csv.clicked.connect(self._open_selected_csv_as_top_tab)
+        row_csv.addWidget(self.btn_open_csv, 0)
+        l1.addLayout(row_csv)
 
         time_layout = QtWidgets.QHBoxLayout()
         time_layout.addWidget(QtWidgets.QLabel("Duration (s):"))
@@ -1066,27 +1227,39 @@ class MainWindow(QtWidgets.QMainWindow):
     # 场景刷新 / 选择变化
     # -------------------------
     def _refresh_scenarios(self):
+        # 1. 刷新 JSON List
         self.combo_scenarios.blockSignals(True)
         self.combo_scenarios.clear()
 
         if not INPUT_DIR.exists():
             self.combo_scenarios.addItem("input folder not found")
-            self.combo_scenarios.blockSignals(False)
-            return
-
-        files = sorted(glob.glob(str(INPUT_DIR / "*.json")))
-        if not files:
-            self.combo_scenarios.addItem("No .json files found")
-            self.combo_scenarios.blockSignals(False)
-            return
-
-        for f in files:
-            self.combo_scenarios.addItem(Path(f).stem)
+        else:
+            files = sorted(glob.glob(str(INPUT_DIR / "*.json")))
+            if not files:
+                self.combo_scenarios.addItem("No .json files found")
+            else:
+                for f in files:
+                    self.combo_scenarios.addItem(Path(f).stem)
 
         self.combo_scenarios.blockSignals(False)
-
         if self.combo_scenarios.count() > 0:
             self.on_scenario_changed(self.combo_scenarios.currentText())
+
+        # 2. 刷新 CSV List
+        self.combo_events.blockSignals(True)
+        self.combo_events.clear()
+
+        if not INPUT_DIR.exists():
+            self.combo_events.addItem("input folder not found")
+        else:
+            csv_files = sorted(glob.glob(str(INPUT_DIR / "*.csv")))
+            if not csv_files:
+                self.combo_events.addItem("No .csv files")
+            else:
+                for f in csv_files:
+                    self.combo_events.addItem(Path(f).name)
+
+        self.combo_events.blockSignals(False)
 
     def on_scenario_changed(self, scenario_name: str):
         if not scenario_name or "not found" in scenario_name or "No .json" in scenario_name:
@@ -1149,7 +1322,7 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.critical(self, "Simulation Error", f"仿真出错:\n{err_msg}")
 
     # -------------------------
-    # 数据加载：Auto Load
+    # 数据加载：Auto Load（支持多 outer）
     # -------------------------
     def on_load_hardcoded_files(self):
         if not DEFAULT_CSV_DIR.exists():
@@ -1177,19 +1350,73 @@ class MainWindow(QtWidgets.QMainWindow):
                     return p
             return None
 
-        # Outer
+        # 清理旧 conveyors tabs（保持前 2 个固定 tab：Outer/Inner）
+        while self.data_tabs.count() > 2:
+            self.data_tabs.removeTab(2)
+
+        self.conveyor_data.clear()
+        self.outer_data.clear()
+        self.outer_primary_id = None
+        self._prev_upper_map.clear()
+
+        if not hasattr(self.phys_panel, "devices"):
+            QtWidgets.QMessageBox.warning(self, "Error", "Physical Panel not ready.")
+            return
+
+        # -------- Outer（multi）--------
         outer_list = cfg.get("outer_rack", [])
         if outer_list:
-            oid = outer_list[0].get("id")
-            f_path = find_file_by_id(oid)
-            if f_path:
-                self._execute_load_outer(f_path)
-                self.data_tabs.setTabText(0, oid)
-                loaded_list.append(f"✅ Outer ({oid})")
-            else:
-                loaded_list.append(f"❌ Missing Outer: {oid}")
+            for ocfg in outer_list:
+                oid = ocfg.get("id")
+                f_path = find_file_by_id(oid)
+                w_outer = self.phys_panel.devices.get(oid)
 
-        # Inner
+                if not f_path:
+                    loaded_list.append(f"❌ Missing Outer CSV: {oid}")
+                    continue
+                if not w_outer:
+                    loaded_list.append(f"❌ Widget Missing: {oid}")
+                    continue
+
+                try:
+                    df, frames = load_outer_frames(f_path)
+                    times = [fr.t for fr in frames]
+
+                    # 选第一个“成功加载的 outer”作为主 outer（驱动时间轴/播放推进）
+                    if self.outer_primary_id is None:
+                        self.outer_primary_id = oid
+                        self.outer_df = df
+                        self.outer_frames = frames
+                        self.model_out.set_df(df)
+                        self.view_out.resizeColumnsToContents()
+                        self.data_tabs.setTabText(0, oid)
+                        self.frame_slider.setMaximum(max(0, len(frames) - 1))
+                        model = self.model_out
+                        view = self.view_out
+                    else:
+                        view, model = self._add_table_tab_dynamic(oid)
+                        model.set_df(df)
+                        view.resizeColumnsToContents()
+
+                    # 同步 outer UI 槽数/首帧 items_head
+                    if frames:
+                        w_outer.set_total_slots(frames[0].total)
+                        if hasattr(w_outer, "set_items_head"):
+                            w_outer.set_items_head(frames[0].items_head)
+
+                    self.outer_data[oid] = {
+                        "df": df,
+                        "frames": frames,
+                        "times": times,
+                        "widget": w_outer,
+                        "model": model,
+                        "view": view,
+                    }
+                    loaded_list.append(f"✅ Outer ({oid})")
+                except Exception as e:
+                    loaded_list.append(f"⚠️ Error Outer {oid}: {e}")
+
+        # -------- Inner --------
         inner_list = cfg.get("inner_rack", [])
         if inner_list:
             iid = inner_list[0].get("id")
@@ -1201,16 +1428,8 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 loaded_list.append(f"❌ Missing Inner: {iid}")
 
-        # 清理旧 conveyors tabs
-        while self.data_tabs.count() > 2:
-            self.data_tabs.removeTab(2)
-        self.conveyor_data.clear()
-
+        # -------- Conveyors --------
         conv_configs = cfg.get("conveyors", [])
-        if not hasattr(self.phys_panel, "devices"):
-            QtWidgets.QMessageBox.warning(self, "Error", "Physical Panel not ready.")
-            return
-
         for c_cfg in conv_configs:
             cid = c_cfg.get("id")
             f_path = find_file_by_id(cid)
@@ -1242,13 +1461,20 @@ class MainWindow(QtWidgets.QMainWindow):
                 elif not real_widget:
                     loaded_list.append(f"❌ Widget Missing: {cid}")
 
+        # 若主 outer 未成功加载，播放层无法工作
+        if not self.outer_frames:
+            loaded_list.append("❌ No primary Outer loaded: timeline/playback disabled.")
+
         self.on_reset()
         QtCore.QTimer.singleShot(100, lambda: self.phys_panel.update())
 
         msg = "动态加载报告：\n" + ", ".join(loaded_list)
-        QtWidgets.QMessageBox.information(self, "加载成功", msg)
-        self.lbl_status.setText(f"Loaded {len(self.conveyor_data)} conveyors dynamically.")
+        QtWidgets.QMessageBox.information(self, "加载结果", msg)
+        self.lbl_status.setText(
+            f"Loaded Outers={len(self.outer_data)}, Conveyors={len(self.conveyor_data)} (Primary Outer={self.outer_primary_id})"
+        )
 
+    # 保留：旧接口（仍可单独加载一个 outer）
     def _execute_load_outer(self, path: Path):
         try:
             self.outer_df, self.outer_frames = load_outer_frames(path)
@@ -1258,7 +1484,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.on_reset()
             if self.outer_frames and hasattr(self.phys_panel, "outer_widget") and self.phys_panel.outer_widget:
                 self.phys_panel.outer_widget.set_total_slots(self.outer_frames[0].total)
-                # 首帧把 items_head 喂给 UI（用于从右向左显示）
                 if hasattr(self.phys_panel.outer_widget, "set_items_head"):
                     self.phys_panel.outer_widget.set_items_head(self.outer_frames[0].items_head)
                 QtCore.QTimer.singleShot(50, lambda: self.phys_panel.update())
@@ -1291,6 +1516,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.k = 0
         self.acc_ms = 0.0
         self._prev_upper = None
+        self._prev_upper_map.clear()
         self.frame_slider.setValue(0)
 
         for _, data in self.conveyor_data.items():
@@ -1339,6 +1565,13 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self._render_scene(logic_step=False)
 
+    def _pick_outer_frame_by_time(self, frames: List[OuterFrame], times: List[float], t: float) -> Optional[OuterFrame]:
+        if not frames or not times:
+            return None
+        i = bisect.bisect_right(times, t) - 1
+        i = max(0, min(i, len(frames) - 1))
+        return frames[i]
+
     def _render_scene(self, logic_step: bool = False):
         if not self.outer_frames:
             return
@@ -1353,34 +1586,73 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.lbl_time.setText(f"t={cur_time:.2f}")
 
-        # Outer：items_head(从右向左显示) + 红绿灯 + 掉球触发(掉的是上一帧 items_head[0])
-        if hasattr(self.phys_panel, "outer_widget") and self.phys_panel.outer_widget:
-            ow = self.phys_panel.outer_widget
+        # -------------------------
+        # Outer：按时间更新所有 outer（主 outer 额外做掉球提示）
+        # -------------------------
+        if self.outer_data:
+            for oid, od in self.outer_data.items():
+                ow = od.get("widget")
+                frames = od.get("frames", [])
+                times = od.get("times", [])
+                if not ow or not frames:
+                    continue
 
-            if hasattr(ow, "set_items_head"):
-                ow.set_items_head(getattr(f_curr, "items_head", []))
+                fr = self._pick_outer_frame_by_time(frames, times, cur_time)
+                if not fr:
+                    continue
 
-            if logic_step:
-                if self._prev_upper is not None and f_curr.upper < self._prev_upper:
-                    drop_id = None
-                    if self.k > 0:
-                        prev_items = getattr(self.outer_frames[self.k - 1], "items_head", [])
-                        if prev_items:
-                            drop_id = prev_items[0]
-                    try:
-                        ow.transfer_one_from_right(drop_id)
-                    except TypeError:
-                        ow.transfer_one_from_right()
-                self._prev_upper = f_curr.upper
+                if hasattr(ow, "set_items_head"):
+                    ow.set_items_head(getattr(fr, "items_head", []))
 
-            ow.set_state(f_curr.upper, f_curr.lower)
-            ow.set_stall_status(f_curr.stall)
+                # 掉球提示：只对主 outer 做（保持原逻辑一致）
+                if logic_step and oid == self.outer_primary_id:
+                    prev_u = self._prev_upper_map.get(oid, None)
+                    if prev_u is not None and fr.upper < prev_u:
+                        drop_id = None
+                        k_prev = max(0, self.k - 1)
+                        if 0 <= k_prev < len(frames):
+                            prev_items = getattr(frames[k_prev], "items_head", [])
+                            if prev_items:
+                                drop_id = prev_items[0]
+                        try:
+                            ow.transfer_one_from_right(drop_id)
+                        except TypeError:
+                            ow.transfer_one_from_right()
+                    self._prev_upper_map[oid] = fr.upper
 
+                ow.set_state(fr.upper, fr.lower)
+                ow.set_stall_status(fr.stall)
+
+        else:
+            # 兼容：未走 multi outer 容器时，用旧 outer_widget 更新
+            if hasattr(self.phys_panel, "outer_widget") and self.phys_panel.outer_widget:
+                ow = self.phys_panel.outer_widget
+                if hasattr(ow, "set_items_head"):
+                    ow.set_items_head(getattr(f_curr, "items_head", []))
+                if logic_step:
+                    if self._prev_upper is not None and f_curr.upper < self._prev_upper:
+                        drop_id = None
+                        if self.k > 0:
+                            prev_items = getattr(self.outer_frames[self.k - 1], "items_head", [])
+                            if prev_items:
+                                drop_id = prev_items[0]
+                        try:
+                            ow.transfer_one_from_right(drop_id)
+                        except TypeError:
+                            ow.transfer_one_from_right()
+                    self._prev_upper = f_curr.upper
+                ow.set_state(f_curr.upper, f_curr.lower)
+                ow.set_stall_status(f_curr.stall)
+
+        # -------------------------
         # Inner：按时间更新
+        # -------------------------
         if self.inner_frames and hasattr(self.phys_panel, "inner_widget") and self.phys_panel.inner_widget:
             self.phys_panel.inner_widget.set_time(cur_time)
 
+        # -------------------------
         # Conveyors：按时间取帧更新
+        # -------------------------
         for _, data in self.conveyor_data.items():
             frames = data.get("frames")
             times = data.get("times")
