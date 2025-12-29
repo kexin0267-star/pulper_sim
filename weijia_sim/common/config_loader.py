@@ -10,7 +10,7 @@ from weijia_sim.common.data_config import (
     EndDeviceConfig,
     FolderMachineConfig,
     RackToConveyorDropConfig,
-    LinkConfig
+    LinkConfig, BatchPutGetDeviceConfig, StorageRackConfig
 )
 from weijia_sim.common.event import EventManager
 from weijia_sim.common.event_source_loader import load_events_csv
@@ -39,6 +39,10 @@ class ScenarioConfig:
     links: List[LinkConfig] = field(default_factory=list)
     break_source_file: Optional[str] = None
     event_manager: EventManager | None = None
+    batch_device_cfgs: List[BatchPutGetDeviceConfig] = field(default_factory=list)
+    storage_rack_cfgs: List[StorageRackConfig] = field(default_factory=list)
+
+
 
 
 def _as_dict(v: Any) -> dict[str, Any]:
@@ -91,6 +95,10 @@ def load_scenario(name: str) -> ScenarioConfig:
     outer_raw_list = _as_list(root.get("outer_rack"))
     outer_rack_cfgs = [OuterRackConfig(**d) for d in outer_raw_list]
 
+    # -- storage_rack (list) ---
+    storage_raw_list = _as_list(root.get("storage_rack"))
+    storage_rack_cfgs = [StorageRackConfig(**d) for d in storage_raw_list]
+
     # --- inner_rack (list) ---
     inner_raw_list = _as_list(root.get("inner_rack"))
     inner_rack_cfgs = [RotatingRackCfg(**d) for d in inner_raw_list]
@@ -123,6 +131,14 @@ def load_scenario(name: str) -> ScenarioConfig:
     links_raw: List[Dict[str, Any]] = list(root.get("links", []) or [])
     links = [LinkConfig(**_as_dict(d)) for d in links_raw]
 
+
+
+    # --- batchputgetdevices (list) ---
+    batch_device_raw = root.get("batchputgetdevices", [])
+    batch_device_cfgs = [
+        BatchPutGetDeviceConfig(**d) for d in batch_device_raw
+    ]
+
     # --- event_sources / break source file ---
     event_sources = _as_dict(root.get("event_sources"))
     source_file = event_sources.get("file")
@@ -147,18 +163,13 @@ def load_scenario(name: str) -> ScenarioConfig:
         links=links,
         break_source_file=source_file,
         event_manager= event_manager,
+        batch_device_cfgs=batch_device_cfgs,
+        storage_rack_cfgs=storage_rack_cfgs
     )
 
     return cfg
 
 
 if __name__ == "__main__":
-    scenario = load_scenario("scenario_001")
+    scenario = load_scenario("scenario_004")
     print("Loaded scenario:", scenario.name)
-    print("Outer Rack configs:", scenario.outer_rack_cfgs)
-    print("Inner Rack configs:", scenario.inner_rack_cfgs)
-    print("Folder machine configs:", scenario.folder_cfgs)
-    print("Rack to Conveyor Drops:", scenario.rack_to_conveyor_drops)
-    print("Conveyors:", scenario.conveyor_cfgs)
-    print("End Devices:", scenario.end_devices)
-    print("Links:", scenario.links)

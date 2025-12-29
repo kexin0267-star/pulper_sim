@@ -4,6 +4,7 @@ from typing import Optional, Dict
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
 from weijia_sim.common.break_utils import merge_break_windows
 from weijia_sim.common.data_config import BreakWindow
+from weijia_sim.sim_factory.batch_device import BatchPutGetDevice
 from weijia_sim.sim_factory.end_device import KnifeEnd
 from weijia_sim.sim_factory.rotating_rack import RotatingRack
 from weijia_sim.sim_factory.conveyor import Conveyor
@@ -17,6 +18,8 @@ from weijia_sim.common.data_config import (
     SimManagerConfig,
     DeviceRegistry
 )
+from weijia_sim.sim_factory.storage_rack import StorageRack
+
 
 class SimManager:
     """
@@ -59,6 +62,16 @@ class SimManager:
             self.device_registry.set(rack.id, rack)
             self.monitor.add_target(rack.id, rack)
 
+        # ====================================
+        # init storagerack
+        self.storage_racks: Dict[str, StorageRack] = {}
+        for cfg in scenario_cfg.storage_rack_cfgs:
+            srack = StorageRack(self.env, cfg)
+            self.storage_racks[srack.id] = srack
+            self.device_registry.set(srack.id, srack)
+            self.monitor.add_target(srack.id, srack)
+
+
         # ============================================================
         # 2) 初始化多个 FolderMachine
         # ============================================================
@@ -95,6 +108,19 @@ class SimManager:
             self.monitor.add_target(conv.id, conv)
 
 
+
+        # ============================================================
+        # 3) 初始化多个 BatchPutGetDevice
+        # ============================================================
+        self.batch_devices: Dict[str, BatchPutGetDevice] = {}
+        for cfg in scenario_cfg.batch_device_cfgs:  # 新增解析 batchputgetdevices 配置
+            batch_device = BatchPutGetDevice(
+                env=self.env,
+                cfg=cfg,
+            )
+            self.batch_devices[batch_device.id] = batch_device
+            self.device_registry.set(batch_device.id, batch_device)
+            self.monitor.add_target(batch_device.id, batch_device)
         # ============================================================
         # 6) 多 EndDevices（Knife 或未来其它设备）
         # ============================================================
@@ -220,12 +246,25 @@ class SimManager:
            and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
 
-        #5 Conveyor -> OuterRack
+        #6 Converyor -> BatchPutGetDevice
         elif isinstance(from_dev, Conveyor) \
            and link.from_port == "drop" \
-           and isinstance(to_dev, OuterRack) \
+           and isinstance(to_dev, BatchPutGetDevice) \
            and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
+
+        #7 BatchPutGetDevice -> StorageRack
+        elif isinstance(from_dev, BatchPutGetDevice) \
+              and link.from_port == "drop" \
+                and isinstance(to_dev, StorageRack) \
+                and link.to_port == 'upstream':
+            from_dev.set_downstream(to_dev)
+
+        #8 StorageRack -> Conveyor
+        elif isinstance(from_dev, StorageRack) \
+            and link.from_port == 'drop' \
+            and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
+            to_dev.add_upstream(from_dev.id,from_dev)
 
 
         else:

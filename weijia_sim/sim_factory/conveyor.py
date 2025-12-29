@@ -7,6 +7,7 @@ from weijia_sim.common.data_config import Item, zero_tolerance, ConveyorConfig, 
 from weijia_sim.sim_factory.logger import log
 from weijia_sim.sim_factory.break_gate import BreakGate
 from weijia_sim.sim_factory.slot import Slot
+from weijia_sim.sim_factory.storage_rack import StorageRack
 
 
 class Conveyor(PutGetDevice):
@@ -28,7 +29,8 @@ class Conveyor(PutGetDevice):
         self.running = True
 
         self._push_in_progress = False
-        self.init_filled_slots = list(cfg.params.get("init_filled_slots", []))
+        params = cfg.params or {}
+        self.init_filled_slots = list(params.get("init_filled_slots", []))
         # Sanity check to ensure no repeated slots
         if len(self.init_filled_slots) != len(set(self.init_filled_slots)):
             raise ValueError(f"Duplicate slot entries found in 'init_filled_slots': {self.init_filled_slots}")
@@ -124,6 +126,27 @@ class Conveyor(PutGetDevice):
             return False
         return self.slots[self.pickup_pos].is_empty()
 
+    def can_put_span(self, start: int, length: int) -> bool:
+        """
+        Checks if a range of slots (from 'start' to 'start + length') can accept a batch of items.
+
+        Arguments:
+        - start: The starting position of the range in the conveyor.
+        - length: The number of items to be placed.
+
+        Returns:
+        - True if all the slots in the range are empty and can accept the items, False otherwise.
+        """
+        if not self.is_working():
+            return False
+
+        end = start + length
+        if start < 0 or end > self.n:
+            raise ValueError(f"Invalid slot range: {start} to {end} (total slots: {self.n})")
+
+        # Check if all slots in the range are empty
+        return all(self.slots[i].is_empty() for i in range(start, end))
+
     def put(self, item: Item):
         assert self.can_put()
         now = float(self.env.now)
@@ -162,8 +185,20 @@ class Conveyor(PutGetDevice):
             target_upstream = self.upstreams[target_upstream_id]
             self.upstream_cycle_index = (self.upstream_cycle_index + 1) % len(upstream_ids)
 
-            if self.can_put() and hasattr(target_upstream, "poke_push"):
+            if self.can_put() and isinstance(target_upstream,Conveyor):
                 target_upstream.poke_push()
+
+            if isinstance(target_upstream, StorageRack):
+                batch_size = target_upstream.batch_size
+                if self.can_put_span(self.pickup_pos, batch_size) and target_upstream.can_get():
+                    # Get the batch of items from the StorageRack
+                    items = target_upstream.get()
+
+                    # Use put_span to place all the items into the conveyor
+                    start_position = self.pickup_pos  # or define a custom starting position
+                    assert start_position == 0
+                    assert len(items) == batch_size
+                    self.put_span(start=start_position, items=items)
 
     def _run(self):
         while True:

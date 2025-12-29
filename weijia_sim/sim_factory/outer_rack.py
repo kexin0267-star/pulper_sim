@@ -132,7 +132,7 @@ class OuterRack(PutGetDevice):
         assert self.cfg.upper_min <= self.upper_level <= self.store.capacity
         assert self.lower_min <= self.lower_level <= self.lower_max
         N = 10
-        item_ids_head = [it.id for it in self.store.items[:N]]
+        item_ids_head = [it for it in self.store.items[:N]]
         stall = (
             self.upper_level == self.store.capacity
             or self.lower_level == self.lower_max

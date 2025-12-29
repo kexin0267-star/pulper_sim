@@ -34,6 +34,19 @@ class OuterRackConfig(BreakableCfgMixin):
     # 初始上链条纸条数（必须在 [upper_min, upper_max]）
     init_upper: int
 
+@dataclass
+class StorageRackConfig(BreakableCfgMixin):
+    id: str
+    total_slots: int
+
+    # 上链条有效存储区间（折叠空间）
+    upper_min: int
+    upper_cap: int
+
+    # 初始上链条纸条数（必须在 [upper_min, upper_max]）
+    init_upper: int
+    params: Dict[str, Any] = field(default_factory=dict)
+
 
 
 @dataclass
@@ -120,6 +133,14 @@ class EndDeviceConfig(BreakableCfgMixin):
     conveyor_id: str | None = None
     params: dict[str, Any] = field(default_factory=dict)
     hook_device_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
+class BatchPutGetDeviceConfig:
+    """用于配置 BatchPutGetDevice 的配置类"""
+    id: str  # 设备ID
+    capacity: int  # 存储容量
+    params: dict[str, Any] = field(default_factory=dict)  # 其他参数，可以包含任何附加配置
 
 @dataclass
 class LinkConfig:
