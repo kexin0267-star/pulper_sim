@@ -1,7 +1,7 @@
 
 import simpy
 from weijia_sim.sim_factory.put_get_device import PutGetDevice
-from typing import Optional
+from typing import Optional, Dict
 from weijia_sim.sim_factory.end_device import EndDevice
 from weijia_sim.common.data_config import Item, zero_tolerance, ConveyorConfig, handshake_tolerance
 from weijia_sim.sim_factory.logger import log
@@ -20,7 +20,7 @@ class Conveyor(PutGetDevice):
         self.interval = cfg.interval
         self.pickup_pos = 0
         self.discharge_pos = self.n - 1
-        self.upstream: PutGetDevice | None = None
+        self.upstreams: Dict[str, PutGetDevice] = {}  # 支持多个上游设备
         self.downstream: PutGetDevice | None = None
         self.end_device: EndDevice | None = None
         self.slots = [Slot(env, i, i, capacity=1) for i in range(self.n)]
@@ -28,22 +28,17 @@ class Conveyor(PutGetDevice):
         self.running = True
 
         self._push_in_progress = False
+        self.init_filled_slots = list(cfg.params.get("init_filled_slots", []))
+        # Sanity check to ensure no repeated slots
+        if len(self.init_filled_slots) != len(set(self.init_filled_slots)):
+            raise ValueError(f"Duplicate slot entries found in 'init_filled_slots': {self.init_filled_slots}")
 
-        init_occupied = getattr(cfg, "init_occupied", None)
-        if init_occupied:
-            used_slots = set()
-            for slot_id, item in init_occupied:
-                if not 0 <= slot_id < self.n:
-                    raise ValueError(f"init_occupied slot_id={slot_id} too high (0..{self.n-1})")
+        for slot_index in self.init_filled_slots:
+            item = Item(id=f"{self.id}_{slot_index}")  # Create item with unique ID
+            self.slots[slot_index].store.items.append(item)  # Place item in the corresponding slot
 
-                if slot_id in used_slots:
-                    raise ValueError(f"init_occupied  slot_id={slot_id} repeated")
-                used_slots.add(slot_id)
+        self.upstream_cycle_index = 0  # 用于轮流选择上游
 
-                slot = self.slots[slot_id]
-                if slot.has_item():
-                    raise ValueError(f"slot {slot_id} already occupied during init_occupied")
-                slot.store.items.append(item)
 
     def setup(self):
         self.env.process(self._run())
@@ -58,15 +53,13 @@ class Conveyor(PutGetDevice):
             )
         self.end_device = device
 
-    def set_upstream(self, upstream: PutGetDevice):
-        self.upstream = upstream
+    def add_upstream(self, upstream_id: str, upstream: PutGetDevice):
+        """添加上游设备"""
+        self.upstreams[upstream_id] = upstream
 
     def set_downstream(self, downstream):
         self.downstream = downstream
 
-    def can_accept_from_upstream(self) -> bool:
-        s = self.slots[self.pickup_pos]
-        return s.is_empty()
 
     def poke_push(self) -> None:
         if not self.is_working():
@@ -156,10 +149,21 @@ class Conveyor(PutGetDevice):
         self.advance_one_tick()
 
         # ✅ 2) 级联补货：如果我的 pickup 空了，立刻 poke 上游
-        if self.upstream is not None and self.can_put() and hasattr(self.upstream, "poke_push"):
-            self.upstream.poke_push()
+        self.upstream_push_callback()
 
+        self._push_in_progress = False
         return True
+
+    def upstream_push_callback(self):
+        upstream_ids = list(self.upstreams.keys())
+        if len(upstream_ids) > 0:
+            # 选择当前上游设备
+            target_upstream_id = upstream_ids[self.upstream_cycle_index]
+            target_upstream = self.upstreams[target_upstream_id]
+            self.upstream_cycle_index = (self.upstream_cycle_index + 1) % len(upstream_ids)
+
+            if self.can_put() and hasattr(target_upstream, "poke_push"):
+                target_upstream.poke_push()
 
     def _run(self):
         while True:
@@ -176,11 +180,8 @@ class Conveyor(PutGetDevice):
             #    （push 成功时 _do_push 内已经补位推进过一次了）
             if not pushed:
                 self.advance_one_tick()
-
-
                 # 4) 我作为“下游”如果出现空位（pickup 空），就 poke 上游来 push（解决异步 dt 漏机会）
-                if self.upstream is not None and self.can_put() and hasattr(self.upstream, "poke_push"):
-                        self.upstream.poke_push()
+                self.upstream_push_callback()
 
     # ---------- discharge ----------
     def _get(self):

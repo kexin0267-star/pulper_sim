@@ -80,6 +80,7 @@ class ConveyorConfig(BreakableCfgMixin):
     id: str
     n_slots: int
     interval: float
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 T = TypeVar("T")

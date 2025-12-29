@@ -33,7 +33,7 @@ class ScenarioConfig:
     inner_rack_cfgs: List[RotatingRackCfg] = field(default_factory=list)
     folder_cfgs: List[FolderMachineConfig] = field(default_factory=list)
 
-    conveyors: List[ConveyorConfig] = field(default_factory=list)
+    conveyor_cfgs: List[ConveyorConfig] = field(default_factory=list)
     rack_to_conveyor_drops: List[RackToConveyorDropConfig] = field(default_factory=list)
     end_devices: List[EndDeviceConfig] = field(default_factory=list)
     links: List[LinkConfig] = field(default_factory=list)
@@ -114,15 +114,7 @@ def load_scenario(name: str) -> ScenarioConfig:
 
     # --- conveyors (list) ---
     conveyors_raw: List[Dict[str, Any]] = list(root.get("conveyors", []) or [])
-    conveyors = [
-        ConveyorConfig(
-            id=str(c["id"]),
-            n_slots=int(c["n_slots"]),
-            interval=float(c["interval"]),
-        )
-        for c in conveyors_raw
-    ]
-
+    conveyor_cfgs = [ConveyorConfig(**d) for d in conveyors_raw]
     # --- end_devices (list) ---
     end_devices_raw = root.get("end_devices") or []
     end_devices = [EndDeviceConfig(**_as_dict(x)) for x in end_devices_raw]
@@ -149,7 +141,7 @@ def load_scenario(name: str) -> ScenarioConfig:
         outer_rack_cfgs=outer_rack_cfgs,
         inner_rack_cfgs=inner_rack_cfgs,
         folder_cfgs=folder_cfgs,
-        conveyors=conveyors,
+        conveyor_cfgs=conveyor_cfgs,
         rack_to_conveyor_drops=rack_to_conveyor_drops,
         end_devices=end_devices,
         links=links,
@@ -167,6 +159,6 @@ if __name__ == "__main__":
     print("Inner Rack configs:", scenario.inner_rack_cfgs)
     print("Folder machine configs:", scenario.folder_cfgs)
     print("Rack to Conveyor Drops:", scenario.rack_to_conveyor_drops)
-    print("Conveyors:", scenario.conveyors)
+    print("Conveyors:", scenario.conveyor_cfgs)
     print("End Devices:", scenario.end_devices)
     print("Links:", scenario.links)

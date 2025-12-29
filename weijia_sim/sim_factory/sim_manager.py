@@ -85,7 +85,7 @@ class SimManager:
         # 4) 初始化多个 Conveyor
         # ============================================================
         self.conveyors: Dict[str, Conveyor] = {}
-        for c_cfg in scenario_cfg.conveyors:
+        for c_cfg in scenario_cfg.conveyor_cfgs:
             conv = Conveyor(
                 env=self.env,
                 cfg=c_cfg,
@@ -202,7 +202,7 @@ class SimManager:
         elif isinstance(from_dev, Conveyor) and link.from_port == "drop" \
             and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
-            to_dev.set_upstream(from_dev)
+            to_dev.add_upstream(from_dev.id,from_dev)
 
         # 3) OuterRack -> RotatingRack(Inner)
         elif isinstance(from_dev, OuterRack) \
@@ -345,7 +345,7 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 'scenario_003'
+    file_name = 'scenario_004'
     scenario = load_scenario(file_name)
     get_logger(filename=file_name)
     # 2️⃣ pass dataclass into manager
