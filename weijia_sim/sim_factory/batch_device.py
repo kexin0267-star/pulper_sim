@@ -58,7 +58,7 @@ class BatchPutGetDevice(PutGetDevice):
         self.store.clear()
         unique_id = f"{self.id}_batch_{int(self.env.now * 1000)}"
 
-        combined_item = Item(id=unique_id, payload={"items": [item for item in items_to_push], "is_batch": True})
+        combined_item = Item(id=unique_id, payload={"items": [item for item in items_to_push], "is_batch": True, 'count': len(items_to_push)})
 
         self.downstream.put(combined_item)
 
