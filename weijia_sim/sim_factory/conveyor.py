@@ -21,8 +21,8 @@ class Conveyor(PutGetDevice):
         self.interval = cfg.interval
         self.pickup_pos = 0
         self.discharge_pos = self.n - 1
-        self.upstreams: Dict[str, PutGetDevice] = {}  # 支持多个上游设备
-        self.downstream: PutGetDevice | None = None
+        self.upstreams: Dict[str, PutGetDevice] = {}  # Multiple upstreams (using dict)
+        self.downstreams: Dict[str, PutGetDevice] = {}  # Multiple downstreams (using dict)
         self.end_device: EndDevice | None = None
         self.slots = [Slot(env, i, i, capacity=1) for i in range(self.n)]
 
@@ -39,8 +39,8 @@ class Conveyor(PutGetDevice):
             item = Item(id=f"{self.id}_{slot_index}")  # Create item with unique ID
             self.slots[slot_index].store.items.append(item)  # Place item in the corresponding slot
 
-        self.upstream_cycle_index = 0  # 用于轮流选择上游
-
+        self.upstream_cycle_index = 0  # Used to alternate between upstreams
+        self.downstream_cycle_index = 0  # Used to alternate between downstreams
 
     def setup(self):
         self.env.process(self._run())
@@ -56,12 +56,12 @@ class Conveyor(PutGetDevice):
         self.end_device = device
 
     def add_upstream(self, upstream_id: str, upstream: PutGetDevice):
-        """添加上游设备"""
+        """Add upstream"""
         self.upstreams[upstream_id] = upstream
 
-    def set_downstream(self, downstream):
-        self.downstream = downstream
-
+    def add_downstream(self, downstream_id: str, downstream: PutGetDevice):
+        """Add a downstream device"""
+        self.downstreams[downstream_id] = downstream
 
     def poke_push(self) -> None:
         if not self.is_working():
@@ -84,14 +84,18 @@ class Conveyor(PutGetDevice):
         - 下游必须存在且能接
         """
 
-        if self.downstream is None:
+        if len(self.downstreams.keys())==0:
             return False
         if not self.can_get():
             return False
-        if not self.downstream.can_put():
+        log(f'[{self.env.now:0f}] Conveyor {self.id} _can_push_now {list(self.downstreams.keys())}')
+        if self.downstream_cycle_index >= len(self.downstreams):
+            x=3
+        downstream_id = list(self.downstreams.keys())[self.downstream_cycle_index]
+        downstream = self.downstreams[downstream_id]
+        if not downstream.can_put():
             return False
         return True
-
 
     # ---- unified put/get ----
 
@@ -165,8 +169,12 @@ class Conveyor(PutGetDevice):
 
         item = self.get()
         assert item is not None
-        # push 到下游
-        self.downstream.put(item)
+        downstream_id = list(self.downstreams.keys())[self.downstream_cycle_index]
+        downstream = self.downstreams[downstream_id]
+        self.downstream_cycle_index = (self.downstream_cycle_index + 1) % len(self.downstreams)
+
+        # Push to selected downstream
+        downstream.put(item)
 
         # ✅ 1) 同 tick 立刻补位：让后面的货补到 discharge
         self.advance_one_tick()

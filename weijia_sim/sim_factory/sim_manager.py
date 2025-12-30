@@ -251,7 +251,7 @@ class SimManager:
            and link.from_port == "drop" \
            and isinstance(to_dev, BatchPutGetDevice) \
            and link.to_port == 'upstream':
-            from_dev.set_downstream(to_dev)
+            from_dev.add_downstream(to_dev.id, to_dev)
 
         #7 BatchPutGetDevice -> StorageRack
         elif isinstance(from_dev, BatchPutGetDevice) \

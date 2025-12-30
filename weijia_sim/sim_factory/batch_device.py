@@ -11,12 +11,13 @@ from weijia_sim.sim_factory.put_get_device import PutGetDevice
 class BatchPutGetDevice(PutGetDevice):
     def __init__(self, env: simpy.Environment, cfg: BatchPutGetDeviceConfig):
         super().__init__(env=env, id=cfg.id, break_gate=BreakGate(getattr(cfg, "break_windows", []) or []))
-        self.timeout = 1
+
         self.capacity = cfg.capacity
         self.store = []
         self.downstream: PutGetDevice | None = None
         params = cfg.params or {}
         #self.batch_get:bool = bool(params.get("batch_get", True))
+        self.timeout =  bool(params.get("time_out", 1))
 
         init_count = params.get("init_count", 0)
         assert init_count <= self.capacity, "init_count cant exceed capacity"
@@ -51,13 +52,13 @@ class BatchPutGetDevice(PutGetDevice):
     def _get(self):
         assert self.can_get() and self.downstream is not None and self.downstream.can_put()
 
-        timeout_event = self.env.timeout(self.timeout)  # 设置超时事件
-        yield timeout_event  # 等待直到超时
+        timeout_event = self.env.timeout(self.timeout)
+        yield timeout_event
         items_to_push = self.store[:]
         self.store.clear()
         unique_id = f"{self.id}_batch_{int(self.env.now * 1000)}"
 
-        combined_item = Item(id=unique_id, payload={"items": [item.id for item in items_to_push], "is_batch": True})
+        combined_item = Item(id=unique_id, payload={"items": [item for item in items_to_push], "is_batch": True})
 
         self.downstream.put(combined_item)
 
