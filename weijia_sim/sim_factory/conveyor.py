@@ -66,7 +66,7 @@ class Conveyor(PutGetDevice):
     def poke_push(self) -> None:
         if not self.is_working():
             return
-        if self.downstream is None:
+        if len(self.downstreams) ==0:
             return
 
         if self._push_in_progress:
@@ -200,7 +200,9 @@ class Conveyor(PutGetDevice):
                 batch_size = target_upstream.batch_size
                 if self.can_put_span(self.pickup_pos, batch_size) and target_upstream.can_get():
                     # Get the batch of items from the StorageRack
-                    items = target_upstream.get()
+                    items = target_upstream.get_for(self.id)
+                    if not items:
+                        return #不是我的轮次（或暂时拿不到），下个 tick 再说
 
                     # Use put_span to place all the items into the conveyor
                     start_position = self.pickup_pos  # or define a custom starting position

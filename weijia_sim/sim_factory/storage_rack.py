@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.common.data_config import Item, StorageRackConfig
@@ -16,7 +16,39 @@ class StorageRack(OuterRack):
         params = cfg.params  or {}
         self.batch_size = params.get("batch_size", 3)
 
+        self._consumers: list[str] = []
+        self._rr_idx: int = 0
 
+
+    def register_consumer(self, consumer_id: str) -> None:
+        if consumer_id not in self._consumers:
+            self._consumers.append(consumer_id)
+
+    def _rr_turn(self) -> Optional[str]:
+        if not self._consumers:
+            return None
+        return self._consumers[self._rr_idx % len(self._consumers)]
+
+    def can_get_for(self, requester_id: str) -> bool:
+        # 先过你原本的 can_get（min-level/break 等）
+        if not self.can_get():
+            return False
+        # 没注册消费者就退化成“谁来都行”
+        turn = self._rr_turn()
+        return (turn is None) or (turn == requester_id)
+
+    def get_for(self, requester_id: str, *, select=None) -> List[Item]:
+        if not self.can_get_for(requester_id):
+            # ✅ 不轮到你：返回空（或 raise；但返回空更适合上游 callback “拿不到就算了”）
+            return []
+
+        items = self.get(select=select)  # 复用你现在的 get()（pop + batch 展开/复制）:contentReference[oaicite:2]{index=2}
+
+        # ✅ 成功服务一次 -> rr 指针前移
+        if self._consumers:
+            self._rr_idx = (self._rr_idx + 1) % len(self._consumers)
+
+        return items
     # Add any specific behaviors or overrides for StorageRack
     def put(self, item: Item) -> None:
         """

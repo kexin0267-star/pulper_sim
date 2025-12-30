@@ -264,6 +264,7 @@ class SimManager:
         elif isinstance(from_dev, StorageRack) \
             and link.from_port == 'drop' \
             and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
+            from_dev.register_consumer(to_dev.id)
             to_dev.add_upstream(from_dev.id,from_dev)
 
 
