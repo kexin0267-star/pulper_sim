@@ -575,7 +575,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         # -------- Outer（multi）--------
-        outer_list = cfg.get("outer_rack", [])
+        outer_list = cfg.get("outer_rack", []) + cfg.get("storage_rack", [])
         if outer_list:
             for ocfg in outer_list:
                 oid = ocfg.get("id")
