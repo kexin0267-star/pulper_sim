@@ -222,12 +222,12 @@ class SimManager:
                 conveyor_instance=to_dev,
             )
             from_dev.add_rack_to_conveyor_drop(drop_cfg)
-            to_dev.set_upstream(from_dev)
+            to_dev.add_upstream(from_dev.id,from_dev)
 
         # 2) Conveyor -> Conveyor
         elif isinstance(from_dev, Conveyor) and link.from_port == "drop" \
             and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
-            from_dev.set_downstream(to_dev)
+            from_dev.add_downstream(to_dev.id, to_dev)
             to_dev.add_upstream(from_dev.id,from_dev)
 
         # 3) OuterRack -> RotatingRack(Inner)
@@ -385,7 +385,7 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 'scenario_004'
+    file_name = 'scenario_005'
     scenario = load_scenario(file_name)
     get_logger(filename=file_name)
     # 2️⃣ pass dataclass into manager
@@ -396,7 +396,7 @@ if __name__ == "__main__":
             enable_log=True,
         ),
         manager_cfg=SimManagerConfig(
-            until=30,
+            until=60,
             run_id='r001',
         ),
     )
