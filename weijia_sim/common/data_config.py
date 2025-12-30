@@ -35,6 +35,7 @@ class OuterRackConfig(BreakableCfgMixin):
 
     # 初始上链条纸条数（必须在 [upper_min, upper_max]）
     init_upper: int
+    params: Dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class StorageRackConfig(BreakableCfgMixin):

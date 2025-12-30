@@ -9,6 +9,7 @@ import pandas as pd
 import simpy
 from weijia_sim.common.data_config import SimMonitorConfig
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
+from weijia_sim.sim_factory.batch_device import BatchPutGetDevice
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 
 
@@ -244,7 +245,7 @@ class SimMonitor:
 
 
                 # ✅ NEW: batch target -> convert to con_v1 format directly
-                if self.convert_batch_to_con_v1 and isinstance(snap, dict) and ("batch" in str(name).lower()):
+                if self.convert_batch_to_con_v1 and isinstance(snap, dict) and isinstance(obj, BatchPutGetDevice):
                     rows = self._batch_snap_to_con_v1_rows(ts, name, snap)
                     bucket.extend(rows)
                     continue

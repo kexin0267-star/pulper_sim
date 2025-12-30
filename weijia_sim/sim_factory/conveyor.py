@@ -66,7 +66,7 @@ class Conveyor(PutGetDevice):
         """Add a downstream device"""
         self.downstreams[downstream_id] = downstream
 
-    def poke_push(self) -> None:
+    def poke_push(self, target = None) -> None:
         if not self.is_working():
             return
         if len(self.downstreams) ==0:
@@ -77,28 +77,31 @@ class Conveyor(PutGetDevice):
             return
 
         self._push_in_progress = True
-        self._do_push()
+        self._do_push(target=target)
         self._push_in_progress = False
 
-    def _can_push_now(self) -> bool:
+    def _can_push_now(self, target=None) -> bool:
         """
         push-only 规则：
         - 只 push 本 tick 开始时就在 discharge_pos 的货（由 _discharge_latched 控制）
         - 下游必须存在且能接
         """
-
-        if len(self.downstreams.keys())==0:
-            return False
         if not self.can_get():
             return False
-        log(f'[{self.env.now:0f}] Conveyor {self.id} _can_push_now {list(self.downstreams.keys())}')
-        if self.downstream_cycle_index >= len(self.downstreams):
-            x=3
-        downstream_id = list(self.downstreams.keys())[self.downstream_cycle_index]
-        downstream = self.downstreams[downstream_id]
-        if not downstream.can_put():
-            return False
-        return True
+
+        if target is not None:
+            # ✅ 定向 push
+            if target not in self.downstreams.values():
+                return False
+            return target.can_put()
+        else:
+            if not self.downstreams:
+                return False
+
+            log(f'[{self.env.now:0f}] Conveyor {self.id} _can_push_now {list(self.downstreams.keys())}')
+            downstream_id = list(self.downstreams.keys())[self.downstream_cycle_index]
+            downstream = self.downstreams[downstream_id]
+            return downstream.can_put()
 
     # ---- unified put/get ----
 
@@ -167,17 +170,23 @@ class Conveyor(PutGetDevice):
         s = self.slots[self.pickup_pos]
         s.store.items.append(item)
 
-    def _do_push(self) -> bool:
+    def _do_push(self, target=None) -> bool:
         """执行一次 push；成功返回 True。注意：不 yield。"""
-        if not self._can_push_now():
+        if not self._can_push_now(target=target):
             return False
 
         item = self.get()
         assert item is not None
-        downstream_id = list(self.downstreams.keys())[self.downstream_cycle_index]
-        downstream = self.downstreams[downstream_id]
-        self.downstream_cycle_index = (self.downstream_cycle_index + 1) % len(self.downstreams)
-
+        if target is None:
+            downstream_id = list(self.downstreams.keys())[self.downstream_cycle_index]
+            downstream = self.downstreams[downstream_id]
+            self.downstream_cycle_index = (self.downstream_cycle_index + 1) % len(self.downstreams)
+        else:
+            downstream = target
+            keys = list(self.downstreams.keys())
+            vals = list(self.downstreams.values())
+            j = vals.index(target)
+            self.downstream_cycle_index = (j + 1) % len(keys)
         # Push to selected downstream
         downstream.put(item)
 
@@ -199,7 +208,7 @@ class Conveyor(PutGetDevice):
             self.upstream_cycle_index = (self.upstream_cycle_index + 1) % len(upstream_ids)
 
             if self.can_put() and isinstance(target_upstream,Conveyor):
-                target_upstream.poke_push()
+                target_upstream.poke_push(target=self)
 
             if isinstance(target_upstream, StorageRack):
                 batch_size = target_upstream.batch_size
