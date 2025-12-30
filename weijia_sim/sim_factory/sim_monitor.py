@@ -29,6 +29,8 @@ class SimMonitor:
 
     proc: Optional[simpy.Process] = None
     _running: bool = True
+    convert_batch_to_con_v1: bool = False
+    # ----------------------------
 
     def _clear_output_dir(self, out_dir: str) -> None:
         """Delete all files/subdirs under out_dir to avoid stale monitor outputs."""
@@ -140,6 +142,84 @@ class SimMonitor:
 
         return paths
 
+    def _batch_snap_to_con_v1_rows(self, ts: float, target_name: str, snap: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """
+        Convert batch-device snapshot (1 row) -> con_v1 rows (n_slots rows).
+        Rules:
+          - n_slots = capacity
+          - store_size interpreted as occupied slots: [0..store_size-1]
+          - items are put into slots in reverse order:
+                slot0 <- items[-1], slot1 <- items[-2], ...
+        Expected fields in snap (best-effort):
+          - capacity (int)
+          - store_size (int) or len(items)
+          - items (list) or string repr of list
+        """
+        import ast
+
+        # capacity -> n_slots
+        n_slots = int(snap.get("capacity", 0) or 0)
+        if n_slots <= 0:
+            return []
+
+        # items may already be list, or a string like "['a','b']"
+        raw_items = snap.get("items", [])
+        if isinstance(raw_items, list):
+            items = raw_items
+        else:
+            s = "" if raw_items is None else str(raw_items)
+            s = s.strip()
+            if s == "":
+                items = []
+            else:
+                try:
+                    v = ast.literal_eval(s)
+                    items = v if isinstance(v, list) else []
+                except Exception:
+                    items = []
+
+        store_size = snap.get("store_size", None)
+        if store_size is None:
+            store_size = len(items)
+        store_size = int(store_size)
+        store_size = max(0, min(store_size, len(items), n_slots))
+
+        rows: List[Dict[str, Any]] = []
+        for slot_id in range(n_slots):
+            if slot_id < store_size:
+                item_id = items[-1 - slot_id]  # ✅ reverse order into slots
+                occupied = 1
+            else:
+                item_id = None
+                occupied = 0
+
+            rows.append({
+                "sim_time": ts,
+                "target": target_name,
+
+                # ---- con_v1 core fields ----
+                "conveyor": target_name,        # 让下游可直接当 conveyor 画
+                "slot_id": slot_id,
+                "position": slot_id,
+                "occupied": occupied,
+                "item": item_id,
+
+                # ---- con_v1 meta/status (尽量从 snap 透传，缺失就给默认) ----
+                "running": snap.get("running", True),
+                "in_break": snap.get("in_break", False),
+                "is_working": snap.get("is_working", True),
+                "interval": snap.get("interval", None),
+                "blocked_reason": snap.get("blocked_reason", ""),
+                "upstream_id": snap.get("upstream_id", None),
+                "downstream_id": snap.get("downstream_id", None),
+
+                "pickup_pos": 0,
+                "discharge_pos": n_slots - 1,
+                "n_slots": n_slots,
+            })
+
+        return rows
+
     # ----------------------------
     # Monitor loop
     # ----------------------------
@@ -162,6 +242,12 @@ class SimMonitor:
 
                 bucket = self.records_by_target.setdefault(name, [])
 
+
+                # ✅ NEW: batch target -> convert to con_v1 format directly
+                if self.convert_batch_to_con_v1 and isinstance(snap, dict) and ("batch" in str(name).lower()):
+                    rows = self._batch_snap_to_con_v1_rows(ts, name, snap)
+                    bucket.extend(rows)
+                    continue
                 # snapshot 可能是 list[dict]（比如 inner rack slots 展开）
                 if isinstance(snap, list):
                     for row in snap:
