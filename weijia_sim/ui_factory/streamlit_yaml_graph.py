@@ -16,6 +16,18 @@ def _as_list(x: Any) -> list:
     return x if isinstance(x, list) else []
 
 
+def _dot_escape(s: Any) -> str:
+    """
+    Escape string for DOT attribute values inside double quotes.
+    """
+    s = "" if s is None else str(s)
+    s = s.replace("\\", "\\\\")
+    s = s.replace('"', '\\"')
+    s = s.replace("\n", "\\n")
+    s = s.replace("\r", "")
+    return s
+
+
 def _short_params(params: dict, max_k: int = 3) -> str:
     params = _as_dict(params)
     if not params:
@@ -27,17 +39,47 @@ def _short_params(params: dict, max_k: int = 3) -> str:
     return s
 
 
+def _pretty_kv_block(d: dict) -> str:
+    """
+    Render dict to multi-line 'k: v' blocks for tooltip.
+    """
+    d = _as_dict(d)
+    if not d:
+        return ""
+    lines = []
+    for k in sorted(d.keys(), key=lambda x: str(x)):
+        lines.append(f"{k}: {d[k]}")
+    return "\n".join(lines)
+
+
+def _pretty_windows(windows: Any) -> str:
+    """
+    windows: list of {start,end}
+    """
+    ws = _as_list(windows)
+    if not ws:
+        return ""
+    out = []
+    for w in ws:
+        w = _as_dict(w)
+        if not w:
+            continue
+        out.append(f"[{w.get('start')}, {w.get('end')})")
+    return "\n".join(out)
+
+
 def yaml_to_dot_text(yaml_text: str) -> tuple[str, dict, dict]:
     """
     No EndDevice folding:
     - Graph is built purely from links (already predecessor -> successor).
     - EndDevice nodes are hidden entirely.
+    - Hover tooltip on nodes and edges shows full params.
     """
     root = yaml.safe_load(yaml_text) or {}
     devices = _as_dict(root.get("devices"))
     links = _as_list(root.get("links"))
 
-    # build edges directly from raw links
+    # edges directly from raw links
     edges: List[Tuple[str, str, dict]] = []
     for lk in links:
         lk = _as_dict(lk)
@@ -68,23 +110,66 @@ def yaml_to_dot_text(yaml_text: str) -> tuple[str, dict, dict]:
             return 'shape=box, style="rounded,filled", fillcolor=khaki'
         if t == "sink":
             return 'shape=oval, style="filled", fillcolor=palegreen'
-        # end_device intentionally not rendered (caller will skip)
         return 'shape=box'
 
-    # nodes: skip end_device entirely
+    # nodes: skip end_device entirely; add tooltip for device params
     for dev_id, spec in devices.items():
-        t = str(_as_dict(spec).get("type", ""))
+        spec = _as_dict(spec)
+        t = str(spec.get("type", ""))
         if t in ("end_device", "enddevice"):
             continue
-        lines.append(f'  "{dev_id}" [{node_style(dev_id)}];')
 
-    # edges
+        params = _as_dict(spec.get("params"))
+        tip_lines = [f"id: {dev_id}", f"type: {t}"]
+        if params:
+            tip_lines.append("")
+            tip_lines.append("params:")
+            tip_lines.append(_pretty_kv_block(params))
+
+        tooltip = _dot_escape("\n".join(tip_lines))
+        lines.append(f'  "{_dot_escape(dev_id)}" [{node_style(dev_id)}, tooltip="{tooltip}"];')
+
+    # edges: short label + full tooltip
     for fr, to, lk in edges:
-        lp = _short_params(_as_dict(lk.get("params")))
-        if lp:
-            lines.append(f'  "{fr}" -> "{to}" [label="{lp}"];')
+        lk = _as_dict(lk)
+        params = _as_dict(lk.get("params"))
+        bw = lk.get("break_windows")
+
+        # label (short)
+        label = _short_params(params)
+
+        # tooltip (full)
+        from_port = lk.get("from_port", lk.get("fromPort", lk.get("from_port_name", "")))
+        to_port = lk.get("to_port", lk.get("toPort", lk.get("to_port_name", "")))
+
+        # Your YAML currently uses from/to, but if you also carry ports, we show them.
+        tip_lines = [f"{fr} -> {to}"]
+        if from_port or to_port:
+            tip_lines.append(f"ports: {from_port or ''} -> {to_port or ''}".strip())
+
+        if params:
+            tip_lines.append("")
+            tip_lines.append("params:")
+            tip_lines.append(_pretty_kv_block(params))
+
+        bw_text = _pretty_windows(bw)
+        if bw_text:
+            tip_lines.append("")
+            tip_lines.append("break_windows:")
+            tip_lines.append(bw_text)
+
+        tooltip = _dot_escape("\n".join(tip_lines))
+
+        if label:
+            lines.append(
+                f'  "{_dot_escape(fr)}" -> "{_dot_escape(to)}" '
+                f'[label="{_dot_escape(label)}", tooltip="{tooltip}"];'
+            )
         else:
-            lines.append(f'  "{fr}" -> "{to}";')
+            lines.append(
+                f'  "{_dot_escape(fr)}" -> "{_dot_escape(to)}" '
+                f'[tooltip="{tooltip}"];'
+            )
 
     lines.append("}")
     return "\n".join(lines), root, devices
@@ -143,7 +228,6 @@ with colR:
         st.info("No devices under current filter.")
     else:
         picked_dev = st.selectbox("Device", options=dev_ids)
-
         spec = _as_dict(devices.get(picked_dev))
         st.markdown(f"**id:** `{picked_dev}`")
         st.markdown(f"**type:** `{spec.get('type')}`")
