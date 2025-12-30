@@ -63,7 +63,7 @@ class OuterRack(PutGetDevice):
         # 原型：直接塞 items
         self.store.items.clear()
         for i in range(init_upper):
-            self.store.items.append(Item(id=f"{self.id}_{i}", payload={'created_at': self.env.now}))
+            self.store.items.append(Item(id=f"{self.id}_{i}", payload={f'put_to_{self.id}': self.env.now}))
 
         # 派生检查
         assert self.upper_level + self.lower_level == self.cfg.total_slots
@@ -92,6 +92,8 @@ class OuterRack(PutGetDevice):
             raise ValueError(f"OuterRack '{self.id}' cannot put now (full/break).")
 
         # 直接塞入 upper（UpperLowerBoundStore 的 upper_level 通常由 len(items) 派生）
+        item = item.copy(deep=True)
+        item.payload[f'put_to_{self.id}'] = float(self.env.now)
         self.store.items.append(item)
 
         # invariants

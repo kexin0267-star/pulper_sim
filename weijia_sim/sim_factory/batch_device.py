@@ -35,7 +35,8 @@ class BatchPutGetDevice(PutGetDevice):
 
     def _put(self, item: Item):
         if self.can_put():
-            item.payload['put_to_{self.id}'] = float(self.env.now)
+            item = item.copy(deep=True)
+            item.payload[f'put_to_{self.id}'] = float(self.env.now)
             self.store.append(item)
             log(f"[{self.env.now:0.2f}] {self.id} put | item={item.id}")
             if self.can_get() and self.downstream is not None and self.downstream.can_put():
@@ -59,7 +60,7 @@ class BatchPutGetDevice(PutGetDevice):
         unique_id = f"{self.id}_batch_{int(self.env.now * 1000)}"
 
         combined_item = Item(id=unique_id, payload={"items": [item for item in items_to_push], "is_batch": True, 'count': len(items_to_push)})
-
+        combined_item.payload[f'put_to_{self.downstream.id}'] = float(self.env.now)
         self.downstream.put(combined_item)
 
 

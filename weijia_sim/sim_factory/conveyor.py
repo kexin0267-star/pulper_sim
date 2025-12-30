@@ -42,6 +42,9 @@ class Conveyor(PutGetDevice):
         self.upstream_cycle_index = 0  # Used to alternate between upstreams
         self.downstream_cycle_index = 0  # Used to alternate between downstreams
 
+
+        self.time_stamp_move_ready_at = 'move_ready_at'
+
     def setup(self):
         self.env.process(self._run())
 
@@ -117,7 +120,7 @@ class Conveyor(PutGetDevice):
         if self.end_device is not None and not self.end_device.is_working(self.env.now):
             return False
 
-        ready_at = it.payload.get("ready_at", None)
+        ready_at = it.payload.get(f'{self.time_stamp_move_ready_at}_{self.id}', None)
         result = (ready_at is None) or (self.env.now - ready_at) > zero_tolerance
         log(f'[{self.env.now:0f}] Conveyor {self.id} can_get={result}')
         return result
@@ -154,10 +157,12 @@ class Conveyor(PutGetDevice):
     def put(self, item: Item):
         assert self.can_put()
         now = float(self.env.now)
+        item = item.copy(deep=True)
+
         log(f'[{self.env.now:0f}] Conveyor {self.id} put | item={item.id}')
         # ✅ 新到货：本 tick 不允许被 advance 推走
-        item.payload["entered_pickup_at"] = now
-        item.payload["move_ready_at"] = now + handshake_tolerance
+        item.payload[f"entered_pickup_at_{self.id}"] = now
+        item.payload[f'{self.time_stamp_move_ready_at}_{self.id}'] = now + handshake_tolerance
 
         s = self.slots[self.pickup_pos]
         s.store.items.append(item)
@@ -274,26 +279,21 @@ class Conveyor(PutGetDevice):
             if cur.has_item() and nxt.is_empty():
                 it = cur.peek()
 
-                # ✅ 刚 put 进来的货：本 tick 不推进
-                mra = it.payload.get("move_ready_at", None)
-                if (mra is not None) and (now - mra) < zero_tolerance:
-                    continue
-
                 # 2) ✅ 防止同一 tick 二次移动
-                moved_at = it.payload.get("moved_at", None)
-                if moved_at is not None and now - it.payload.get("moved_at") < zero_tolerance:
+                moved_at = it.payload.get(f'{self.time_stamp_move_ready_at}_{self.id}', None)
+                if moved_at is not None and now - moved_at < zero_tolerance:
                     continue
 
                 it = cur.store.items.pop(0)
                 nxt.store.items.append(it)
 
                 # ✅ 标记：本 tick 已移动过
-                it.payload["moved_at"] = now
+                it.payload[f'{self.time_stamp_move_ready_at}_{self.id}'] = now + handshake_tolerance
 
                 # 如果刚进入 discharge_pos：锁存到下一 tick 才能出料/推送
                 if (i + 1) == self.discharge_pos:
-                    it.payload["entered_discharge_at"] = float(self.env.now)
-                    it.payload["ready_at"] = float(self.env.now) + handshake_tolerance
+                    it.payload[f'entered_discharge_at_{self.id}'] = float(self.env.now)
+                    #it.payload[f'ready_at_{self.id}'] = float(self.env.now) + handshake_tolerance
 
         # ---------- snapshot ----------
         log(f'{self.env.now} Coneeyor {self.id} advance |   {self.snapshot()}')
@@ -313,14 +313,13 @@ class Conveyor(PutGetDevice):
 
         now = float(self.env.now)
         for k, it in enumerate(items):
+            it = it.copy(deep=True)
             # 统一打时间戳/来源（可选，但非常利于 debug）
-            it.payload.setdefault("entered_conveyor", self.id)
-            it.payload.setdefault("entered_at", now)
-            it.payload.setdefault("entered_slot", start + k)
+            it.payload.setdefault(f'put_to_{self.id}', now)
 
             if hold_one_tick:
                 # ✅ 关键：保证本 tick 不会被 _advance_one_tick 推走
-                it.payload["move_ready_at"] = now + handshake_tolerance
+                it.payload[f'{self.time_stamp_move_ready_at}_{self.id}'] = now + handshake_tolerance
 
             self.slots[start + k].store.items.append(it)
 
@@ -365,6 +364,7 @@ class Conveyor(PutGetDevice):
                 "position": s.position,
                 "occupied": 1 if s.has_item() else 0,
                 "item": (s.peek().id if s.peek() else None),
+                "payload": (s.peek().payload if s.peek() else {}),
                 **st,  # ✅ 注入设备状态
             })
         return rows

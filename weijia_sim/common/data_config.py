@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+import copy
 from dataclasses import dataclass, field
 from typing import List, Dict, TypeVar, Generic, Any, Optional, TypedDict, TypeAlias
 
@@ -124,6 +126,31 @@ class DeviceRegistry(Generic[T]):
 class Item:
     id: str
     payload: dict[str, Any] = field(default_factory=dict)
+
+    def copy(
+        self,
+        *,
+        new_id: str | None = None,
+        deep: bool = True,
+    ) -> "Item":
+        """
+        Copy constructor.
+
+        Args:
+            new_id:
+                If provided, override id in the copied item.
+            deep:
+                - True  -> deep copy payload (SAFE, default)
+                - False -> shallow copy payload (ADVANCED USE ONLY)
+
+        Returns:
+            A new Item instance.
+        """
+        payload = copy.deepcopy(self.payload) if deep else dict(self.payload)
+        return Item(
+            id=new_id if new_id is not None else self.id,
+            payload=payload,
+        )
 
 
 @dataclass(slots=True)

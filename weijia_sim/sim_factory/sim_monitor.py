@@ -29,7 +29,7 @@ class SimMonitor:
 
     proc: Optional[simpy.Process] = None
     _running: bool = True
-    convert_batch_to_con_v1: bool = False
+    convert_batch_to_con_v1: bool = True
     # ----------------------------
 
     def _clear_output_dir(self, out_dir: str) -> None:

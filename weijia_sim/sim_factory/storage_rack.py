@@ -1,7 +1,7 @@
 from typing import List, Optional
 
 from weijia_sim.sim_factory.outer_rack import OuterRack
-from weijia_sim.common.data_config import Item, StorageRackConfig
+from weijia_sim.common.data_config import Item, StorageRackConfig, handshake_tolerance
 import simpy
 
 
@@ -57,6 +57,7 @@ class StorageRack(OuterRack):
         if not self.can_put():
             raise ValueError(f"StorageRack '{self.id}' cannot put now (full/break).")
         # You can add additional logic specific to StorageRack here if needed
+        item = item.copy(deep=True)
         super().put(item)  # Calls the parent class' put method
 
     def get(self, *, select=None) -> List[Item]:
@@ -81,6 +82,9 @@ class StorageRack(OuterRack):
 
         if 'is_batch' in item.payload and item.payload['is_batch']:
             # Return all items in the batch
+            put_to_time = item.payload.get(f'put_to_{self.id}', None)
+            if put_to_time is not None and self.env.now - put_to_time < handshake_tolerance:
+                return []
             batch_items = item.payload.get('items', [])
             if not batch_items:
                 raise ValueError(f"Batch items not found in payload for batch item {item.id}.")

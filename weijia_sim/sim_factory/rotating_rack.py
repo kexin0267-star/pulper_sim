@@ -79,7 +79,8 @@ class RotatingRack(PutGetDevice):
         # PICK
         self._log_pickup(put_slot, action="PICK")
         item = self.upper_stream.get()
-        item.payload["put_to_inner"]=float(self.env.now)
+        item = item.copy(deep=True)
+        item.payload[f'put_to_{self.id}']=float(self.env.now)
         yield put_slot.store.put(item)
 
     def _try_drop_roll_to_conveyor(self, slot: Slot, link: RackToConveyorDropConfig):
