@@ -407,28 +407,21 @@ class SimManager:
         self.env.run(until=t)
 
     def save_info(self):
-        self.monitor.save_csv_per_target()
-        self.monitor.save_outerrack_fill_ratio()
+        self.monitor.save_info()
+
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 'scenario_large'
+    file_name = 'scenario_006'
     scfg = load_scenario(file_name)
-    sim_time = scfg.meta.get("sim_time", {})
-
-    until = float(sim_time.get("until", 60))
-
     get_logger(filename=file_name)
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
         scenario_cfg=scfg,
-
     )
     start_time = time.time()
     print("Starting simulation...")
     manager.run()
     end_time = time.time()
     print(f"Simulation finished in {end_time - start_time:0.2f} seconds.")
-
-    # 直接看监控数据（后面你就 pd.DataFrame(manager.results())）
     print("records head:", manager.save_info())

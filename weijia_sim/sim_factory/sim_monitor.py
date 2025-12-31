@@ -114,18 +114,22 @@ class SimMonitor:
 
         return paths
 
-    def save_csv_per_target(self) -> dict[str, str]:
+    def save_info(self):
+        from weijia_sim.common.paths import WEIJIA_BASE_DIR
+        out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
+        os.makedirs(out_dir, exist_ok=True)
+        self._clear_output_dir(out_dir)
+        self.save_csv_per_target(out_dir)
+        self.save_outerrack_fill_ratio(out_dir)
+
+    def save_csv_per_target(self, out_dir) -> dict[str, str]:
         """
         Loop over targets and save one CSV per target.
         Each CSV only contains that target's own columns.
         """
         import os
         import pandas as pd
-        from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
-        out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
-        os.makedirs(out_dir, exist_ok=True)
-        self._clear_output_dir(out_dir)
 
         paths: dict[str, str] = {}
 
@@ -179,18 +183,14 @@ class SimMonitor:
 
             yield self.env.timeout(self.cfg.interval)
 
-    def save_outerrack_fill_ratio(self) -> dict[str, str]:
+    def save_outerrack_fill_ratio(self, out_dir) -> dict[str, str]:
         """
         Save fill-ratio history of each OuterRack-like target to output/.
 
         Returns:
             { target_name: csv_path }
         """
-        from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
-        out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
-        os.makedirs(out_dir, exist_ok=True)
-        self._clear_output_dir(out_dir)
         paths: dict[str, str] = {}
 
         for name, obj in self.targets.items():
