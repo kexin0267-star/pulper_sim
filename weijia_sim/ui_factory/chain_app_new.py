@@ -535,6 +535,7 @@ class MainWindow(QtWidgets.QMainWindow):
     # -------------------------
     # 数据加载：Auto Load（支持多 outer）
     # -------------------------
+
     def on_load_hardcoded_files(self):
         if not DEFAULT_CSV_DIR.exists():
             QtWidgets.QMessageBox.critical(self, "错误", f"默认文件夹不存在:\n{DEFAULT_CSV_DIR}")
@@ -574,7 +575,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Error", "Physical Panel not ready.")
             return
 
-        # -------- Outer（multi）--------
+        # -------- 1. Outer (multi) --------
         outer_list = cfg.get("outer_rack", []) + cfg.get("storage_rack", [])
         if outer_list:
             for ocfg in outer_list:
@@ -627,7 +628,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 except Exception as e:
                     loaded_list.append(f"⚠️ Error Outer {oid}: {e}")
 
-        # -------- Inner --------
+        # -------- 2. Inner --------
         inner_list = cfg.get("inner_rack", [])
         if inner_list:
             iid = inner_list[0].get("id")
@@ -639,21 +640,25 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 loaded_list.append(f"❌ Missing Inner: {iid}")
 
-        # -------- Conveyors --------
-        conv_configs = cfg.get("conveyors", [])
-        for c_cfg in conv_configs:
+        # -------- 3. Conveyors AND Batch Devices (Merged) --------
+        # [关键修改]：合并 conveyors 和 batchputgetdevices 列表
+        all_conveyors_list = cfg.get("conveyors", []) + cfg.get("batchputgetdevices", [])
+
+        for c_cfg in all_conveyors_list:
             cid = c_cfg.get("id")
             f_path = find_file_by_id(cid)
             real_widget = self.phys_panel.devices.get(cid)
 
             if f_path and real_widget:
                 try:
+                    # 使用通用的 conveyor loader (假设 CSV 格式一致)
                     df, frames, times, n = load_conveyor_frames(f_path, cid, ConveyorCellState)
 
                     view, model = self._add_table_tab_dynamic(cid)
                     model.set_df(df)
                     view.resizeColumnsToContents()
 
+                    # 确保 Widget 的槽位数量与 CSV 数据一致（Batch设备容量可能变化）
                     real_widget.set_total_slots(n)
 
                     self.conveyor_data[cid] = {
@@ -663,12 +668,17 @@ class MainWindow(QtWidgets.QMainWindow):
                         "model": model,
                         "view": view,
                     }
-                    loaded_list.append(f"✅ Conv ({cid})")
+                    # 简单区分一下日志显示
+                    if "batch" in cid.lower() or "put" in cid.lower():
+                        loaded_list.append(f"✅ Batch ({cid})")
+                    else:
+                        loaded_list.append(f"✅ Conv ({cid})")
                 except Exception as e:
                     loaded_list.append(f"⚠️ Error {cid}: {e}")
             else:
                 if not f_path:
-                    loaded_list.append(f"⚪ No CSV for: {cid} (Skipped)")
+                    # 对于 Batch 设备，如果不需要回放数据可以忽略，但在列表中提示更好
+                    loaded_list.append(f"⚪ No CSV for: {cid}")
                 elif not real_widget:
                     loaded_list.append(f"❌ Widget Missing: {cid}")
 
@@ -679,10 +689,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.on_reset()
         QtCore.QTimer.singleShot(100, lambda: self.phys_panel.update())
 
-        msg = "动态加载报告：\n" + ", ".join(loaded_list)
-        QtWidgets.QMessageBox.information(self, "加载结果", msg)
+        # 格式化一下消息框，避免太长
+        short_msg = f"已处理 {len(loaded_list)} 个设备。\n"
+        if len(loaded_list) > 20:
+            short_msg += "\n".join(loaded_list[:20]) + "\n... (more)"
+        else:
+            short_msg += "\n".join(loaded_list)
+
+        QtWidgets.QMessageBox.information(self, "加载报告", short_msg)
         self.lbl_status.setText(
-            f"Loaded Outers={len(self.outer_data)}, Conveyors={len(self.conveyor_data)} (Primary Outer={self.outer_primary_id})"
+            f"Loaded Outers={len(self.outer_data)}, Convs/Batch={len(self.conveyor_data)}"
         )
 
     # 保留：旧接口（仍可单独加载一个 outer）
