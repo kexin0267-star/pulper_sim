@@ -28,6 +28,7 @@ class ScenarioConfig:
     """
     name: str
     raw: Dict[str, Any]
+    meta: Dict[str, Any] = field(default_factory=dict)
 
     outer_rack_cfgs: List[OuterRackConfig] = field(default_factory=list)
     inner_rack_cfgs: List[RotatingRackCfg] = field(default_factory=list)
@@ -91,6 +92,7 @@ def load_scenario(name: str) -> ScenarioConfig:
 
     root = _as_dict(raw)
 
+    meta = _as_dict(root.get("meta"))
     # --- outer_rack (list) ---
     outer_raw_list = _as_list(root.get("outer_rack"))
     outer_rack_cfgs = [OuterRackConfig(**d) for d in outer_raw_list]
@@ -154,6 +156,7 @@ def load_scenario(name: str) -> ScenarioConfig:
     cfg = ScenarioConfig(
         name=os.path.splitext(name)[0],
         raw=raw,
+        meta=meta,
         outer_rack_cfgs=outer_rack_cfgs,
         inner_rack_cfgs=inner_rack_cfgs,
         folder_cfgs=folder_cfgs,

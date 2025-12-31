@@ -14,7 +14,11 @@ from weijia_sim.sim_factory.conveyor import Conveyor
 from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
+import weijia_sim.sim_factory.logger as logger
+
 from weijia_sim.sim_factory.logger import get_logger
+
+
 from weijia_sim.common.data_config import (
     RackToConveyorDropConfig,
     SimMonitorConfig,
@@ -33,15 +37,30 @@ class SimManager:
     def __init__(
         self,
         scenario_cfg: ScenarioConfig,
-        monitor_cfg: SimMonitorConfig,
-        manager_cfg: Optional[SimManagerConfig] = None,
         log_fn=print,
     ):
+        until = scenario_cfg.meta.get("sim_time", {}).get("until", 60)
+        manager_cfg=SimManagerConfig(
+            until=until,
+            run_id='r001',
+        )
+
+        monitor_dt = float(scenario_cfg.meta.get("sim_time", {}).get("dt", 1.0))
+        monitor_cfg=SimMonitorConfig(
+            interval=monitor_dt,
+            enable_log=True,
+        )
+
+        enable_console = scenario_cfg.meta.get("log_option", {}).get("enable_console", True)
+        logger.configure(console=enable_console, file=False)
+
         self.env = simpy.Environment()
         self.log = log_fn
         self.scenario_cfg = scenario_cfg
         self.manager_cfg = manager_cfg or SimManagerConfig()
         self.device_registry = DeviceRegistry()
+
+
 
         # -------- Monitor --------
         self.monitor = SimMonitor(
@@ -136,7 +155,6 @@ class SimManager:
 
 
             if ed_cfg.type == "KnifeEnd":
-                # 如果 KnifeEnd 还有其他参数，可通过 params 扩展（这里先不强行注入）
                 ed = KnifeEnd(cfg=ed_cfg)
             else:
                 raise ValueError(f"Unknown end_device type: {ed_cfg.type}")
@@ -394,20 +412,17 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 'scenario_006'
-    scenario = load_scenario(file_name)
+    file_name = 'scenario_large'
+    scfg = load_scenario(file_name)
+    sim_time = scfg.meta.get("sim_time", {})
+
+    until = float(sim_time.get("until", 60))
+
     get_logger(filename=file_name)
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
-        scenario_cfg=scenario,
-        monitor_cfg=SimMonitorConfig(
-            interval=1.0,
-            enable_log=True,
-        ),
-        manager_cfg=SimManagerConfig(
-            until=60,
-            run_id='r001',
-        ),
+        scenario_cfg=scfg,
+
     )
     start_time = time.time()
     print("Starting simulation...")

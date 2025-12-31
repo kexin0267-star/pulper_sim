@@ -270,6 +270,9 @@ def compile_yaml_to_scenario() -> None:
     if folder_machine:
         scenario["folder_machine"] = folder_machine
 
+    if "meta" in root:
+        scenario["meta"] = _deepcopy_jsonable(root["meta"])
+
     scenario["links"] = compile_links(links, devices, end_device_map)
 
     JSON_PATH.write_text(json.dumps(scenario, indent=2, ensure_ascii=False), encoding="utf-8")

@@ -5,6 +5,14 @@ from weijia_sim.common.paths import WEIJIA_BASE_DIR
 enable_console: bool = True
 enable_file: bool = False
 
+def configure(*, console=None, file=None):
+    global enable_console, enable_file
+    if console is not None:
+        enable_console = console
+    if file is not None:
+        enable_file = file
+    SimLogger.reset()
+
 class ColorFormatter(logging.Formatter):
     COLORS = {
         logging.DEBUG:    "\033[36m",  # Cyan
@@ -28,6 +36,11 @@ class SimLogger:
     """
     _instance = None
     _initialized = False
+
+    @classmethod
+    def reset(cls):
+        cls._instance = None
+        cls._initialized = False
 
     def __new__(cls,log_filename: str = None):
         if cls._instance is None:
