@@ -67,7 +67,7 @@ class OuterRack(PutGetDevice):
         # 原型：直接塞 items
         self.store.items.clear()
         for i in range(init_upper):
-            self.store.items.append(Item(id=f"{self.id}_{i}", payload={f'put_to_{self.id}': self.env.now}))
+            self.store.items.append(Item(id=f"{self.id}_{i}", payload={f'put_to_{self.id}': self.env.now, 'parent_roll':f'{self.id}_{i}'}))
 
         # 派生检查
         assert self.upper_level + self.lower_level == self.cfg.total_slots

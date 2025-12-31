@@ -62,6 +62,7 @@ class BatchPutGetDevice(PutGetDevice):
 
         combined_item = Item(id=unique_id, payload={"items": [item for item in items_to_push], "is_batch": True, 'count': len(items_to_push)})
         combined_item.payload[f'put_to_{self.downstream.id}'] = float(self.env.now)
+        combined_item.payload['parent_roll'] = unique_id
         self.downstream.put(combined_item)
 
     def snapshot(self):

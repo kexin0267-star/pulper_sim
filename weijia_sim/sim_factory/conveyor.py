@@ -37,6 +37,7 @@ class Conveyor(PutGetDevice):
 
         for slot_index in self.init_filled_slots:
             item = Item(id=f"{self.id}_{slot_index}")  # Create item with unique ID
+            item.payload['parent_roll'] = item.id
             self.slots[slot_index].store.items.append(item)  # Place item in the corresponding slot
 
         self.upstream_cycle_index = 0  # Used to alternate between upstreams
