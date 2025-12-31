@@ -412,7 +412,7 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 'scenario_006'
+    file_name = 'scenario_test'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     # 2️⃣ pass dataclass into manager

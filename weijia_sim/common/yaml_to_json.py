@@ -31,7 +31,7 @@ from weijia_sim.common.paths import WEIJIA_BASE_DIR
 # ============================================================
 # 🔧 USER VARIABLE (only change this)
 # ============================================================
-SCENARIO_NAME = "scenario_large"
+SCENARIO_NAME = "scenario_test"
 
 # ============================================================
 # Derived paths (do not change)
