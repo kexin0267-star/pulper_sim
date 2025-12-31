@@ -243,12 +243,6 @@ class SimMonitor:
 
                 bucket = self.records_by_target.setdefault(name, [])
 
-
-                # ✅ NEW: batch target -> convert to con_v1 format directly
-                if self.convert_batch_to_con_v1 and isinstance(snap, dict) and isinstance(obj, BatchPutGetDevice):
-                    rows = self._batch_snap_to_con_v1_rows(ts, name, snap)
-                    bucket.extend(rows)
-                    continue
                 # snapshot 可能是 list[dict]（比如 inner rack slots 展开）
                 if isinstance(snap, list):
                     for row in snap:

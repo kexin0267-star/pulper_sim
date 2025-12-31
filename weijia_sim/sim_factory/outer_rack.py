@@ -39,7 +39,7 @@ class OuterRack(PutGetDevice):
         self.lower_max = cfg.total_slots - cfg.upper_min
 
         params = cfg.params or {}
-        self.explode_rows = bool(params.get("explode_rows", False))
+        self.explode_rows = bool(params.get("explode_rows", True))
 
         self._init_tokens(cfg.init_upper)
 

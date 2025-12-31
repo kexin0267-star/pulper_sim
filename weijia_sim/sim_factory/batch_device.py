@@ -18,6 +18,7 @@ class BatchPutGetDevice(PutGetDevice):
         params = cfg.params or {}
         #self.batch_get:bool = bool(params.get("batch_get", True))
         self.timeout =  bool(params.get("time_out", 1))
+        self.explode_rows = bool(params.get("explode_rows", True))
 
         init_count = params.get("init_count", 0)
         assert init_count <= self.capacity, "init_count cant exceed capacity"
@@ -63,14 +64,56 @@ class BatchPutGetDevice(PutGetDevice):
         combined_item.payload[f'put_to_{self.downstream.id}'] = float(self.env.now)
         self.downstream.put(combined_item)
 
+    def snapshot(self):
+        stall = len(self.store) >= self.capacity
 
-    def snapshot(self) -> dict:
-        N = 10
-        item_ids_head = [it.id for it in self.store[:N]]
-        return {
-            "id": self.id,
-            "store_size": len(self.store),
-            "capacity": self.capacity,
-            "items": item_ids_head,
-            "downstream_id": self.downstream.id if self.downstream else None
-        }
+        # ---------- normal (non-exploded) ----------
+        if not getattr(self, "explode_rows", False):
+            N = 10
+            item_ids_head = [it.id for it in self.store[:N]]
+            return {
+                "id": self.id,
+                "store_size": len(self.store),
+                "capacity": self.capacity,
+                "items_head": item_ids_head,
+                "stall": stall,
+                "downstream_id": self.downstream.id if self.downstream else None,
+            }
+
+        # ---------- explode to "conveyor-like" rows ----------
+        n_slots = int(self.capacity)
+        items = list(self.store)
+        size = min(len(items), n_slots)
+
+        rows = []
+        for slot_id in range(n_slots):
+            if slot_id < size:
+                it = items[slot_id]
+                rows.append({
+                    "slot_id": slot_id,
+                    "position": slot_id,
+                    "occupied": 1,
+                    "item": it.id,
+                    "payload": it.payload,
+                    "store_size": len(self.store),
+                    "capacity": self.capacity,
+                    "stall": stall,
+                    "device_id": self.id,
+                    "device_type": "BatchPutGetDevice",
+                })
+            else:
+                rows.append({
+                    "slot_id": slot_id,
+                    "position": slot_id,
+                    "occupied": 0,
+                    "item": None,
+                    "payload": None,
+                    "store_size": len(self.store),
+                    "capacity": self.capacity,
+                    "stall": stall,
+                    "device_id": self.id,
+                    "device_type": "BatchPutGetDevice",
+                })
+
+        return rows
+
