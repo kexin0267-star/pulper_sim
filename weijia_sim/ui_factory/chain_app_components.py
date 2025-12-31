@@ -1,8 +1,7 @@
-
 # ======================
 # chain_app_components.py
 # ======================
-# 数据解析层 + 数据显示层 + 仿真分析层 + JSON/CSV 编辑层（从主文件拆出）
+# 数据解析层 + 数据显示层 + 仿真分析层 + JSON/CSV 编辑层
 from __future__ import annotations
 
 import io
@@ -18,6 +17,9 @@ import pandas as pd
 from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtGui import QFont
 
+# 引入 AII_qt 中的新解析器
+from AII_qt import load_frames_unified, SlotState
+
 
 # =========================
 # 数据解析层
@@ -29,165 +31,115 @@ class OuterFrame:
     lower: int
     total: int
     stall: bool
-    items_head: List[str]  # 新增：用于“从右向左显示ID + 从右开始掉落(队头items_head[0])”
-
-
-def _parse_items_head(v) -> List[str]:
-    if v is None:
-        return []
-    s = str(v).strip()
-    if not s or s.lower() == "nan":
-        return []
-    # 兼容 CSV 中写成 "['i_roll_0', 'i_roll_1']"
-    try:
-        x = ast.literal_eval(s)
-        if isinstance(x, list):
-            return [str(i) for i in x]
-    except Exception:
-        pass
-    # 兜底：当作单个字符串
-    return [s]
+    items_head: List[str]
 
 
 def load_outer_frames(csv_path: Path) -> Tuple[pd.DataFrame, List[OuterFrame]]:
+    """
+    更新版：使用 load_frames_unified 统一解析，然后转换为 OuterFrame
+    逻辑：
+    - upper = 占用数量
+    - items_head = 占用槽位对应的 ball_id 列表
+    """
     if not csv_path or not csv_path.exists():
         return pd.DataFrame(), []
 
-    df = pd.read_csv(csv_path)
-    if df is None or len(df) == 0:
-        return pd.DataFrame(), []
+    # 1. 调用通用解析 (支持 payload 解析)
+    uni_frames = load_frames_unified(csv_path)
 
-    d = df.copy()
+    # 为了返回 df，这里还是简单读一下原始 csv
+    df_raw = pd.read_csv(csv_path) if csv_path.exists() else pd.DataFrame()
 
-    col_map = {
-        "upper_level": ["upper"],
-        "lower_level": ["lower"],
-        "total_slots": ["total"],
-        "sim_time": ["time", "ts", "timestamp"],
-        "stall_status": ["stall", "is_stalled", "blocked", "outer_1_stall"],
-        "items_head": ["items_head", "items", "head_items", "upper_items", "items"],
-    }
-    for k, v_list in col_map.items():
-        if k not in d.columns:
-            for v in v_list:
-                found = next((c for c in d.columns if v.lower() in c.lower()), None)
-                if found:
-                    d.rename(columns={found: k}, inplace=True)
-                    break
+    if not uni_frames:
+        return df_raw, []
 
-    if "sim_time" not in d.columns:
-        d["sim_time"] = range(len(d))
-    if "total_slots" not in d.columns:
-        d["total_slots"] = 10
+    # 2. 转换数据
+    outer_frames: List[OuterFrame] = []
 
-    if "stall_status" not in d.columns:
-        d["stall_status"] = False
-    else:
-        d["stall_status"] = d["stall_status"].apply(lambda x: str(x).lower() in ["true", "1", "yes", "t"])
+    # 假设第一帧决定最大容量
+    total_slots = uni_frames[0].n_slots if uni_frames else 10
 
-    if "items_head" not in d.columns:
-        d["items_head"] = ""
+    for uf in uni_frames:
+        # 统计有货的 slot
+        occupied_slots = [s for s in uf.by_id.values() if s.occupied]
+        count = len(occupied_slots)
 
-    d["upper_level"] = pd.to_numeric(d.get("upper_level", 0), errors="coerce").fillna(0).astype(int)
-    d["lower_level"] = pd.to_numeric(d.get("lower_level", 0), errors="coerce").fillna(0).astype(int)
-    d["sim_time"] = pd.to_numeric(d.get("sim_time", 0), errors="coerce").fillna(0).astype(float)
-    d["total_slots"] = pd.to_numeric(d.get("total_slots", 10), errors="coerce").fillna(10).astype(int)
+        # 提取 items_head
+        # 这里假设按 position 倒序排列 (或者正序，取决于物理逻辑，这里暂定正序)
+        occupied_slots.sort(key=lambda x: x.position)
 
-    d.sort_values("sim_time", inplace=True)
+        items_list = []
+        for s in occupied_slots:
+            if s.ball_id:
+                items_list.append(s.ball_id)
+            else:
+                # 如果没有解析出 ID，暂存空或 slot_id
+                # items_list.append(f"#{s.slot_id}")
+                pass
 
-    frames: List[OuterFrame] = []
-    for _, r in d.iterrows():
-        frames.append(
-            OuterFrame(
-                float(r["sim_time"]),
-                int(r["upper_level"]),
-                int(r["lower_level"]),
-                int(r["total_slots"]),
-                bool(r["stall_status"]),
-                _parse_items_head(r.get("items_head", "")),
-            )
+        # 构造 OuterFrame
+        # 默认全部算作 upper，lower=0 (除非有特殊的 position 分层逻辑)
+        frame = OuterFrame(
+            t=uf.sim_time,
+            upper=count,
+            lower=0,
+            total=total_slots,
+            stall=False,  # 通用 CSV 暂无 stall 列，默认为 False
+            items_head=items_list
         )
-    return d, frames
+        outer_frames.append(frame)
+
+    return df_raw, outer_frames
 
 
 @dataclass
 class ConveyorFrame:
     t: float
-    cells: list  # cells: List[ConveyorCellState]，由主文件传入类构造
-
-
-def _parse_group_id(item: str, payload_str: str) -> str:
-    s = (payload_str or "").strip()
-    if s and s.lower() != "nan":
-        try:
-            d = ast.literal_eval(s)
-            if isinstance(d, dict) and d.get("parent_roll"):
-                return str(d["parent_roll"])
-        except Exception:
-            pass
-
-    it = (item or "").strip()
-    if "_cut" in it:
-        return it
-    if "_seg" in it:
-        return it.split("_seg")[0]
-    return it if it else "paper"
+    cells: list  # cells: List[ConveyorCellState]
 
 
 def load_conveyor_frames(
-    csv_path: Path,
-    conveyor_name: str,
-    ConveyorCellStateCls: Any,  # 从主文件传入 AII_qt.ConveyorCellState
+        csv_path: Path,
+        conveyor_name: str,
+        ConveyorCellStateCls: Any,
 ) -> Tuple[pd.DataFrame, List[ConveyorFrame], List[float], int]:
+    """
+    更新版：使用 load_frames_unified 统一解析，然后转换为 ConveyorFrame
+    """
     if not csv_path or not csv_path.exists():
         return pd.DataFrame(), [], [], 0
 
-    df = pd.read_csv(csv_path)
-    if df is None or df.empty:
-        return pd.DataFrame(), [], [], 0
+    # 1. 调用通用解析
+    uni_frames = load_frames_unified(csv_path)
 
-    required = {"sim_time", "position", "occupied"}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"{conveyor_name} CSV 缺少必要列：{sorted(missing)}")
+    # 读取原始 DF 用于表格显示
+    df_raw = pd.read_csv(csv_path) if csv_path.exists() else pd.DataFrame()
 
-    d = df.copy()
-    d["sim_time"] = pd.to_numeric(d["sim_time"], errors="coerce").fillna(0).astype(float)
-    d["position"] = pd.to_numeric(d["position"], errors="coerce").fillna(0).astype(int)
+    if not uni_frames:
+        return df_raw, [], [], 0
 
-    def to_bool(v):
-        s = str(v).strip().lower()
-        return s in ("true", "1", "yes", "t", "y")
+    times = []
+    conv_frames = []
+    n_slots = uni_frames[0].n_slots
 
-    d["occupied"] = d["occupied"].apply(to_bool)
-    if "item" not in d.columns:
-        d["item"] = ""
-    if "payload" not in d.columns:
-        d["payload"] = ""
-
-    n_slots = int(d["position"].max()) + 1 if len(d) else 0
-    n_slots = max(1, n_slots)
-
-    frames: List[ConveyorFrame] = []
-    times: List[float] = []
-
-    for t, g in d.groupby("sim_time", sort=True):
+    for uf in uni_frames:
+        # 初始化 cells
         cells = [ConveyorCellStateCls(False, None) for _ in range(n_slots)]
-        for _, r in g.iterrows():
-            pos = int(r["position"])
-            if not (0 <= pos < n_slots):
-                continue
-            if bool(r["occupied"]):
-                gid = _parse_group_id(str(r.get("item", "")), str(r.get("payload", "")))
-                cells[pos] = ConveyorCellStateCls(True, gid)
-            else:
-                cells[pos] = ConveyorCellStateCls(False, None)
-        frames.append(ConveyorFrame(float(t), cells))
-        times.append(float(t))
 
-    frames.sort(key=lambda f: f.t)
-    times.sort()
-    return df, frames, times, n_slots
+        for slot_id, state in uf.by_id.items():
+            # 注意：ConveyorCellStateCls 构造函数是 (occupied, group_id)
+            # state.position 是槽位索引
+            idx = state.position
+            if 0 <= idx < n_slots:
+                # state.ball_id 就是解析出的 parent_roll
+                cells[idx] = ConveyorCellStateCls(state.occupied, state.ball_id)
+
+        conv_frames.append(ConveyorFrame(uf.sim_time, cells))
+        times.append(uf.sim_time)
+
+    # 排序
+    # uni_frames 已经是按时间排序的，这里无需再排
+    return df_raw, conv_frames, times, n_slots
 
 
 def pick_conveyor_frame(frames: List[ConveyorFrame], times: List[float], t: float) -> Optional[ConveyorFrame]:
@@ -255,7 +207,6 @@ class EditableDataFrameModel(QtCore.QAbstractTableModel):
             return None
         if role == QtCore.Qt.ItemDataRole.DisplayRole or role == QtCore.Qt.ItemDataRole.EditRole:
             val = self._df.iat[index.row(), index.column()]
-            # 处理 NaN 显示为空
             if pd.isna(val):
                 return ""
             return str(val)
@@ -264,7 +215,6 @@ class EditableDataFrameModel(QtCore.QAbstractTableModel):
     def setData(self, index, value, role=QtCore.Qt.ItemDataRole.EditRole):
         if role == QtCore.Qt.ItemDataRole.EditRole:
             try:
-                # 尝试保持数据类型一致
                 curr_val = self._df.iat[index.row(), index.column()]
                 if isinstance(curr_val, bool):
                     new_val = str(value).lower() in ('true', '1', 'yes', 't')
@@ -279,7 +229,6 @@ class EditableDataFrameModel(QtCore.QAbstractTableModel):
                 self.dataChanged.emit(index, index, [role])
                 return True
             except Exception:
-                # 如果类型转换失败，就存字符串
                 self._df.iat[index.row(), index.column()] = value
                 self.dataChanged.emit(index, index, [role])
                 return True
@@ -298,7 +247,6 @@ class EditableDataFrameModel(QtCore.QAbstractTableModel):
 
     def add_row(self):
         self.beginInsertRows(QtCore.QModelIndex(), len(self._df), len(self._df))
-        # 添加一行全空的
         new_row = pd.DataFrame([[None] * len(self._df.columns)], columns=self._df.columns)
         if self._df.empty:
             self._df = new_row
@@ -329,7 +277,6 @@ class SimulationWorker(QtCore.QThread):
 
     def run(self):
         try:
-            # 在 worker 内部惰性导入，避免主 UI 因缺模块崩溃
             try:
                 from weijia_sim.common.config_loader import load_scenario
                 from weijia_sim.common.data_config import SimMonitorConfig, SimManagerConfig
@@ -364,12 +311,11 @@ class SimulationWorker(QtCore.QThread):
             )
         except Exception:
             import traceback
-
             self.error_signal.emit(traceback.format_exc())
 
 
 # =========================
-# JSON 编辑层（顶层 Tab 页）
+# JSON 编辑层
 # =========================
 class ZoomPlainTextEdit(QtWidgets.QPlainTextEdit):
     def __init__(self, parent=None):
@@ -395,7 +341,7 @@ class ZoomPlainTextEdit(QtWidgets.QPlainTextEdit):
 
 
 class JsonEditorPage(QtWidgets.QWidget):
-    saved = QtCore.pyqtSignal(str)  # path str
+    saved = QtCore.pyqtSignal(str)
 
     def __init__(self, json_path: Path, input_dir: Path, parent=None):
         super().__init__(parent)
@@ -513,11 +459,11 @@ class JsonEditorPage(QtWidgets.QWidget):
             QtWidgets.QMessageBox.critical(self, "另存失败", str(e))
 
 
-# ==========================================
-# [重写] CSV 编辑层 (表格样式)
-# ==========================================
+# =========================
+# CSV 编辑层
+# =========================
 class CsvEditorPage(QtWidgets.QWidget):
-    saved = QtCore.pyqtSignal(str)  # path str
+    saved = QtCore.pyqtSignal(str)
 
     def __init__(self, csv_path: Path, input_dir: Path, parent=None):
         super().__init__(parent)
@@ -529,7 +475,6 @@ class CsvEditorPage(QtWidgets.QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        # --- 1. 顶部工具栏 ---
         top_row = QtWidgets.QHBoxLayout()
         self.lbl_path = QtWidgets.QLabel(str(self.csv_path))
         self.lbl_path.setStyleSheet("color:#444; font-family: monospace; font-weight:bold;")
@@ -540,29 +485,23 @@ class CsvEditorPage(QtWidgets.QWidget):
         top_row.addWidget(self.btn_reload, 0)
         layout.addLayout(top_row)
 
-        # --- 2. 表格区域 ---
         self.table_view = QtWidgets.QTableView()
         self.table_view.setModel(self.model)
         self.table_view.setAlternatingRowColors(True)
         self.table_view.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Interactive)
-        self.table_view.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)  # 选中整行，方便删除
+        self.table_view.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         layout.addWidget(self.table_view, 1)
 
-        # --- 3. 编辑工具栏 (增删行) ---
         edit_row = QtWidgets.QHBoxLayout()
-
         btn_add = QtWidgets.QPushButton("➕ Add Row")
         btn_add.clicked.connect(self.on_add_row)
         edit_row.addWidget(btn_add)
-
         btn_del = QtWidgets.QPushButton("➖ Remove Selected Row")
         btn_del.clicked.connect(self.on_remove_row)
         edit_row.addWidget(btn_del)
-
         edit_row.addStretch(1)
         layout.addLayout(edit_row)
 
-        # --- 4. 底部保存栏 ---
         bottom_row = QtWidgets.QHBoxLayout()
         bottom_row.addStretch(1)
 
@@ -591,7 +530,6 @@ class CsvEditorPage(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, "Error", "文件不存在")
             return
         try:
-            # 读取 CSV 到 Pandas DataFrame
             df = pd.read_csv(self.csv_path)
             self.model.set_df(df)
             self.lbl_path.setText(str(self.csv_path))
@@ -608,7 +546,6 @@ class CsvEditorPage(QtWidgets.QWidget):
         if not selection:
             QtWidgets.QMessageBox.information(self, "提示", "请先点击行号选中一行")
             return
-        # 从最后一行开始删，避免索引错位
         rows = sorted([x.row() for x in selection], reverse=True)
         for r in rows:
             self.model.remove_row(r)
@@ -616,7 +553,6 @@ class CsvEditorPage(QtWidgets.QWidget):
     def on_save(self):
         df = self.model.get_df()
         try:
-            # index=False 很重要，否则会把行号写入 CSV
             df.to_csv(self.csv_path, index=False, encoding="utf-8")
             self.saved.emit(str(self.csv_path))
             QtWidgets.QMessageBox.information(self, "保存成功", f"已保存：\n{self.csv_path}")

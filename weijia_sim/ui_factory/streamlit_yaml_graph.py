@@ -17,8 +17,44 @@ DEVICE_TYPES = [
     "conveyor",
     "folder_machine",
     "batchputgetdevice",
-    "sink",
 ]
+
+DEVICE_PARAM_TEMPLATES = {
+    "outer_rack": {
+        "total_slots": 10,
+        "init_upper": 4,
+        "upper_cap": 8,
+        "upper_min": 1,
+    },
+    "inner_rack": {
+        "total_slots": 19,
+        "rotate_interval": 1.0,
+        "roll_length_slots": 5,
+    },
+    "rotating_rack": {
+        "total_slots": 6,
+        "rotate_interval": 1.0,
+    },
+    "storage_rack": {
+        "total_slots": 10,
+        "init_upper": 3,
+        "upper_cap": 8,
+        "upper_min": 1,
+        "batch_size": 3,
+    },
+    "conveyor": {
+        "n_slots": 10,
+        "interval": 1.0,
+        "init_filled_slots": [],
+    },
+    "folder_machine": {
+        "process_time": 2.0,
+        "buffer_size": 3,
+    },
+    "batchputgetdevice": {
+        "capacity": 3,
+    },
+}
 
 FROM_PORT = "drop"
 TO_PORT = "upstream"
@@ -177,6 +213,8 @@ def yaml_to_dot_text(yaml_text: str) -> tuple[str, dict, dict]:
 def _ensure_builder_state():
     st.session_state.setdefault("builder_devices", {})  # id -> {type, params}
     st.session_state.setdefault("builder_links", [])    # list[dict]
+    st.session_state.setdefault("builder_params_text", "{}")
+    st.session_state.setdefault("builder_last_type", None)
 
 
 def _builder_yaml_obj() -> dict:
@@ -220,7 +258,6 @@ with tab_view:
         with colR:
             st.subheader("Inspector")
 
-            # ---- Filter by type dropdown (keep) ----
             all_types = sorted({str(_as_dict(v).get("type", "")) for v in devices.values()})
             all_types = [t for t in all_types if t and t not in HIDE_TYPES]
             picked_type = st.selectbox(
@@ -229,7 +266,6 @@ with tab_view:
                 key="viewer_filter_type",
             )
 
-            # ---- Device id dropdown (keep) ----
             dev_ids = [
                 dev_id for dev_id, spec in devices.items()
                 if str(_as_dict(spec).get("type", "")) not in HIDE_TYPES
@@ -269,6 +305,8 @@ with tab_build:
     if st.sidebar.button("Reset builder (clear devices/links)", type="secondary"):
         st.session_state.builder_devices = {}
         st.session_state.builder_links = []
+        st.session_state.builder_params_text = "{}"
+        st.session_state.builder_last_type = None
         st.rerun()
 
     colA, colB = st.columns([0.50, 0.50], gap="large")
@@ -277,20 +315,34 @@ with tab_build:
     with colA:
         st.subheader("1) Devices")
 
+        # ✅ 关键：dev_type + params_text 放到 form 外（切换时才会实时刷新）
+        dev_type = st.selectbox("Device type", DEVICE_TYPES, key="builder_dev_type")
+
+        if st.session_state.builder_last_type != dev_type:
+            template = DEVICE_PARAM_TEMPLATES.get(dev_type, {})
+            st.session_state.builder_params_text = yaml.safe_dump(
+                template,
+                sort_keys=False,
+                allow_unicode=True,
+            )
+            st.session_state.builder_last_type = dev_type
+
+        params_text = st.text_area(
+            "params (YAML/JSON dict only)",
+            value=st.session_state.builder_params_text,
+            height=150,
+            help=(
+                "YAML 示例（推荐）：\n"
+                "total_slots: 10\ninit_upper: 4\nupper_cap: 8\nupper_min: 1\n\n"
+                "JSON 示例：\n"
+                '{ "total_slots": 10, "init_upper": 4 }'
+            ),
+            key="builder_params_editor",  # 独立 key，避免 widget 状态混乱
+        )
+
+        # 只把 dev_id + submit 放进 form，保持你原来“提交保存”的流程
         with st.form("add_device_form", clear_on_submit=False):
             dev_id = st.text_input("Device id", placeholder="e.g. out1 / inner_1 / conv_1")
-            dev_type = st.selectbox("Device type", DEVICE_TYPES, key="builder_dev_type")
-            params_text = st.text_area(
-                "params (YAML/JSON dict only)",
-                value="{}",
-                height=150,
-                help=(
-                    "YAML 示例（推荐）：\n"
-                    "total_slots: 10\ninit_upper: 4\nupper_cap: 8\nupper_min: 1\nexplode_rows: true\n\n"
-                    "JSON 示例：\n"
-                    '{ "total_slots": 10, "init_upper": 4 }'
-                ),
-            )
             submitted = st.form_submit_button("Add / Update device", type="primary")
 
         if submitted:
@@ -321,7 +373,6 @@ with tab_build:
             if del_id != "(none)":
                 if st.button(f"Delete device '{del_id}'", type="secondary"):
                     st.session_state.builder_devices.pop(del_id, None)
-                    # also remove links referencing it
                     st.session_state.builder_links = [
                         lk for lk in st.session_state.builder_links
                         if lk.get("from") != del_id and lk.get("to") != del_id
