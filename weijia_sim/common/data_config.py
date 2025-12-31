@@ -4,6 +4,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import List, Dict, TypeVar, Generic, Any, Optional, TypedDict, TypeAlias
 
+batch_size_str = "batch_size"
 
 class BreakWindow(TypedDict):
     start: float
@@ -21,8 +22,7 @@ class FolderMachineConfig(BreakableCfgMixin):
     interval: float # 每隔多少秒投一条纸
     id: str
     start_index: int # 初始纸条编号
-    target_rack_id:str
-
+    params: Dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class OuterRackConfig(BreakableCfgMixin):

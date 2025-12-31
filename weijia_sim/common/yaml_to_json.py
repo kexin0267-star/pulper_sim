@@ -31,7 +31,7 @@ from weijia_sim.common.paths import WEIJIA_BASE_DIR
 # ============================================================
 # 🔧 USER VARIABLE (only change this)
 # ============================================================
-SCENARIO_NAME = "scenario_new"
+SCENARIO_NAME = "scenario_large"
 
 # ============================================================
 # Derived paths (do not change)
@@ -73,6 +73,7 @@ def compile_devices(devices: dict):
     conveyors: list[dict] = []
     end_devices: list[dict] = []
     batch_devices: list[dict] = []
+    folder_machine: list[dict] = []
 
     for dev_id, spec in devices.items():
         spec = _as_dict(spec)
@@ -135,7 +136,7 @@ def compile_devices(devices: dict):
                 }
             )
 
-        elif dtype in ("batch", "sink", "batchputgetdevice"):
+        elif dtype in ("batch", "batchputgetdevice"):
             cap = params.get("capacity", params.get("batch_size"))
             if cap is None:
                 raise ValueError(f"Device '{dev_id}' type '{dtype}' requires params.capacity (or params.batch_size)")
@@ -146,7 +147,7 @@ def compile_devices(devices: dict):
                 }
             )
 
-        elif dtype in ("end_device", "enddevice"):
+        elif dtype in ("end_device",):
             end_type = params.get("end_type", "KnifeEnd")
             hook_ids = params.get("hook_device_ids", [])
             hook_port = params.get("hook_port", "drop")
@@ -163,10 +164,32 @@ def compile_devices(devices: dict):
                 }
             )
 
+        elif dtype in ("folder_machine",):
+            # folder_machine is a controller-like device; doesn't go into links.
+            folder_machine.append(
+                {
+                    "id": dev_id,
+                    "interval": float(params.get("interval", 0.0)),
+                    "start_index": int(params.get("start_index", 0)),
+                    **(
+                        {
+                            "params": {
+                                k: v
+                                for k, v in params.items()
+                                if k not in ("interval", "start_index")
+                            }
+                        }
+                        if any(k not in ("interval", "start_index") for k in params.keys())
+                        else {}
+                    ),
+                }
+            )
+
         else:
             raise ValueError(f"Unknown device type '{dtype}' for device '{dev_id}'")
 
-    return outer_rack, inner_rack, storage_rack, conveyors, end_devices, batch_devices
+    return outer_rack, inner_rack, storage_rack, conveyors, end_devices, batch_devices, folder_machine
+
 
 
 # ============================================================
@@ -225,7 +248,8 @@ def compile_yaml_to_scenario() -> None:
     devices = _as_dict(root.get("devices"))
     links = _as_list(root.get("links"))
 
-    outer_rack, inner_rack, storage_rack, conveyors, end_devices, batch_devices = compile_devices(devices)
+    outer_rack, inner_rack, storage_rack, conveyors, end_devices, batch_devices, folder_machine = compile_devices(
+        devices)
 
     # build end_device id -> dict map (so links can mutate hook_device_ids)
     end_device_map: dict[str, dict] = {d["id"]: d for d in end_devices}
@@ -243,6 +267,8 @@ def compile_yaml_to_scenario() -> None:
         scenario["batchputgetdevices"] = batch_devices
     if end_devices:
         scenario["end_devices"] = end_devices  # (possibly updated by compile_links)
+    if folder_machine:
+        scenario["folder_machine"] = folder_machine
 
     scenario["links"] = compile_links(links, devices, end_device_map)
 

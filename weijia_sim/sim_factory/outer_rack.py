@@ -40,8 +40,10 @@ class OuterRack(PutGetDevice):
 
         params = cfg.params or {}
         self.explode_rows = bool(params.get("explode_rows", True))
-
+        self.batch_size = params.get("batch_size", 3)
         self._init_tokens(cfg.init_upper)
+
+        self.fill_ratio_history: list[dict]  = []
 
     # ---------- basic properties ----------
     @property
@@ -76,12 +78,33 @@ class OuterRack(PutGetDevice):
 
     # ---------- unified interface ----------
     def can_put(self) -> bool:
-        # 只判断 capacity gate（UpperLowerBoundStore.put 自己也会 gate）
+        self.cal_full(action='try_put')
         return self.upper_level < self.store.capacity
 
+    def cal_full(self, action = ''):
+        t = round(float(self.env.now), 2)
+        upper = self.upper_level
+        cap = self.store.capacity
+
+        note = 'NORMAL'
+        if upper == cap:
+            note = 'FULL'
+        if upper == self.cfg.upper_min:
+            note = 'MIN_LEVEL'
+
+        self.fill_ratio_history.append({
+            "time": t,
+            "action": action,
+            "upper_level": upper,
+            "upper_cap": cap,
+            "fill_ratio": upper / cap,
+            "status": note,
+        })
+        if action == 'try_put':
+            x = 3
 
     def can_get(self) -> bool:
-        # 只要高于 upper_min，就允许取
+        self.cal_full(action='try_get')
         return self.upper_level > self.cfg.upper_min
 
 

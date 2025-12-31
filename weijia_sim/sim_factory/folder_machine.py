@@ -6,7 +6,7 @@ from typing import Optional, Any, List
 import simpy
 
 from weijia_sim.sim_factory.outer_rack import OuterRack
-from IndusSim.sim_factory.logger import log  # 你项目里已有的 logger :contentReference[oaicite:2]{index=2}
+from weijia_sim.sim_factory.logger import log  # 你项目里已有的 logger :contentReference[oaicite:2]{index=2}
 from weijia_sim.common.data_config import FolderMachineConfig, Item
 from weijia_sim.sim_factory.break_gate import BreakGate
 
@@ -55,7 +55,7 @@ class FolderMachine:
     def stop(self) -> None:
         self._running = False
 
-    def _make_paper(self, i: int) -> Item:
+    def _make_item(self, i: int) -> Item:
         return Item(
             id=f"p_roll_{i}",
             payload={
@@ -73,15 +73,15 @@ class FolderMachine:
             if not self.is_working():
                 # avoid making during break
                 continue
-            paper = self._make_paper(self._i)
-            yield self.downstream.put(paper)
-            self.record_made(paper)
-            self._i += 1
+            item = self._make_item(self._i)
+            if self.downstream is not None and self.downstream.can_put():
+                self.downstream.put(item)
+                self.record_made(item)
+                self._i += 1
 
-            # debug log
-            snap = self.downstream.snapshot()
-            log(f"[{self.env.now:4.1f}] {self.cfg.id} PUT {paper}, "
-                f"upper={snap['upper_level']} lower={snap['lower_level']} total={snap['total']}")
+                log(f"[{self.env.now:4.1f}] {self.cfg.id} PUT {item} ")
+            else:
+                continue
 
 
     def record_made(self, item: Any) -> None:

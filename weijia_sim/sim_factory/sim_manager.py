@@ -1,4 +1,7 @@
 from __future__ import annotations
+
+import time
+
 import simpy
 from typing import Optional, Dict
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
@@ -266,7 +269,12 @@ class SimManager:
             and isinstance(to_dev, Conveyor) and link.to_port == 'upstream':
             from_dev.register_consumer(to_dev.id)
             to_dev.add_upstream(from_dev.id,from_dev)
-
+        #9 FolderMachine -> OuterRack
+        elif isinstance(from_dev, FolderMachine) \
+           and link.from_port == "drop" \
+           and isinstance(to_dev, OuterRack)  \
+           and link.to_port == 'upstream':
+            from_dev.set_downstream(to_dev)
 
         else:
             self.log(
@@ -382,6 +390,7 @@ class SimManager:
 
     def save_info(self):
         self.monitor.save_csv_per_target()
+        self.monitor.save_outerrack_fill_ratio()
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
@@ -400,8 +409,11 @@ if __name__ == "__main__":
             run_id='r001',
         ),
     )
-
+    start_time = time.time()
+    print("Starting simulation...")
     manager.run()
+    end_time = time.time()
+    print(f"Simulation finished in {end_time - start_time:0.2f} seconds.")
 
     # 直接看监控数据（后面你就 pd.DataFrame(manager.results())）
     print("records head:", manager.save_info())

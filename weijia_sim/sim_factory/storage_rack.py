@@ -1,7 +1,7 @@
 from typing import List, Optional
 
 from weijia_sim.sim_factory.outer_rack import OuterRack
-from weijia_sim.common.data_config import Item, StorageRackConfig, handshake_tolerance
+from weijia_sim.common.data_config import Item, StorageRackConfig, handshake_tolerance, batch_size_str
 import simpy
 
 
@@ -14,11 +14,56 @@ class StorageRack(OuterRack):
         # Initialize the parent class (OuterRack)
         super().__init__(env, cfg)
         params = cfg.params  or {}
-        self.batch_size = params.get("batch_size", 3)
+
 
         self._consumers: list[str] = []
         self._rr_idx: int = 0
 
+    # ---------- init ----------
+    def _init_tokens(self, init_upper: int) -> None:
+        if not (self.cfg.upper_min <= init_upper <= self.cfg.upper_cap):
+            raise ValueError(
+                f"init_upper={init_upper} must be within "
+                f"[{self.cfg.upper_min}, {self.cfg.upper_cap}]"
+            )
+
+        self.store.items.clear()
+
+        for i in range(init_upper):
+            parent_roll = f"{self.id}_{i}"
+
+            # ✅ 预生成 batch_size 个子件（深拷贝语义：Item 本身是 dataclass/TypedDict? 这里直接新建最安全）
+            subitems: List[Item] = []
+            for k in range(self.batch_size):
+                subitems.append(
+                    Item(
+                        id=f"{parent_roll}_batch_{k + 1}",
+                        payload={
+                            f"put_to_{self.id}": self.env.now,
+                            "parent_roll": parent_roll,  # ✅ 保证同色
+                            "batch_index": k + 1,
+                            batch_size_str: self.batch_size,
+                        },
+                    )
+                )
+
+            # ✅ 初始化塞“batch item”（被 get() 的 batch 分支识别并 gate）
+            batch_item = Item(
+                id=parent_roll,
+                payload={
+                    f"put_to_{self.id}": self.env.now,
+                    "parent_roll": parent_roll,  # ✅ table/ui 同色
+                    "items": subitems,  # ✅ 子件列表
+                    "is_batch": True,
+                    batch_size_str: self.batch_size,
+                },
+            )
+            self.store.items.append(batch_item)
+
+        # 派生检查
+        assert self.upper_level + self.lower_level == self.cfg.total_slots
+        assert self.cfg.upper_min <= self.upper_level <= self.store.capacity
+        assert self.lower_min <= self.lower_level <= self.lower_max
 
     def register_consumer(self, consumer_id: str) -> None:
         if consumer_id not in self._consumers:
@@ -75,27 +120,25 @@ class StorageRack(OuterRack):
         else:
             chosen = select(self.store.items)
 
-        # 2) ✅ batch item：先 gate，再 pop
-        if bool(chosen.payload.get("is_batch", False)):
-            put_to_time = chosen.payload.get(f"put_to_{self.id}", None)
-            if put_to_time is not None and (float(self.env.now) - float(put_to_time)) < handshake_tolerance:
-                return []  # ✅ 不 pop，货还在
-            # ✅ 通过 gate 后才真正 pop
-            idx = self.store.items.index(chosen)
-            item = self.store.items.pop(idx)
+        # ✅ 强约束：StorageRack 里只允许 batch
+        if not chosen.payload.get("is_batch"):
+            raise RuntimeError(
+                f"[StorageRack:{self.id}] non-batch item detected in store: {chosen.id}"
+            )
 
-            batch_items = item.payload.get("items", [])
-            if not batch_items:
-                raise ValueError(f"Batch items not found in payload for batch item {item.id}.")
-            return batch_items
 
-        idx = 0 if select is None else self.store.items.index(chosen)
+        put_to_time = chosen.payload.get(f"put_to_{self.id}", None)
+        if put_to_time is not None and (float(self.env.now) - float(put_to_time)) < handshake_tolerance:
+            return []  # ✅ 不 pop，货还在
+        # ✅ 通过 gate 后才真正 pop
+        idx = self.store.items.index(chosen)
         item = self.store.items.pop(idx)
 
-        batch_items = []
-        for i in range(self.batch_size):
-            new_item = Item(id=f"{item.id}_batch_{i + 1}", payload=item.payload.copy())
-            batch_items.append(new_item)
+        batch_items = item.payload.get("items", [])
+        assert item.payload.get(batch_size_str) == len(batch_items), f"Batch size mismatch in item {item.id}."
+        if not batch_items:
+            raise ValueError(f"Batch items not found in payload for batch item {item.id}.")
         return batch_items
+
 
 

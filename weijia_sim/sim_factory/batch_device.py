@@ -2,7 +2,7 @@ from typing import Optional
 
 import simpy
 
-from weijia_sim.common.data_config import BatchPutGetDeviceConfig, Item
+from weijia_sim.common.data_config import BatchPutGetDeviceConfig, Item, batch_size_str
 from weijia_sim.sim_factory.break_gate import BreakGate
 from weijia_sim.sim_factory.logger import log
 from weijia_sim.sim_factory.put_get_device import PutGetDevice
@@ -60,7 +60,7 @@ class BatchPutGetDevice(PutGetDevice):
         self.store.clear()
         unique_id = f"{self.id}_batch_{int(self.env.now * 1000)}"
 
-        combined_item = Item(id=unique_id, payload={"items": [item for item in items_to_push], "is_batch": True, 'count': len(items_to_push)})
+        combined_item = Item(id=unique_id, payload={"items": [item for item in items_to_push], "is_batch": True, batch_size_str: len(items_to_push)})
         combined_item.payload[f'put_to_{self.downstream.id}'] = float(self.env.now)
         combined_item.payload['parent_roll'] = unique_id
         self.downstream.put(combined_item)
