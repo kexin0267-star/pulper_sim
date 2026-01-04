@@ -58,31 +58,38 @@ def _short_item_text(s: str) -> str:
     tail = ss.split("_")[-1]
     return tail[-3:]
 
-
+import re  # <--- 确保导入正则模块
 def _parse_ball_id_from_payload(payload_str: Any) -> Optional[str]:
     """
-    解析 payload 字符串，提取 parent_roll
-    格式示例: "{'parent_roll': 'B123', ...}" -> 'B123'
+    解析 payload 字符串，提取 parent_roll。
+    增强版：支持包含 Item(...) 等自定义对象的字符串，使用正则提取。
     """
     if pd.isna(payload_str) or payload_str == "":
         return None
+
+    # Case 1: 如果已经是字典 (内存中直接传递的情况)
+    if isinstance(payload_str, dict):
+        return str(payload_str.get("parent_roll", ""))
+
+    s = str(payload_str).strip()
+    if not s or s.lower() == "nan":
+        return None
+
+    # Case 2: 使用正则表达式提取 'parent_roll'
+    # 匹配模式：'parent_roll': 'xxx' 或 "parent_roll": "xxx"
+    # 这种方式会忽略 Item(...) 结构，直接抓取关键数据
+    match = re.search(r"['\"]parent_roll['\"]\s*:\s*['\"]([^'\"]+)['\"]", s)
+    if match:
+        return match.group(1)
+
+    # Case 3: 降级回标准 AST 解析 (作为备选)
     try:
-        # 如果已经是字典直接取
-        if isinstance(payload_str, dict):
-            return str(payload_str.get("parent_roll", ""))
-
-        # 如果是字符串则解析
-        s = str(payload_str).strip()
-        if not s or s.lower() == "nan":
-            return None
-
         d = ast.literal_eval(s)
         if isinstance(d, dict):
-            val = d.get("parent_roll")
-            if val:
-                return str(val)
+            return str(d.get("parent_roll", ""))
     except Exception:
         pass
+
     return None
 
 
@@ -978,15 +985,15 @@ class PhysicalPanel(QWidget):
         except Exception:
             pass
 
-    def draw_connection(self, p: QPainter, start: QPointF, end: QPointF):
-        p.drawLine(start, end)
-        dx, dy = end.x() - start.x(), end.y() - start.y()
-        if abs(dx) < 1 and abs(dy) < 1: return
-        angle = math.atan2(dy, dx)
-        arrow_size = 5
-        p1 = end - QPointF(math.cos(angle + math.pi / 6) * arrow_size, math.sin(angle + math.pi / 6) * arrow_size)
-        p2 = end - QPointF(math.cos(angle - math.pi / 6) * arrow_size, math.sin(angle - math.pi / 6) * arrow_size)
-        old_brush = p.brush()
-        p.setBrush(QColor("#FF5722"))
-        p.drawPolygon(QPolygonF([end, p1, p2]))
-        p.setBrush(old_brush)
+    # def draw_connection(self, p: QPainter, start: QPointF, end: QPointF):
+    #     p.drawLine(start, end)
+    #     dx, dy = end.x() - start.x(), end.y() - start.y()
+    #     if abs(dx) < 1 and abs(dy) < 1: return
+    #     angle = math.atan2(dy, dx)
+    #     arrow_size = 5
+    #     p1 = end - QPointF(math.cos(angle + math.pi / 6) * arrow_size, math.sin(angle + math.pi / 6) * arrow_size)
+    #     p2 = end - QPointF(math.cos(angle - math.pi / 6) * arrow_size, math.sin(angle - math.pi / 6) * arrow_size)
+    #     old_brush = p.brush()
+    #     p.setBrush(QColor("#FF5722"))
+    #     p.drawPolygon(QPolygonF([end, p1, p2]))
+    #     p.setBrush(old_brush)
