@@ -1,10 +1,8 @@
 import os
 from pathlib import Path
 from typing import Any, List, Tuple
-
 import streamlit as st
 import yaml
-
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
 
@@ -216,6 +214,9 @@ def _ensure_builder_state():
     st.session_state.setdefault("builder_params_text", "{}")
     st.session_state.setdefault("builder_last_type", None)
 
+    # ✅ 关键：让 text_area 的 key 也有初始值，且我们后面会直接更新它来刷新显示
+    st.session_state.setdefault("builder_params_editor", "{}")
+
 
 def _builder_yaml_obj() -> dict:
     return {"devices": st.session_state.builder_devices, "links": st.session_state.builder_links}
@@ -306,6 +307,7 @@ with tab_build:
         st.session_state.builder_devices = {}
         st.session_state.builder_links = []
         st.session_state.builder_params_text = "{}"
+        st.session_state.builder_params_editor = "{}"  # ✅ 重置 editor 的显示值
         st.session_state.builder_last_type = None
         st.rerun()
 
@@ -315,21 +317,24 @@ with tab_build:
     with colA:
         st.subheader("1) Devices")
 
-        # ✅ 关键：dev_type + params_text 放到 form 外（切换时才会实时刷新）
+        # ✅ dev_type 放 form 外
         dev_type = st.selectbox("Device type", DEVICE_TYPES, key="builder_dev_type")
 
+        # ✅ 切换设备类型时：直接更新 builder_params_editor（text_area 的 key），才能立刻显示模板
         if st.session_state.builder_last_type != dev_type:
             template = DEVICE_PARAM_TEMPLATES.get(dev_type, {})
-            st.session_state.builder_params_text = yaml.safe_dump(
+            new_text = yaml.safe_dump(
                 template,
                 sort_keys=False,
                 allow_unicode=True,
             )
+            st.session_state.builder_params_text = new_text
+            st.session_state.builder_params_editor = new_text  # ✅ 关键
             st.session_state.builder_last_type = dev_type
 
+        # ✅ 不要依赖 value= 去刷新；让 widget 自己用 key 绑定 session_state
         params_text = st.text_area(
             "params (YAML/JSON dict only)",
-            value=st.session_state.builder_params_text,
             height=150,
             help=(
                 "YAML 示例（推荐）：\n"
@@ -337,10 +342,10 @@ with tab_build:
                 "JSON 示例：\n"
                 '{ "total_slots": 10, "init_upper": 4 }'
             ),
-            key="builder_params_editor",  # 独立 key，避免 widget 状态混乱
+            key="builder_params_editor",
         )
 
-        # 只把 dev_id + submit 放进 form，保持你原来“提交保存”的流程
+        # 只把 dev_id + submit 放进 form
         with st.form("add_device_form", clear_on_submit=False):
             dev_id = st.text_input("Device id", placeholder="e.g. out1 / inner_1 / conv_1")
             submitted = st.form_submit_button("Add / Update device", type="primary")

@@ -13,7 +13,7 @@ import pandas as pd
 from PyQt6 import QtCore, QtWidgets
 
 # --- AII_qt（物理面板/内循环帧/传送带 cell 类型）---
-from AII_qt import (
+from AII_qt_patched import (
     PhysicalPanel,
     Frame,
     load_frames_unified as load_inner_frames_raw,  # 更新为使用 unified
@@ -783,3 +783,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
