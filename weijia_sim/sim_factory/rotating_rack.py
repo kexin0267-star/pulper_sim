@@ -28,6 +28,8 @@ class RotatingRack(PutGetDevice):
         # 初始化：slot_id 固定，position 分布在 0..n-1
         self.slots: List[Slot] = [Slot(env, i, i) for i in range(self.n)]
         self.roll_length_slots = cfg.params.get('roll_length_slots')
+        init_slots = cfg.params.get("init_filled_slots")  or []
+        self.init_slots(init_slots)
 
         self._drop_links = {}
         self.fill_ratio_history: list[dict] = []
@@ -232,3 +234,68 @@ class RotatingRack(PutGetDevice):
             "fill_ratio": ratio,
             "status": note,
         })
+
+    def init_slots(self, init_spec) -> None:
+        """
+        Initialize rotating rack slots with items, like OuterRack._init_tokens()
+
+        Supported formats:
+          - [slot_id, ...]                         -> roll_id auto-generated
+          - [(slot_id, roll_id), ...]              -> explicit roll ids
+          - [{"slot_id": 1, "roll": "R1"}, ...]    -> explicit dict style
+
+        Each initialized slot gets one Item with payload:
+          - parent_roll: <roll_id>
+          - put_to_<rack_id>: env.now  (for tracing, same spirit as OuterRack)
+        """
+        if not init_spec:
+            return
+
+        # clear existing items first (optional but matches "init" semantics)
+        for s in self.slots:
+            s.store.items.clear()
+
+        def _place(slot_id: int, roll_id: str):
+            if not (0 <= slot_id < self.n):
+                raise ValueError(f"RotatingRack '{self.id}' init slot_id out of range: {slot_id}")
+            slot = self.slots[slot_id]
+            if slot.has_item():
+                raise ValueError(f"RotatingRack '{self.id}' init duplicate slot_id: {slot_id}")
+
+            it = Item(
+                id=f"{roll_id}",
+                payload={
+                    "parent_roll": roll_id,
+                    f"put_to_{self.id}": float(self.env.now),
+                },
+            )
+            slot.store.items.append(it)
+
+        # normalize
+        if isinstance(init_spec, list):
+            for idx, rec in enumerate(init_spec):
+                # int: slot id
+                if isinstance(rec, int):
+                    roll_id = f"{self.id}_init_roll_{rec}"
+                    _place(rec, roll_id)
+                    continue
+
+                # tuple/list: (slot_id, roll_id)
+                if isinstance(rec, (tuple, list)) and len(rec) >= 1:
+                    slot_id = int(rec[0])
+                    roll_id = str(rec[1]) if len(rec) >= 2 else f"{self.id}_init_roll_{slot_id}"
+                    _place(slot_id, roll_id)
+                    continue
+
+                # dict: {"slot_id": x, "roll": "..."} or {"slot_id": x, "parent_roll": "..."}
+                if isinstance(rec, dict):
+                    slot_id = int(rec.get("slot_id"))
+                    roll_id = rec.get("roll") or rec.get("parent_roll") or f"{self.id}_init_roll_{slot_id}"
+                    _place(slot_id, str(roll_id))
+                    continue
+
+                raise ValueError(f"Unsupported init_spec element: {rec!r}")
+
+        else:
+            raise ValueError(f"init_spec must be a list, got: {type(init_spec)}")
+

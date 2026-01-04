@@ -78,13 +78,14 @@ def gen_base_devices_block(
     outer2_id: str = "outer_2",
     folder_id: str = "folder_1",
     inner_roll_length_slots: int = 3,
+    folder_interval: float = 1.0,
     n_paths: int = 4,
     out_path_count: int | None = None,
     batch_capacity: int = 3,
     final_capacity: int = 500,
     # storage_rack params for outer_2
     outer2_total_slots: int = 20,
-    outer2_init_upper: int = 1,
+    outer2_init_upper: int = 10,
     outer2_upper_cap: int = 15,
     outer2_upper_min: int = 1,
 ) -> str:
@@ -106,7 +107,7 @@ def gen_base_devices_block(
     type: outer_rack
     params:
       total_slots: 15
-      init_upper: 4
+      init_upper: 9
       upper_cap: 13
       upper_min: 1
       explode_rows: true
@@ -120,7 +121,7 @@ def gen_base_devices_block(
       total_slots: 12
       rotate_interval: 1.0
       roll_length_slots: {inner_roll_length_slots}
-
+      init_filled_slots: [0,1,2,3,4]
 """)
 
     # ---- outer_2 (storage_rack) ----
@@ -140,7 +141,7 @@ def gen_base_devices_block(
     type: folder_machine
     params:
       target_rack_id: {outer1_id}
-      interval: 1.0
+      interval: {folder_interval}
       start_index: 0
 
 """)
@@ -195,10 +196,12 @@ def gen_inner_parallel_conveyor_devices(
         # conveyors 2..n
         for i in range(2, n_convs + 1):
             lines.append(f"""  inner_1_conv_{p}_{i}:
-    type: conveyor
-    params: {{ n_slots: {conv_n_slots}, interval: {conv_interval} }}
-""")
-
+        type: conveyor
+        params:
+          n_slots: {conv_n_slots}
+          interval: {conv_interval}
+          init_filled_slots: [0,1,2,3,4,5]
+        """)
         lines.append("\n")
 
     return "".join(lines)
@@ -322,7 +325,7 @@ def build_full_yaml(
     n_convs_per_path: int,
     out_path_count: int,
     out_path: str,
-) -> str:
+    folder_interval: float) -> str:
     assert len(rack_drop_positions) == n_paths, "rack_drop_positions length must equal n_paths"
     assert out_path_count >= 1, "out_path_count must be >= 1"
 
@@ -348,6 +351,7 @@ def build_full_yaml(
         outer2_id="outer_2",
         folder_id="folder_1",
         inner_roll_length_slots=inner_roll_length_slots,
+        folder_interval=folder_interval,
         n_paths=n_paths,
         out_path_count=out_path_count,   # NEW
         batch_capacity=batch_capacity
@@ -366,8 +370,8 @@ def build_full_yaml(
         n_paths=n_paths,
         n_convs=n_convs_per_path,
         first_conv_n_slots=inner_roll_length_slots,
-        conv_n_slots=9,
-        conv_interval=1.0,
+        conv_n_slots=6,
+        conv_interval=1,
     )
     text += gen_out2_split_conveyor_devices(
         outer2_id="outer_2",
@@ -404,7 +408,8 @@ def main() -> None:
     ap.add_argument("--until", type=float, default=100.0)
     ap.add_argument("--dt", type=float, default=1.0)
 
-    ap.add_argument("--inner_roll_length_slots", type=int, default=3)
+    ap.add_argument("--inner_roll_length_slots", type=int, default=1)
+    ap.add_argument("--folder_interval", type=float, default=1.0)
     ap.add_argument("--pickup_position", type=int, default=10)
     ap.add_argument("--n_paths", type=int, default=1)
     ap.add_argument("--n_convs", type=int, default=2)
@@ -420,6 +425,7 @@ def main() -> None:
         until=args.until,
         dt=args.dt,
         inner_roll_length_slots=args.inner_roll_length_slots,
+        folder_interval=args.folder_interval,
         pickup_position=args.pickup_position,
         n_paths=args.n_paths,
         rack_drop_positions=tuple(args.drop),

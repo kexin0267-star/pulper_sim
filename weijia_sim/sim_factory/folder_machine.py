@@ -59,6 +59,7 @@ class FolderMachine:
         return Item(
             id=f"p_roll_{i}",
             payload={
+                "parent_roll": f"p_roll_{i}",
                 "created_at": float(self.env.now),
             }
         )

@@ -4,6 +4,7 @@ import simpy
 
 from weijia_sim.common.data_config import BatchPutGetDeviceConfig, Item, batch_size_str
 from weijia_sim.sim_factory.break_gate import BreakGate
+from weijia_sim.sim_factory.conveyor import Conveyor
 from weijia_sim.sim_factory.logger import log
 from weijia_sim.sim_factory.put_get_device import PutGetDevice
 
@@ -14,6 +15,7 @@ class BatchPutGetDevice(PutGetDevice):
 
         self.capacity = cfg.capacity
         self.store = []
+        self.upstream: Conveyor | None = None
         self.downstream: PutGetDevice | None = None
         params = cfg.params or {}
         #self.batch_get:bool = bool(params.get("batch_get", True))
@@ -24,6 +26,9 @@ class BatchPutGetDevice(PutGetDevice):
         assert init_count <= self.capacity, "init_count cant exceed capacity"
         for i in range(init_count):
             self.put(Item(id=f"{self.id}_init_{i + 1}"))
+
+    def add_upstream(self, upstream: PutGetDevice):
+        self.upstream = upstream
 
     def set_downstream(self, downstream: PutGetDevice):
         self.downstream = downstream
@@ -64,6 +69,7 @@ class BatchPutGetDevice(PutGetDevice):
         combined_item.payload[f'put_to_{self.downstream.id}'] = float(self.env.now)
         combined_item.payload['parent_roll'] = unique_id
         self.downstream.put(combined_item)
+        self.upstream.poke_push(target=self)  # try to pull more from upstream
 
     def snapshot(self):
         stall = len(self.store) >= self.capacity
