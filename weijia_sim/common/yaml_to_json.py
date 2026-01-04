@@ -26,19 +26,10 @@ from typing import Any, Dict, List
 import yaml
 
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
-
-
-# ============================================================
-# 🔧 USER VARIABLE (only change this)
-# ============================================================
-SCENARIO_NAME = "scenario_test"
-
-# ============================================================
-# Derived paths (do not change)
-# ============================================================
 INPUT_DIR = os.path.join(WEIJIA_BASE_DIR, "input")
-YAML_PATH = Path(INPUT_DIR) / f"{SCENARIO_NAME}.yaml"
-JSON_PATH = Path(INPUT_DIR) / f"{SCENARIO_NAME}.json"
+
+
+
 
 
 # ============================================================
@@ -235,23 +226,25 @@ def compile_links(
 
 
 
-# ============================================================
-# Main compile
-# ============================================================
-def compile_yaml_to_scenario() -> None:
-    if not YAML_PATH.exists():
-        raise FileNotFoundError(f"YAML not found: {YAML_PATH}")
 
-    root = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8")) or {}
+# ============================================================
+# Public API (UI-friendly)
+# ============================================================
+def compile_yaml_obj_to_scenario_dict(root: dict) -> dict[str, Any]:
+    """
+    Core compiler:
+      YAML root dict -> scenario dict (JSON-able)
+    """
     root = _as_dict(root)
 
     devices = _as_dict(root.get("devices"))
     links = _as_list(root.get("links"))
 
     outer_rack, inner_rack, storage_rack, conveyors, end_devices, batch_devices, folder_machine = compile_devices(
-        devices)
+        devices
+    )
 
-    # build end_device id -> dict map (so links can mutate hook_device_ids)
+    # kept for compatibility; compile_links currently doesn't mutate it
     end_device_map: dict[str, dict] = {d["id"]: d for d in end_devices}
 
     scenario: dict[str, Any] = {}
@@ -266,7 +259,7 @@ def compile_yaml_to_scenario() -> None:
     if batch_devices:
         scenario["batchputgetdevices"] = batch_devices
     if end_devices:
-        scenario["end_devices"] = end_devices  # (possibly updated by compile_links)
+        scenario["end_devices"] = end_devices
     if folder_machine:
         scenario["folder_machine"] = folder_machine
 
@@ -274,10 +267,118 @@ def compile_yaml_to_scenario() -> None:
         scenario["meta"] = _deepcopy_jsonable(root["meta"])
 
     scenario["links"] = compile_links(links, devices, end_device_map)
+    return scenario
 
-    JSON_PATH.write_text(json.dumps(scenario, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"[OK] Compiled {YAML_PATH.name} -> {JSON_PATH.name}")
+
+def compile_yaml_text_to_scenario_dict(yaml_text: str) -> dict[str, Any]:
+    """
+    UI usage:
+        scenario = compile_yaml_text_to_scenario_dict(text)
+    """
+    root = yaml.safe_load(yaml_text or "") or {}
+    return compile_yaml_obj_to_scenario_dict(root)
+
+
+def dump_scenario_json(scenario: dict[str, Any], *, indent: int = 2) -> str:
+    """
+    Convert scenario dict to JSON text.
+    """
+    return json.dumps(scenario, indent=indent, ensure_ascii=False)
+
+
+def compile_yaml_file_to_scenario_dict(yaml_path: str | Path) -> dict[str, Any]:
+    p = Path(yaml_path)
+    if not p.exists():
+        raise FileNotFoundError(f"YAML not found: {p}")
+    return compile_yaml_text_to_scenario_dict(p.read_text(encoding="utf-8"))
+
+
+def compile_yaml_file_to_json_file(
+    yaml_path: str | Path,
+    json_path: str | Path | None = None,
+    *,
+    indent: int = 2,
+) -> Path:
+    """
+    CLI/batch usage:
+        compile_yaml_file_to_json_file(".../input/scenario_test.yaml")
+    If json_path is None, write alongside yaml with .json suffix.
+    """
+    yp = Path(yaml_path)
+    scenario = compile_yaml_file_to_scenario_dict(yp)
+
+    if json_path is None:
+        jp = yp.with_suffix(".json")
+    else:
+        jp = Path(json_path)
+
+    jp.write_text(dump_scenario_json(scenario, indent=indent), encoding="utf-8")
+    return jp
+
+
+def compile_scenario_name_to_json_file(
+    scenario_name: str,
+    *,
+    input_dir: str | Path = INPUT_DIR,
+    indent: int = 2,
+) -> Path:
+    """
+    Convenience:
+        compile_scenario_name_to_json_file("scenario_test")
+    Uses <WEIJIA_BASE_DIR>/input by default.
+    """
+    input_dir = Path(input_dir)
+    yaml_path = input_dir / f"{scenario_name}.yaml"
+    json_path = input_dir / f"{scenario_name}.json"
+    return compile_yaml_file_to_json_file(yaml_path, json_path, indent=indent)
+
+
+# ============================================================
+# CLI entry
+# ============================================================
+def _main():
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Compile YAML scenario -> JSON scenario (weijia_sim)")
+
+    ap.add_argument(
+        "--name",
+        default="scenario_test",
+        help="scenario name under input/ (default: scenario_test)",
+    )
+
+    ap.add_argument(
+        "--yaml",
+        default=None,
+        help="path to scenario YAML file (override --name if provided)",
+    )
+
+    ap.add_argument(
+        "--out",
+        default=None,
+        help="output JSON file path (optional)",
+    )
+
+    ap.add_argument(
+        "--indent",
+        type=int,
+        default=2,
+    )
+
+    args = ap.parse_args()
+
+    if args.name:
+        outp = compile_scenario_name_to_json_file(args.name, indent=args.indent)
+        print(f"[OK] Compiled input/{args.name}.yaml -> {outp.name}")
+        return
+
+    if args.yaml:
+        outp = compile_yaml_file_to_json_file(args.yaml, args.out, indent=args.indent)
+        print(f"[OK] Compiled {Path(args.yaml).name} -> {outp.name}")
+        return
+
+    raise SystemExit("Need --name <scenario_name> OR --yaml <path/to.yaml>")
 
 
 if __name__ == "__main__":
-    compile_yaml_to_scenario()
+    _main()

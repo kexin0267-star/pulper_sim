@@ -1,32 +1,24 @@
-# generate_scenario_large.py
+# generate_inner_parallel_convs.py
 # ------------------------------------------------------------
 # Generate a full scenario_large.yaml (meta + devices + links)
-# EXACT style you use:
-#   - top-level: meta / devices / links
-#   - links:
-#       - from: xxx
-#         to: yyy
-#         params:
-#           key: val
 #
-# Updated per your requirements:
-#   - gen_base_devices_block ALSO contains:
-#       batch_1..batch_4 (type: batch)
-#       final_1..final_4 (type: batch)
-#   - outer_2 type is storage_rack
-#   - final_1..final_4 are batch type
-#   - inner parallel section generates ONLY conveyors (no batch devices)
+# Updates (per request):
+#   - gen_out2_split_conveyor_devices uses a NEW param: out_path_count
+#     (NOT n_out2_paths), so out2 split can differ from inner n_paths.
+#   - final_1..final_k also uses the same out_path_count.
 #
 # Usage:
-#   python generate_scenario_large.py
-#   python generate_scenario_large.py --out scenario_large.yaml --n_convs 20
-#   python generate_scenario_large.py --drop 5 6 7 8
+#   python generate_inner_parallel_convs.py
+#   python generate_inner_parallel_convs.py --out scenario_test.yaml --n_convs 20
+#   python generate_inner_parallel_convs.py --drop 5 6 7 8
+#   python generate_inner_parallel_convs.py --out_paths 6   (out2 split to 6 paths)
 #
 from __future__ import annotations
 
 import argparse
 import os
 from typing import List, Tuple
+
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
 INPUT_DIR = os.path.join(WEIJIA_BASE_DIR, "input")
@@ -52,6 +44,32 @@ def gen_meta_block(
     enable_file: {"true" if enable_file else "false"}
 """
 
+def gen_knife_end_device(
+    *,
+    knife_id: str = "knife_1",
+    inner_conv_prefix: str = "inner_1_conv",
+    n_paths: int,
+    action: str = "cut",
+    hook_port: str = "drop",
+) -> str:
+    """
+    Generate a KnifeEnd end_device that hooks to the FIRST conveyor
+    of each inner path: inner_1_conv_1 .. inner_1_conv_n
+    """
+    hook_ids = [f"{inner_conv_prefix}_{p}" for p in range(1, n_paths + 1)]
+
+    lines: List[str] = []
+    lines.append(f"""  {knife_id}:
+    type: end_device
+    params:
+      end_type: KnifeEnd
+      hook_device_ids: {hook_ids}
+      action: {action}
+      hook_port: {hook_port}
+
+""")
+    return "".join(lines)
+
 
 def gen_base_devices_block(
     *,
@@ -59,16 +77,27 @@ def gen_base_devices_block(
     inner1_id: str = "inner_1",
     outer2_id: str = "outer_2",
     folder_id: str = "folder_1",
+    inner_roll_length_slots: int = 5,
     n_paths: int = 4,
-    batch_capacity: int = 5,
+    out_path_count: int | None = None,
+    batch_capacity: int = 3,
+    final_capacity: int = 50,
     # storage_rack params for outer_2
     outer2_total_slots: int = 20,
     outer2_init_upper: int = 0,
     outer2_upper_cap: int = 20,
     outer2_upper_min: int = 0,
-    outer_2_batch_size: int = 5
 ) -> str:
-    # NOTE: This block MUST contain batch_1..4 and final_1..4.
+    """
+    This block contains:
+      - outer_1 / inner_1 / outer_2 / folder_1
+      - batch_1..batch_n_paths
+      - final_1..final_out_path_count   (NEW)
+    """
+    if out_path_count is None:
+        out_path_count = n_paths
+    outer_2_batch_size = batch_capacity
+    assert  batch_capacity  == outer_2_batch_size
     lines: List[str] = []
     lines.append("devices:\n\n")
 
@@ -91,7 +120,7 @@ def gen_base_devices_block(
     params:
       total_slots: 19
       rotate_interval: 1.0
-      roll_length_slots: 5
+      roll_length_slots: {inner_roll_length_slots}
 
 """)
 
@@ -112,12 +141,12 @@ def gen_base_devices_block(
     type: folder_machine
     params:
       target_rack_id: {outer1_id}
-      interval: 0.0
+      interval: 1.0
       start_index: 0
 
 """)
 
-    # ---- batch_1..batch_n ----
+    # ---- batch_1..batch_n_paths ----
     for i in range(1, n_paths + 1):
         lines.append(f"""  batch_{i}:
     type: batch
@@ -126,12 +155,12 @@ def gen_base_devices_block(
 
 """)
 
-    # ---- final_1..final_n (also batch type) ----
-    for i in range(1, n_paths + 1):
+    # ---- final_1..final_out_path_count (also batch type) ----
+    for i in range(1, out_path_count + 1):
         lines.append(f"""  final_{i}:
     type: batch
     params:
-      capacity: {batch_capacity}
+      capacity: {final_capacity}
 
 """)
 
@@ -142,6 +171,7 @@ def gen_inner_parallel_conveyor_devices(
     *,
     n_paths: int,
     n_convs: int,
+    first_conv_n_slots: int,
     conv_n_slots: int = 20,
     conv_interval: float = 1.0,
     conv_pickup_pos: int = 16,
@@ -157,16 +187,19 @@ def gen_inner_parallel_conveyor_devices(
         lines.append(f"  # ---- Path {p} ----\n")
 
         # first conveyor
+        slots_count = conv_n_slots
+        if p ==1:
+            slots_count =first_conv_n_slots
         lines.append(f"""  inner_1_conv_{p}:
     type: conveyor
-    params: {{ n_slots: {conv_n_slots}, interval: {conv_interval}, pickup_pos: {conv_pickup_pos}, discharge_pos: {conv_discharge_pos} }}
+    params: {{ n_slots: {slots_count}, interval: {conv_interval} }}
 """)
 
         # conveyors 2..n
         for i in range(2, n_convs + 1):
             lines.append(f"""  inner_1_conv_{p}_{i}:
     type: conveyor
-    params: {{ n_slots: {conv_n_slots}, interval: {conv_interval}, pickup_pos: {conv_pickup_pos}, discharge_pos: {conv_discharge_pos} }}
+    params: {{ n_slots: {conv_n_slots}, interval: {conv_interval} }}
 """)
 
         lines.append("\n")
@@ -177,19 +210,22 @@ def gen_inner_parallel_conveyor_devices(
 def gen_out2_split_conveyor_devices(
     *,
     outer2_id: str = "outer_2",
-    n_out2_paths: int = 4,
+    out_path_count: int = 4,
     conv_n_slots: int = 20,
     conv_interval: float = 1.0,
     conv_pickup_pos: int = 16,
     conv_discharge_pos: int = 19,
 ) -> str:
-    # Generates ONLY the out2 split conveyors (final batch devices already in base block)
+    """
+    Generates ONLY the out2 split conveyors.
+    NOTE: final batch devices are in base block and use the SAME out_path_count.
+    """
     lines: List[str] = []
     lines.append("  # ========================\n")
-    lines.append(f"  # {outer2_id} split to {n_out2_paths} conveyors\n")
+    lines.append(f"  # {outer2_id} split to {out_path_count} conveyors\n")
     lines.append("  # ========================\n\n")
 
-    for k in range(1, n_out2_paths + 1):
+    for k in range(1, out_path_count + 1):
         lines.append(f"""  {outer2_id}_conv_{k}:
     type: conveyor
     params: {{ n_slots: {conv_n_slots}, interval: {conv_interval}, pickup_pos: {conv_pickup_pos}, discharge_pos: {conv_discharge_pos} }}
@@ -203,18 +239,20 @@ def gen_links_block(
     outer1_id: str = "outer_1",
     inner1_id: str = "inner_1",
     outer2_id: str = "outer_2",
+    folder_id: str = "folder_1",
     pickup_position: int = 16,
     rack_drop_positions: Tuple[int, ...] = (5, 6, 7, 8),
     n_convs_per_path: int = 20,
-    n_out2_paths: int = 4,
+    out_path_count: int = 4,
 ) -> str:
     n_paths = len(rack_drop_positions)
     lines: List[str] = []
 
     lines.append("links:\n\n")
+
     # ---- folder -> outer_1 ----
     lines.append("  # ---- folder -> outer_1 ----\n")
-    lines.append("  - from: folder_1\n")
+    lines.append(f"  - from: {folder_id}\n")
     lines.append(f"    to: {outer1_id}\n\n")
 
     # ---- out1 -> inner ----
@@ -261,16 +299,16 @@ def gen_links_block(
         lines.append(f"    to: {outer2_id}\n")
     lines.append("\n")
 
-    # ---- outer_2 split ----
-    lines.append(f"  # ---- {outer2_id} split ----\n")
-    for k in range(1, n_out2_paths + 1):
+    # ---- outer_2 split (NEW: out_path_count) ----
+    lines.append(f"  # ---- {outer2_id} split ({out_path_count}) ----\n")
+    for k in range(1, out_path_count + 1):
         lines.append(f"  - from: {outer2_id}\n")
         lines.append(f"    to: {outer2_id}_conv_{k}\n")
     lines.append("\n")
 
-    # ---- finals ----
+    # ---- finals (NEW: out_path_count) ----
     lines.append("  # ---- finals ----\n")
-    for k in range(1, n_out2_paths + 1):
+    for k in range(1, out_path_count + 1):
         lines.append(f"  - from: {outer2_id}_conv_{k}\n")
         lines.append(f"    to: final_{k}\n")
 
@@ -282,19 +320,20 @@ def build_full_yaml(
     scenario_id: str,
     until: float,
     dt: float,
+    inner_roll_length_slots,
     n_paths: int,
     rack_drop_positions: Tuple[int, ...],
     n_convs_per_path: int,
-    n_out2_paths: int,
+    out_path_count: int,
     out_path: str,
 ) -> str:
     assert len(rack_drop_positions) == n_paths, "rack_drop_positions length must equal n_paths"
-    assert n_out2_paths == n_paths, (
-        "For consistency, keep n_out2_paths == n_paths (final_1..final_n). "
-        "If you really need different counts, we can extend naming."
-    )
+    assert out_path_count >= 1, "out_path_count must be >= 1"
 
-    description = f"inner split ({n_paths}x{n_convs_per_path} conveyors) -> batch merge -> split"
+    description = (
+        f"inner split ({n_paths}x{n_convs_per_path} conveyors) -> batch merge -> "
+        f"outer_2 split ({out_path_count})"
+    )
 
     text = ""
     text += gen_meta_block(
@@ -311,12 +350,25 @@ def build_full_yaml(
         inner1_id="inner_1",
         outer2_id="outer_2",
         folder_id="folder_1",
+        inner_roll_length_slots=inner_roll_length_slots,
         n_paths=n_paths,
-        batch_capacity=5,
+        out_path_count=out_path_count,   # NEW
+        batch_capacity=3
     )
+
+    # 🔪 NEW: knife end device (hooks to inner_1_conv_*)
+    text += gen_knife_end_device(
+        knife_id="knife_1",
+        inner_conv_prefix="inner_1_conv",
+        n_paths=n_paths,
+        action="cut",
+        hook_port="drop",
+    )
+
     text += gen_inner_parallel_conveyor_devices(
         n_paths=n_paths,
         n_convs=n_convs_per_path,
+        first_conv_n_slots=inner_roll_length_slots,
         conv_n_slots=20,
         conv_interval=1.0,
         conv_pickup_pos=16,
@@ -324,7 +376,7 @@ def build_full_yaml(
     )
     text += gen_out2_split_conveyor_devices(
         outer2_id="outer_2",
-        n_out2_paths=n_out2_paths,
+        out_path_count=out_path_count,   # NEW
         conv_n_slots=20,
         conv_interval=1.0,
         conv_pickup_pos=16,
@@ -335,10 +387,11 @@ def build_full_yaml(
         outer1_id="outer_1",
         inner1_id="inner_1",
         outer2_id="outer_2",
+        folder_id="folder_1",
         pickup_position=16,
         rack_drop_positions=rack_drop_positions,
         n_convs_per_path=n_convs_per_path,
-        n_out2_paths=n_out2_paths,
+        out_path_count=out_path_count,   # NEW
     )
 
     with open(out_path, "w", encoding="utf-8") as f:
@@ -349,28 +402,34 @@ def build_full_yaml(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+
     ap.add_argument(
         "--out",
-        default=INPUT_DIR + "\scenario_test.yaml",
+        default=os.path.join(INPUT_DIR, "scenario_test.yaml"),
     )
-
     ap.add_argument("--id", default="scenario_test")
     ap.add_argument("--until", type=float, default=500.0)
     ap.add_argument("--dt", type=float, default=1.0)
-    ap.add_argument("--n_paths", type=int, default=4)
-    ap.add_argument("--n_convs", type=int, default=20)
-    ap.add_argument("--drop", nargs="*", type=int, default=[5, 6, 7, 8])
-    ap.add_argument("--out2_paths", type=int, default=4)
+
+    ap.add_argument("--inner_roll_length_slots", type=int, default=5)
+    ap.add_argument("--n_paths", type=int, default=1)
+    ap.add_argument("--n_convs", type=int, default=3)
+    ap.add_argument("--drop", nargs="*", type=int, default=[5])
+
+    # NEW: out_path_count (outer_2 split count + final batch count)
+    ap.add_argument("--out_paths", type=int, default=1)
+
     args = ap.parse_args()
 
     out_path = build_full_yaml(
         scenario_id=args.id,
         until=args.until,
         dt=args.dt,
+        inner_roll_length_slots=args.inner_roll_length_slots,
         n_paths=args.n_paths,
         rack_drop_positions=tuple(args.drop),
         n_convs_per_path=args.n_convs,
-        n_out2_paths=args.out2_paths,
+        out_path_count=args.out_paths,   # NEW
         out_path=args.out,
     )
     print(f"Wrote: {out_path}")

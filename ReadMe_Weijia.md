@@ -26,7 +26,7 @@
 1. Make sure at least one monitor CSV exists in `weijia_sim/output/`.
 2. Launch Streamlit from the repository root:
    ```bash
-   python -m streamlit run weijia_sim/ui_factory/streamlit_yaml_graph.py
+   python -m streamlit run weijia_sim/ui_factory/streamlit_main.py
    ```
 3. Pick a monitor CSV from the dropdown to inspect timestamps, rack snapshots, and slot occupancy. The page shows the row count and the full DataFrame for quick debugging.
 
