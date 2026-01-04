@@ -30,6 +30,7 @@ class RotatingRack(PutGetDevice):
         self.roll_length_slots = cfg.params.get('roll_length_slots')
 
         self._drop_links = {}
+        self.fill_ratio_history: list[dict] = []
 
     def setup(self):
         self.env.process(self._rotate_slots())
@@ -52,6 +53,7 @@ class RotatingRack(PutGetDevice):
         return self.pickup_position
 
     def can_put(self) -> bool:
+        self.cal_full(action="try_put")
         pos = self._default_put_pos()
         s = self._slot_at_position(pos)
         return s.is_empty()
@@ -203,49 +205,30 @@ class RotatingRack(PutGetDevice):
     def add_rack_to_conveyor_drop(self, drop_cfg: RackToConveyorDropConfig):
         self._drop_links[drop_cfg.rack_drop_pos] = drop_cfg
 
+    def cal_full(self, action: str = "") -> None:
+        """
+        RotatingRack fill ratio:
+          occupied_slots / total_slots
 
+        This is a "monitor" helper (no side effects except append history).
+        """
+        t = round(float(self.env.now), 2)
+        cap = int(self.n)
+        occ = sum(1 for s in self.slots if s.has_item())
 
-def _print_conveyor_state(env: simpy.Environment, c: "Conveyor") -> None:
-    """
-    打印每个 slot 的占用情况（按 slot_id 0..n-1），以及 occupied 的 ids。
-    """
-    occ = [int(s.has_item()) for s in c.slots]
-    ids = {s.slot_id: (s.peek().id if s.peek() else None) for s in c.slots}
-    print(f"t={env.now:>2}: occupied={occ} ids={ids}")
+        note = "NORMAL"
+        if occ == 0:
+            note = "EMPTY"
+        elif occ == cap:
+            note = "FULL"
 
-if __name__ == "__main__":
-    env = simpy.Environment()
+        ratio = (occ / cap) if cap > 0 else 0.0
 
-    cfg = RotatingRackCfg(
-        total_slots=10,
-        drop_positions=[3],
-        rotate_interval=1.0,
-    )
-
-    inner_rack = RotatingRack(env, cfg)
-    inner_rack.setup()
-
-    print(inner_rack)
-
-    env = simpy.Environment()
-    c = Conveyor(
-        env=env,
-        id = 'conveyor_001',
-        n_slots=10,
-        move_speed=1.0,
-        pickup_pos=0,
-        discharge_pos=9,
-        upstream=None,
-        downstream=None,
-        init_occupied=[
-            (9, Item(id="init_9")),
-            (6, Item(id="init_6")),
-            (3, Item(id="init_3")),
-        ],
-    )
-    c.setup()
-
-    _print_conveyor_state(env, c)
-    for _ in range(5):
-        env.run(until=env.now + 1)
-        _print_conveyor_state(env, c)
+        self.fill_ratio_history.append({
+            "time": t,
+            "action": action,
+            "occupied": occ,
+            "cap": cap,
+            "fill_ratio": ratio,
+            "status": note,
+        })

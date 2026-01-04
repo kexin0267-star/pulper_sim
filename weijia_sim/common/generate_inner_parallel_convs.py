@@ -77,16 +77,16 @@ def gen_base_devices_block(
     inner1_id: str = "inner_1",
     outer2_id: str = "outer_2",
     folder_id: str = "folder_1",
-    inner_roll_length_slots: int = 5,
+    inner_roll_length_slots: int = 3,
     n_paths: int = 4,
     out_path_count: int | None = None,
     batch_capacity: int = 3,
-    final_capacity: int = 50,
+    final_capacity: int = 500,
     # storage_rack params for outer_2
     outer2_total_slots: int = 20,
-    outer2_init_upper: int = 0,
-    outer2_upper_cap: int = 20,
-    outer2_upper_min: int = 0,
+    outer2_init_upper: int = 1,
+    outer2_upper_cap: int = 15,
+    outer2_upper_min: int = 1,
 ) -> str:
     """
     This block contains:
@@ -105,12 +105,11 @@ def gen_base_devices_block(
     lines.append(f"""  {outer1_id}:
     type: outer_rack
     params:
-      total_slots: 10
+      total_slots: 15
       init_upper: 4
-      upper_cap: 8
+      upper_cap: 13
       upper_min: 1
       explode_rows: true
-      batch_size: {batch_capacity}
 
 """)
 
@@ -118,7 +117,7 @@ def gen_base_devices_block(
     lines.append(f"""  {inner1_id}:
     type: inner_rack
     params:
-      total_slots: 19
+      total_slots: 12
       rotate_interval: 1.0
       roll_length_slots: {inner_roll_length_slots}
 
@@ -174,8 +173,6 @@ def gen_inner_parallel_conveyor_devices(
     first_conv_n_slots: int,
     conv_n_slots: int = 20,
     conv_interval: float = 1.0,
-    conv_pickup_pos: int = 16,
-    conv_discharge_pos: int = 19,
 ) -> str:
     # Generates ONLY conveyors for each path. No batch devices here.
     lines: List[str] = []
@@ -211,10 +208,8 @@ def gen_out2_split_conveyor_devices(
     *,
     outer2_id: str = "outer_2",
     out_path_count: int = 4,
-    conv_n_slots: int = 20,
+    conv_n_slots: int = 9,
     conv_interval: float = 1.0,
-    conv_pickup_pos: int = 16,
-    conv_discharge_pos: int = 19,
 ) -> str:
     """
     Generates ONLY the out2 split conveyors.
@@ -228,7 +223,7 @@ def gen_out2_split_conveyor_devices(
     for k in range(1, out_path_count + 1):
         lines.append(f"""  {outer2_id}_conv_{k}:
     type: conveyor
-    params: {{ n_slots: {conv_n_slots}, interval: {conv_interval}, pickup_pos: {conv_pickup_pos}, discharge_pos: {conv_discharge_pos} }}
+    params: {{ n_slots: {conv_n_slots}, interval: {conv_interval} }}
 """)
     lines.append("\n")
     return "".join(lines)
@@ -321,6 +316,7 @@ def build_full_yaml(
     until: float,
     dt: float,
     inner_roll_length_slots,
+    pickup_position,
     n_paths: int,
     rack_drop_positions: Tuple[int, ...],
     n_convs_per_path: int,
@@ -345,6 +341,7 @@ def build_full_yaml(
         enable_file=False,
     )
     text += "\n"
+    batch_capacity = inner_roll_length_slots
     text += gen_base_devices_block(
         outer1_id="outer_1",
         inner1_id="inner_1",
@@ -353,7 +350,7 @@ def build_full_yaml(
         inner_roll_length_slots=inner_roll_length_slots,
         n_paths=n_paths,
         out_path_count=out_path_count,   # NEW
-        batch_capacity=3
+        batch_capacity=batch_capacity
     )
 
     # 🔪 NEW: knife end device (hooks to inner_1_conv_*)
@@ -369,18 +366,14 @@ def build_full_yaml(
         n_paths=n_paths,
         n_convs=n_convs_per_path,
         first_conv_n_slots=inner_roll_length_slots,
-        conv_n_slots=20,
+        conv_n_slots=9,
         conv_interval=1.0,
-        conv_pickup_pos=16,
-        conv_discharge_pos=19,
     )
     text += gen_out2_split_conveyor_devices(
         outer2_id="outer_2",
         out_path_count=out_path_count,   # NEW
-        conv_n_slots=20,
+        conv_n_slots=9,
         conv_interval=1.0,
-        conv_pickup_pos=16,
-        conv_discharge_pos=19,
     )
     text += "\n"
     text += gen_links_block(
@@ -388,7 +381,7 @@ def build_full_yaml(
         inner1_id="inner_1",
         outer2_id="outer_2",
         folder_id="folder_1",
-        pickup_position=16,
+        pickup_position=pickup_position,
         rack_drop_positions=rack_drop_positions,
         n_convs_per_path=n_convs_per_path,
         out_path_count=out_path_count,   # NEW
@@ -408,12 +401,13 @@ def main() -> None:
         default=os.path.join(INPUT_DIR, "scenario_test.yaml"),
     )
     ap.add_argument("--id", default="scenario_test")
-    ap.add_argument("--until", type=float, default=500.0)
+    ap.add_argument("--until", type=float, default=100.0)
     ap.add_argument("--dt", type=float, default=1.0)
 
-    ap.add_argument("--inner_roll_length_slots", type=int, default=5)
+    ap.add_argument("--inner_roll_length_slots", type=int, default=3)
+    ap.add_argument("--pickup_position", type=int, default=10)
     ap.add_argument("--n_paths", type=int, default=1)
-    ap.add_argument("--n_convs", type=int, default=3)
+    ap.add_argument("--n_convs", type=int, default=2)
     ap.add_argument("--drop", nargs="*", type=int, default=[5])
 
     # NEW: out_path_count (outer_2 split count + final batch count)
@@ -426,6 +420,7 @@ def main() -> None:
         until=args.until,
         dt=args.dt,
         inner_roll_length_slots=args.inner_roll_length_slots,
+        pickup_position=args.pickup_position,
         n_paths=args.n_paths,
         rack_drop_positions=tuple(args.drop),
         n_convs_per_path=args.n_convs,

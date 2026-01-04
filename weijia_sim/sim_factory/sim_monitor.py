@@ -120,7 +120,7 @@ class SimMonitor:
         os.makedirs(out_dir, exist_ok=True)
         self._clear_output_dir(out_dir)
         self.save_csv_per_target(out_dir)
-        self.save_outerrack_fill_ratio(out_dir)
+        self.save_fill_ratio(out_dir)
 
     def save_csv_per_target(self, out_dir) -> dict[str, str]:
         """
@@ -183,7 +183,7 @@ class SimMonitor:
 
             yield self.env.timeout(self.cfg.interval)
 
-    def save_outerrack_fill_ratio(self, out_dir) -> dict[str, str]:
+    def save_fill_ratio(self, out_dir) -> dict[str, str]:
         """
         Save fill-ratio history of each OuterRack-like target to output/.
 
