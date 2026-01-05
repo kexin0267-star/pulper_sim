@@ -145,7 +145,7 @@ def load_scenario(name: str) -> ScenarioConfig:
     event_sources = _as_dict(root.get("event_source"))
     source_file = event_sources.get("file")
     event_manager = None
-    if source_file is not None:
+    if source_file is not None and source_file != 'None':
         source_file = str(source_file)
         csv_path = os.path.join(INPUT_DIR, source_file)
         event_manager = load_events_csv(

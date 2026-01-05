@@ -1,0 +1,124 @@
+meta:
+  id: scenario_test
+  description: inner split (1x2 conveyors) -> batch merge -> outer_2 split (1)
+  sim_time:
+    until: 100.0
+    dt: 1.0
+  log_option:
+    enable_console: false
+    enable_file: false
+
+event_source:
+  file: None
+
+devices:
+
+  outer_1:
+    type: outer_rack
+    params:
+      total_slots: 15
+      init_upper: 9
+      upper_cap: 13
+      upper_min: 1
+      explode_rows: true
+
+  inner_1:
+    type: inner_rack
+    params:
+      total_slots: 12
+      rotate_interval: 1.0
+      roll_length_slots: 1
+      init_filled_slots: [0,1,2,3,4]
+  outer_2:
+    type: storage_rack
+    params:
+      total_slots: 20
+      init_upper: 10
+      upper_cap: 15
+      upper_min: 1
+      batch_size: 1
+
+  folder_1:
+    type: folder_machine
+    params:
+      target_rack_id: outer_1
+      interval: 1.0
+      start_index: 0
+
+  batch_1:
+    type: batch
+    params:
+      capacity: 1
+
+  final_1:
+    type: batch
+    params:
+      capacity: 500
+
+  knife_1:
+    type: end_device
+    params:
+      end_type: KnifeEnd
+      hook_device_ids: ['inner_1_conv_1']
+      action: cut
+      hook_port: drop
+
+  # ========================
+  # Inner parallel: 1 paths, 2 conveyors each
+  # ========================
+
+  # ---- Path 1 ----
+  inner_1_conv_1:
+    type: conveyor
+    params: { n_slots: 1, interval: 1 }
+  inner_1_conv_1_2:
+        type: conveyor
+        params:
+          n_slots: 6
+          interval: 1
+          init_filled_slots: [0,1,2,3,4,5]
+        
+  # ========================
+  # outer_2 split to 1 conveyors
+  # ========================
+
+  outer_2_conv_1:
+    type: conveyor
+    params: { n_slots: 9, interval: 1.0 }
+
+
+links:
+
+  # ---- folder -> outer_1 ----
+  - from: folder_1
+    to: outer_1
+
+  # ---- out1 -> inner_1 ----
+  - from: outer_1
+    to: inner_1
+    params:
+      pickup_position: 10
+
+  # ---- inner split ----
+  - from: inner_1
+    to: inner_1_conv_1
+    params:
+      rack_drop_pos: 5
+
+  # ---- Path 1 chain (2 conveyors) ----
+  - from: inner_1_conv_1
+    to: inner_1_conv_1_2
+  - from: inner_1_conv_1_2
+    to: batch_1
+
+  # ---- merge batches -> outer_2 ----
+  - from: batch_1
+    to: outer_2
+
+  # ---- outer_2 split (1) ----
+  - from: outer_2
+    to: outer_2_conv_1
+
+  # ---- finals ----
+  - from: outer_2_conv_1
+    to: final_1
