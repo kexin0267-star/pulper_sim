@@ -538,10 +538,16 @@ with tab_sim:
 
                         st.code(traceback.format_exc())
 
-
-
 if st.button("Open Qt App"):
-    subprocess.Popen([sys.executable, "chain_app_new.py"])
-    st.write("Launching Qt app…")
+    QT_SCRIPT = Path(WEIJIA_BASE_DIR) / "ui_factory" / "chain_app_new.py"
+    PYTHON = r"C:\Users\msr\.conda\envs\indus_sim\python.exe"
+
+    subprocess.Popen([PYTHON, str(QT_SCRIPT)], cwd=str(Path(WEIJIA_BASE_DIR)))
+    st.write("Launching Qt app with indus_sim…")
+    st.write("python =", PYTHON)
+    st.write("qt_script =", str(QT_SCRIPT))
+
+
+
 
 
