@@ -888,7 +888,7 @@ class PhysicalPanel(QWidget):
 
                 for i, chain in enumerate(chains):
                     current_x = group_start_x + i * (50 + chain_spacing_x)
-                    current_y = inner_bottom + 40
+                    current_y = inner_bottom + 0
                     for cid in chain:
                         w_dev = self.devices.get(cid)
                         if w_dev:

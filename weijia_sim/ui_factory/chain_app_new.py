@@ -1,5 +1,6 @@
+
 # ======================
-# chain_app_new.py  V2.5 (Main)
+# chain_app_new.py  V2.5 (Main) - Modified
 # ======================
 # 基础配置与依赖层 + UI 组织层 + 播放渲染层（主文件）
 from __future__ import annotations
@@ -12,7 +13,8 @@ from typing import List, Dict, Any, Optional
 import pandas as pd
 from PyQt6 import QtCore, QtWidgets
 
-# --- AII_qt（物理面板/内循环帧/传送带 cell 类型）---
+
+# --- AII_qt_patched（物理面板/内循环帧/传送带 cell 类型）---
 from AII_qt_patched import (
     PhysicalPanel,
     Frame,
@@ -20,7 +22,7 @@ from AII_qt_patched import (
     ConveyorCellState,
 )
 
-# --调用的组件文件（数据解析/表格/仿真worker/json编辑）--
+# --调用的组件文件（数据解析/表格/仿真worker/json编辑）--。
 from chain_app_components import (
     OuterFrame,
     load_outer_frames,
@@ -527,12 +529,21 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Error", "Physical Panel not ready.")
             return
 
+        # =========================================================
+        # [MODIFIED] 读取 JSON 配置中的 total_slots 并传递给 load_outer_frames
+        # =========================================================
         outer_list = cfg.get("outer_rack", []) + cfg.get("storage_rack", [])
         if outer_list:
             for ocfg in outer_list:
                 oid = ocfg.get("id")
                 f_path = find_file_by_id(oid)
                 w_outer = self.phys_panel.devices.get(oid)
+
+                # [关键修改 1] 获取 JSON 中的总容量
+                cfg_total_slots = ocfg.get("total_slots")
+                if cfg_total_slots is not None:
+                    cfg_total_slots = int(cfg_total_slots)
+
                 if not f_path:
                     loaded_list.append(f"❌ Missing Outer CSV: {oid}")
                     continue
@@ -540,7 +551,10 @@ class MainWindow(QtWidgets.QMainWindow):
                     loaded_list.append(f"❌ Widget Missing: {oid}")
                     continue
                 try:
-                    df, frames = load_outer_frames(f_path)
+                    # [关键修改 2] 传入 override_total
+                    # 这会触发 Lower 层的自动计算 (total - upper) 以及总槽位对齐
+                    df, frames = load_outer_frames(f_path, override_total=cfg_total_slots)
+
                     times = [fr.t for fr in frames]
                     if self.outer_primary_id is None:
                         self.outer_primary_id = oid
@@ -558,6 +572,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         view.resizeColumnsToContents()
 
                     if frames:
+                        # frames[0].total 已经被 override_total 修正过
                         w_outer.set_total_slots(frames[0].total)
                         if hasattr(w_outer, "set_items_head"):
                             w_outer.set_items_head(frames[0].items_head)
@@ -783,5 +798,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-

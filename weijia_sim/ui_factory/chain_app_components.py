@@ -33,21 +33,17 @@ class OuterFrame:
     stall: bool
     items_head: List[str]
 
-
-def load_outer_frames(csv_path: Path) -> Tuple[pd.DataFrame, List[OuterFrame]]:
+def load_outer_frames(csv_path: Path, override_total: Optional[int] = None) -> Tuple[pd.DataFrame, List[OuterFrame]]:
     """
-    更新版：使用 load_frames_unified 统一解析，然后转换为 OuterFrame
-    逻辑：
-    - upper = 占用数量
-    - items_head = 占用槽位对应的 ball_id 列表
+    更新版：
+    1. 支持 override_total：强制使用 JSON 配置的总槽数。
+    2. 自动计算 lower：lower = total - upper，用于显示蓝色的回流空位。
     """
     if not csv_path or not csv_path.exists():
         return pd.DataFrame(), []
 
-    # 1. 调用通用解析 (支持 payload 解析)
+    # 1. 调用通用解析
     uni_frames = load_frames_unified(csv_path)
-
-    # 为了返回 df，这里还是简单读一下原始 csv
     df_raw = pd.read_csv(csv_path) if csv_path.exists() else pd.DataFrame()
 
     if not uni_frames:
@@ -56,35 +52,36 @@ def load_outer_frames(csv_path: Path) -> Tuple[pd.DataFrame, List[OuterFrame]]:
     # 2. 转换数据
     outer_frames: List[OuterFrame] = []
 
-    # 假设第一帧决定最大容量
-    total_slots = uni_frames[0].n_slots if uni_frames else 10
+    # --- [需求2关键] ---
+    # 获取 CSV 中的最大槽位数
+    csv_max_slots = uni_frames[0].n_slots if uni_frames else 10
+
+    # 如果提供了 override_total (来自JSON)，则优先使用，否则使用 CSV 解析出的
+    # 这样即使 CSV 只有 5 个数据，JSON 是 20，也会画出 20 个格子
+    final_total_slots = int(override_total) if override_total is not None else csv_max_slots
+    # 确保不小于 CSV 里的实际数据范围，防止越界（可选）
+    final_total_slots = max(final_total_slots, csv_max_slots)
 
     for uf in uni_frames:
-        # 统计有货的 slot
+        # 统计 Upper (有货)
         occupied_slots = [s for s in uf.by_id.values() if s.occupied]
-        count = len(occupied_slots)
+        upper_count = len(occupied_slots)
 
         # 提取 items_head
-        # 这里假设按 position 倒序排列 (或者正序，取决于物理逻辑，这里暂定正序)
         occupied_slots.sort(key=lambda x: x.position)
-
         items_list = []
         for s in occupied_slots:
             if s.ball_id:
                 items_list.append(s.ball_id)
-            else:
-                # 如果没有解析出 ID，暂存空或 slot_id
-                # items_list.append(f"#{s.slot_id}")
-                pass
 
-        # 构造 OuterFrame
-        # 默认全部算作 upper，lower=0 (除非有特殊的 position 分层逻辑)
+        lower_count = max(0, final_total_slots - upper_count)
+
         frame = OuterFrame(
             t=uf.sim_time,
-            upper=count,
-            lower=0,
-            total=total_slots,
-            stall=False,  # 通用 CSV 暂无 stall 列，默认为 False
+            upper=upper_count,
+            lower=lower_count,  # <--- 传入计算后的值，不再是 0
+            total=final_total_slots,  # <--- 传入对齐后的总数
+            stall=False,
             items_head=items_list
         )
         outer_frames.append(frame)
@@ -293,8 +290,6 @@ class SimulationWorker(QtCore.QThread):
                 get_logger(filename=self.scenario_name)
                 manager = SimManager(
                     scenario_cfg=scenario,
-                    monitor_cfg=SimMonitorConfig(interval=1, enable_log=True),
-                    manager_cfg=SimManagerConfig(until=self.duration),
                 )
                 manager.run()
                 self.log_signal.emit("仿真完成，正在保存数据到 output/ ...")
