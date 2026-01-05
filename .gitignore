@@ -13,3 +13,5 @@
 /weijia_sim/llm_ui_explore/.env
 /IndusSim/input/scenario_config_1.json
 /docs/weijia_scenario.xlsx
+/playground
+/weijia_sim/regression_output/
