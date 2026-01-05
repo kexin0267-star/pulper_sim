@@ -75,7 +75,7 @@ class SimMonitorConfig:
     enable_log: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass
 class SimManagerConfig:
     until: float = 100.0
     run_id: str | None = None

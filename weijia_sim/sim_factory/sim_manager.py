@@ -38,13 +38,17 @@ class SimManager:
         self,
         scenario_cfg: ScenarioConfig,
         log_fn=print,
+        manager_cfg_override: SimManagerConfig = None,
     ):
         until = scenario_cfg.meta.get("sim_time", {}).get("until", 60)
         manager_cfg=SimManagerConfig(
             until=until,
             run_id='r001',
         )
-
+        if manager_cfg_override is not None:
+            for field_name, value in manager_cfg_override.__dict__.items():
+                if value is not None:
+                    setattr(manager_cfg, field_name, value)
         monitor_dt = float(scenario_cfg.meta.get("sim_time", {}).get("dt", 1.0))
         monitor_cfg=SimMonitorConfig(
             interval=monitor_dt,
@@ -416,9 +420,14 @@ if __name__ == "__main__":
     file_name = 'scenario_test'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
+    manager_cfg_override = SimManagerConfig(
+        until=50.0,
+        run_id='r001',
+    )
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
         scenario_cfg=scfg,
+        manager_cfg_override=manager_cfg_override
     )
     start_time = time.time()
     print("Starting simulation...")
