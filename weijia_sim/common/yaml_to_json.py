@@ -57,6 +57,31 @@ def _must(params: dict, key: str):
 # ============================================================
 # Compile devices (YAML -> scenario.json device blocks)
 # ============================================================
+
+def _compile_event_source(root: dict) -> dict[str, Any]:
+    """
+    YAML:
+      event_source:
+        file: event_source.csv
+
+    JSON:
+      "event_source": {"file": "event_source.csv"}
+
+    Default:
+      file -> "event_source.csv"
+    """
+    es = root.get("event_source", None)
+
+    # allow: event_source: "xxx.csv"  (optional convenience)
+    if isinstance(es, str) and es.strip():
+        return {"file": es.strip()}
+
+    es = _as_dict(es)
+    file = es.get("file", None)
+    if not isinstance(file, str) or not file.strip():
+        file = "event_source.csv"
+    return {"file": file.strip()}
+
 def compile_devices(devices: dict):
     outer_rack: list[dict] = []
     inner_rack: list[dict] = []
@@ -244,10 +269,16 @@ def compile_yaml_obj_to_scenario_dict(root: dict) -> dict[str, Any]:
         devices
     )
 
+
     # kept for compatibility; compile_links currently doesn't mutate it
     end_device_map: dict[str, dict] = {d["id"]: d for d in end_devices}
 
     scenario: dict[str, Any] = {}
+    if "meta" in root:
+        scenario["meta"] = _deepcopy_jsonable(root["meta"])
+
+    scenario["event_source"] = _compile_event_source(root)
+
     if outer_rack:
         scenario["outer_rack"] = outer_rack
     if inner_rack:
@@ -263,8 +294,7 @@ def compile_yaml_obj_to_scenario_dict(root: dict) -> dict[str, Any]:
     if folder_machine:
         scenario["folder_machine"] = folder_machine
 
-    if "meta" in root:
-        scenario["meta"] = _deepcopy_jsonable(root["meta"])
+
 
     scenario["links"] = compile_links(links, devices, end_device_map)
     return scenario

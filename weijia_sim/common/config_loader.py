@@ -142,7 +142,7 @@ def load_scenario(name: str) -> ScenarioConfig:
     ]
 
     # --- event_sources / break source file ---
-    event_sources = _as_dict(root.get("event_sources"))
+    event_sources = _as_dict(root.get("event_source"))
     source_file = event_sources.get("file")
     event_manager = None
     if source_file is not None:
@@ -150,7 +150,6 @@ def load_scenario(name: str) -> ScenarioConfig:
         csv_path = os.path.join(INPUT_DIR, source_file)
         event_manager = load_events_csv(
             csv_path)
-        x = 3
 
     # --- build ScenarioConfig (only lists, no single cfgs) ---
     cfg = ScenarioConfig(
@@ -174,5 +173,5 @@ def load_scenario(name: str) -> ScenarioConfig:
 
 
 if __name__ == "__main__":
-    scenario = load_scenario("scenario_004")
-    print("Loaded scenario:", scenario.name)
+    scenario = load_scenario("scenario_test")
+    print("Loaded scenario:", scenario.event_manager.break_events)

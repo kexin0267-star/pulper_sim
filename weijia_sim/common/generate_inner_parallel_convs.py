@@ -312,6 +312,12 @@ def gen_links_block(
 
     return "".join(lines)
 
+def gen_event_source_block(file: str = "event_source.csv") -> str:
+    return f"""event_source:
+  file: {file}
+
+"""
+
 
 def build_full_yaml(
     *,
@@ -344,6 +350,7 @@ def build_full_yaml(
         enable_file=False,
     )
     text += "\n"
+    text += gen_event_source_block()
     batch_capacity = inner_roll_length_slots
     text += gen_base_devices_block(
         outer1_id="outer_1",
