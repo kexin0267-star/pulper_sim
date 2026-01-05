@@ -16,16 +16,16 @@ fill_ratio_page = st.Page(
 
 
 yaml_graph_page = st.Page(
-    "pages/yaml_graph_page.py",
-    title="YAML Graph",
+    "pages/app_generate_scenario.py",
+    title="Generate scenario ",
     icon="🗺️",
 )
 
-inner_parallel_page = st.Page(
-    "pages/Inner_Parallel_Generator.py",
-    title="Workflow generator",
-    icon="🧰",
-)
+# inner_parallel_page = st.Page(
+#     "pages/Inner_Parallel_Generator.py",
+#     title="Workflow generator",
+#     icon="🧰",
+# )
 
 
 # 你后面还可以继续加别的页面
@@ -34,7 +34,7 @@ navigation = st.navigation(
         "🧱 WeijiaSim": [
             yaml_graph_page,
             fill_ratio_page,
-            inner_parallel_page
+            # inner_parallel_page
         ],
     }
 )
