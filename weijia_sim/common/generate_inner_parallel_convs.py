@@ -312,7 +312,7 @@ def gen_links_block(
 
     return "".join(lines)
 
-def gen_event_source_block(file: str = "event_source.csv") -> str:
+def gen_event_source_block(file: str = "None") -> str:
     return f"""event_source:
   file: {file}
 
