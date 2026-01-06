@@ -31,6 +31,12 @@ class Conveyor(PutGetDevice):
         self._push_in_progress = False
         params = cfg.params or {}
         self.init_filled_slots = list(params.get("init_filled_slots", []))
+
+        self.is_span_get = bool(params.get("is_span_get", False))
+        self.span_length: Optional[int] = params.get("span_length", None)
+
+
+
         # Sanity check to ensure no repeated slots
         if len(self.init_filled_slots) != len(set(self.init_filled_slots)):
             raise ValueError(f"Duplicate slot entries found in 'init_filled_slots': {self.init_filled_slots}")
@@ -117,6 +123,10 @@ class Conveyor(PutGetDevice):
         """
         if not self.is_working():
             return False
+
+        if self.is_span_get:
+            return self.can_get_span_back(self.span_length)
+
         it: Item | None = self._peek_discharge()
         if it is None:
             return False
@@ -130,7 +140,10 @@ class Conveyor(PutGetDevice):
         return result
 
     def get(self):
-        return  self._get()
+        if self.is_span_get:
+            return self.get_span_back()
+        else:
+            return  self._get()
 
     def can_put(self) -> bool:
         if not self.is_working():
@@ -309,14 +322,6 @@ class Conveyor(PutGetDevice):
         log(f'{self.env.now} Coneeyor {self.id} advance |   {self.snapshot()}')
         x = 3
 
-    def can_put_span(self, start: int, length: int) -> bool:
-        if not self.is_working():
-            return False
-        end = start + length
-        if start < 0 or end > self.n:
-            assert False
-        return all(self.slots[i].is_empty() for i in range(start, end))
-
     def put_span(self, start: int, items: list[Item], *, hold_one_tick: bool = True) -> None:
         L = len(items)
         assert self.can_put_span(start, L)
@@ -332,6 +337,89 @@ class Conveyor(PutGetDevice):
                 it.payload[f'{self.time_stamp_move_ready_at}_{self.id}'] = now + handshake_tolerance
 
             self.slots[start + k].store.items.append(it)
+
+    def can_get_span_back(self, length: int) -> bool:
+        """
+        Can we take `length` items from the back (ending at discharge_pos),
+        i.e. slots [discharge_pos - length + 1, ..., discharge_pos] ?
+        """
+        if not self.is_working():
+            return False
+        if length <= 0:
+            raise ValueError(f"length must be > 0, got {length}")
+
+        end = self.discharge_pos
+        start = end - length + 1
+        if start < 0:
+            raise ValueError(f"Not enough slots to get {length} items from back of conveyor '{self.id}'")
+
+
+        now = float(self.env.now)
+        for i in range(start, end + 1):
+            it = self.slots[i].peek()
+            if it is None:
+                return False
+
+            ready_at = it.payload.get(f"{self.time_stamp_move_ready_at}_{self.id}", None)
+            if ready_at is not None and (now - ready_at) <= zero_tolerance:
+                return False
+
+        return True
+
+    def get_span_back_items(self, length: int) -> list[Item]:
+        """
+        Pop and return `length` items from the back (ending at discharge_pos).
+        Return order: left->right (start .. discharge_pos).
+        """
+        assert self.can_get_span_back(length)
+
+        end = self.discharge_pos
+        start = end - length + 1
+        now = float(self.env.now)
+
+        out: list[Item] = []
+        # pop right->left to avoid shifting, then reverse to keep left->right
+        for i in range(end, start - 1, -1):
+            it = self.slots[i].store.items.pop(0)
+            it.payload["picked_at"] = now
+            out.append(it)
+
+        out.reverse()
+        return out
+
+    def get_span_back(self) -> Item | None:
+        """
+        Take `length` items from the back and COMBINE them into ONE batch Item.
+        Return:
+          - combined Item (payload['is_batch']=True, payload['items']=children)
+          - None if cannot get
+        """
+        if not self.can_get_span_back(self.span_length):
+            return None
+
+        # 1) pop raw children
+        children = self.get_span_back_items(self.span_length)
+
+        # 2) build combined item (batch-style payload)
+        now = float(self.env.now)
+
+
+        # Make a stable-ish id (you can tweak)
+        batch_id = f"{self.id}_batch_{int(now * 1000)}"
+
+        # IMPORTANT: copy children to avoid mutation coupling downstream
+        # If your Item doesn't implement copy(), replace with Item(id=it.id, payload=dict(it.payload))
+        copied_children = [it.copy(deep=True) for it in children]
+
+        combined = Item(
+            id=batch_id,
+            payload={
+                "is_batch": True,
+                "items": copied_children,
+                "batch_size": len(copied_children),
+            },
+        )
+        return combined
 
     def status(self) -> dict:
         now = float(self.env.now)
