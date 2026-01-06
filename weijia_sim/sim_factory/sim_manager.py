@@ -299,8 +299,15 @@ class SimManager:
            and link.to_port == 'upstream':
             from_dev.set_downstream(to_dev)
 
+        #10 Converyor -> StorageRack
+        elif isinstance(from_dev, Conveyor) \
+           and link.from_port == "drop" \
+           and isinstance(to_dev, StorageRack) \
+           and link.to_port == 'upstream':
+            from_dev.add_downstream(to_dev.id, to_dev)
+
         else:
-            self.log(
+            raise NotImplementedError(
             f"[SimManager] Unsupported link: "
             f"{link.from_id}.{link.from_port} -> {link.to_id}.{link.to_port}"
         )
