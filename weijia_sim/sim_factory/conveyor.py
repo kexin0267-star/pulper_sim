@@ -31,6 +31,8 @@ class Conveyor(PutGetDevice):
         self._push_in_progress = False
         params = cfg.params or {}
         self.init_filled_slots = list(params.get("init_filled_slots", []))
+        self.allow_change_interval = params.get("allow_change_interval", False)
+
 
         self.is_span_get = bool(params.get("is_span_get", False))
         self.span_length: Optional[int] = params.get("span_length", None)
@@ -73,7 +75,8 @@ class Conveyor(PutGetDevice):
         return occ / self.n
 
     def set_interval(self, interval):
-
+        if not self.allow_change_interval:
+            return
         old = self.interval
         self.interval = interval
 
@@ -142,7 +145,6 @@ class Conveyor(PutGetDevice):
     def _peek_discharge(self) -> Optional[Item]:
         s = self.slots[self.discharge_pos]
         return s.peek()
-
 
     def can_get(self) -> bool:
         """

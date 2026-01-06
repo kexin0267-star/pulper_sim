@@ -24,6 +24,9 @@ class FolderMachine:
         self.id = cfg.id
 
         self._i = cfg.start_index
+        params = cfg.params or {}
+        self.allow_change_interval = params.get("allow_change_interval", False)
+
         self._running = True
         # 列式存储，便于 pandas.DataFrame(self.made_history)
         self.made_history: list[dict] = []
@@ -52,6 +55,8 @@ class FolderMachine:
         return self._running and self._gate.is_open(self.env.now)
 
     def set_interval(self, interval):
+        if not self.allow_change_interval:
+            return
         old = self.interval
         self.interval = interval
 

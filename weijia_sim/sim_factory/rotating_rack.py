@@ -28,6 +28,8 @@ class RotatingRack(PutGetDevice):
         # 初始化：slot_id 固定，position 分布在 0..n-1
         self.slots: List[Slot] = [Slot(env, i, i) for i in range(self.n)]
         self.roll_length_slots = cfg.params.get('roll_length_slots')
+        self.allow_change_interval = cfg.params.get("allow_change_interval", False)
+
         init_slots = cfg.params.get("init_filled_slots")  or []
         self.init_slots(init_slots)
 
@@ -150,6 +152,10 @@ class RotatingRack(PutGetDevice):
             self._try_drop_roll_to_conveyor(s, link)
 
     def set_interval(self, interval: float):
+
+        if not self.allow_change_interval:
+            return
+
         old = self.interval
         self.interval = interval
 
