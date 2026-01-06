@@ -2,6 +2,8 @@
 文件名称: app_generate_scenario.py
 功能描述:
     基于 Streamlit 的仿真场景生成与运行工具。
+    Updates:
+    - 支持 event_source (csv) 文件的选择与配置生成。
 '''
 import streamlit as st
 import graphviz
@@ -14,8 +16,9 @@ from pathlib import Path
 from typing import Any, List, Tuple
 import subprocess
 import sys
-from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
+from weijia_sim.common.data_config import SimManagerConfig
+from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
 # 设定默认保存和读取路径
 INPUT_DIR = Path(WEIJIA_BASE_DIR) / "input"
@@ -43,8 +46,9 @@ def _load_sim_manager():
 # 2. 核心生成逻辑 (YAML Generator)
 # ==========================================
 
-def gen_meta_block(scenario_id, description, until, dt):
-    return f"""meta:
+# [修改点 1]: 增加 event_csv 参数，生成 event_source 块
+def gen_meta_block(scenario_id, description, until, dt, event_csv=None):
+    yaml_str = f"""meta:
   id: {scenario_id}
   description: {description}
   sim_time:
@@ -54,10 +58,12 @@ def gen_meta_block(scenario_id, description, until, dt):
     enable_console: false
     enable_file: false
 """
-
-
-
-
+    # 如果用户选择了 CSV 文件，则追加配置
+    if event_csv and event_csv != "None":
+        yaml_str += f"""event_source:
+  file: {event_csv}
+"""
+    return yaml_str
 
 
 def gen_knife_end_device(knife_id, inner_conv_prefix, n_paths, action, hook_port):
@@ -243,14 +249,24 @@ def compile_links(links: list[dict]):
     return out
 
 
+# [修改点 2]: 解析时处理 event_source
 def compile_yaml_obj_to_scenario_dict(root: dict) -> dict[str, Any]:
     root = _as_dict(root)
     devices = _as_dict(root.get("devices"))
     links = _as_list(root.get("links"))
     outer_rack, inner_rack, storage_rack, conveyors, end_devices, batch_devices, folder_machine = compile_devices(
         devices)
+
     scenario: dict[str, Any] = {}
+
+    # 1. Meta
     if "meta" in root: scenario["meta"] = _deepcopy_jsonable(root["meta"])
+
+    # 2. Event Source (紧跟在 meta 后面)
+    if "event_source" in root:
+        scenario["event_source"] = _deepcopy_jsonable(root["event_source"])
+
+    # 3. Devices
     if outer_rack: scenario["outer_rack"] = outer_rack
     if inner_rack: scenario["inner_rack"] = inner_rack
     if storage_rack: scenario["storage_rack"] = storage_rack
@@ -258,6 +274,8 @@ def compile_yaml_obj_to_scenario_dict(root: dict) -> dict[str, Any]:
     if batch_devices: scenario["batchputgetdevices"] = batch_devices
     if end_devices: scenario["end_devices"] = end_devices
     if folder_machine: scenario["folder_machine"] = folder_machine
+
+    # 4. Links
     scenario["links"] = compile_links(links)
     return scenario
 
@@ -333,6 +351,22 @@ with tab_gen:
             scenario_id = st.text_input("ID (文件名)", "scenario_test")
             until_time = st.number_input("Sim Time", 100.0)
             dt_time = st.number_input("dt", 1.0)
+
+            # [修改点 3]: 添加 CSV 文件扫描与选择
+            try:
+                if not INPUT_DIR.exists():
+                    os.makedirs(INPUT_DIR, exist_ok=True)
+                csv_files = [f.name for f in INPUT_DIR.glob("*.csv")]
+                if not csv_files:
+                    csv_options = ["None"]
+                else:
+                    csv_options = ["None"] + sorted(csv_files)
+            except Exception as e:
+                csv_options = ["None"]
+                st.error(f"Scan csv error: {e}")
+
+            event_csv = st.selectbox("Event Source (CSV)", options=csv_options, index=0)
+
         with st.expander("1. Folder (入口)", expanded=False):
             folder_int = st.number_input("产生间隔", value=1.0)
         with st.expander("2. Outer 1 (上游料架)", expanded=True):
@@ -351,7 +385,6 @@ with tab_gen:
             inner_conv_len = st.number_input("Inner Path 传送带长度", value=20)
             outer_conv_len = st.number_input("Outer2 Split 传送带长度", value=9)
         with st.expander("5. Batch Devices", expanded=False):
-            # [修改点 1]：不再显示绑定提示，改为独立输入框
             batch_cap = st.number_input("中间 Batch 容量 (Batch Capacity)", value=1)
             final_cap = st.number_input("Final Batch 容量", value=500)
         with st.expander("6. Outer 2 (下游缓存)", expanded=True):
@@ -397,11 +430,12 @@ with tab_gen:
     btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
     with btn_col1:
         if st.button("🚀 1. 生成 YAML", type="primary", use_container_width=True):
-            yaml_str = gen_meta_block(scenario_id, "Streamlit Generated", until_time, dt_time)
-            # [修改点 2]：函数调用时，将 batch_cap 传入，而不是原来的 i1_roll
+            # [修改点 4]: 传入选中的 CSV 文件名
+            yaml_str = gen_meta_block(scenario_id, "Streamlit Generated", until_time, dt_time, event_csv=event_csv)
+
             yaml_str += gen_base_devices_block("outer_1", "inner_1", "outer_2", "folder_1", folder_int,
                                                o1_total, o1_init, o1_cap, o1_min, i1_total, i1_roll, i1_rotate,
-                                               batch_cap, # <--- 这里使用了独立的 batch_cap
+                                               batch_cap,
                                                final_cap, o2_total, o2_init, o2_cap, o2_min, n_paths, out_paths)
             yaml_str += gen_knife_end_device("knife_1", "inner_1_conv", n_paths, knife_action, "drop")
             yaml_str += gen_conveyors(n_paths, n_convs, i1_roll, inner_conv_len, outer_conv_len, conv_interval,
@@ -507,14 +541,21 @@ with tab_sim:
                         # 4.2 显示进度
                         with st.spinner(f"正在加载场景: {scenario_name} ..."):
 
-                            # ⚠️ 重要: SimManager 可能依赖内部对 WEIJIA_BASE_DIR 的理解
-                            # 由于我们已经有了 WEIJIA_BASE_DIR 且文件就在 input 下
-                            # load_scenario(name) 应该能正常工作
+
 
                             scfg = load_scenario(scenario_name)
                             get_logger(filename=scenario_name)  # 初始化日志
 
-                            manager = SimManager(scenario_cfg=scfg)
+                            # manager = SimManager(scenario_cfg=scfg)
+                            manager_cfg_override = SimManagerConfig(
+                                until=50.0,
+                                run_id='r001',
+                            )
+                            # 2️⃣ pass dataclass into manager
+                            manager = SimManager(
+                                scenario_cfg=scfg,
+                                manager_cfg_override=manager_cfg_override
+                            )
 
                             st.text("仿真初始化完成，开始运行...")
                             t0 = time.time()
@@ -538,16 +579,46 @@ with tab_sim:
 
                         st.code(traceback.format_exc())
 
-if st.button("Open Qt App"):
-    QT_SCRIPT = Path(WEIJIA_BASE_DIR) / "ui_factory" / "chain_app_new.py"
-    PYTHON = r"C:\Users\msr\.conda\envs\indus_sim\python.exe"
+            # ==========================================
+            # 底部按钮：启动 Qt 程序
+            # ==========================================
+            if st.button("Open Qt App"):
+                import os
+                import subprocess
+                from pathlib import Path
 
-    subprocess.Popen([PYTHON, str(QT_SCRIPT)], cwd=str(Path(WEIJIA_BASE_DIR)))
-    st.write("Launching Qt app with indus_sim…")
-    st.write("python =", PYTHON)
-    st.write("qt_script =", str(QT_SCRIPT))
+                # 1. 确定脚本路径,假设 WEIJIA_BASE_DIR 是 .../weijia_sim 目录
+                base_path = Path(WEIJIA_BASE_DIR)
+                qt_script_path = base_path / "ui_factory" / "chain_app_new.py"
 
+                # Python 解释器路径 (请确认此路径正确)
+                python_exe = r"C:\Users\msr\.conda\envs\indus_sim\python.exe"
 
+                # 2. 【核心修复】计算项目根目录并设置环境变量
+                # 如果 WEIJIA_BASE_DIR 指向 'weijia_sim' 文件夹，我们需要它的上一级目录作为根目录,这样 python 才能识别 'import weijia_sim'
+                if base_path.name == "weijia_sim":
+                    project_root = str(base_path.parent)
+                else:
+                    project_root = str(base_path)
 
+                # 复制当前环境变量#,将项目根目录加入 PYTHONPATH,相当于告诉子进程：“去这个目录里找 weijia_sim包”
+                env = os.environ.copy()
+                current_pythonpath = env.get("PYTHONPATH", "")
+                if current_pythonpath:
+                    env["PYTHONPATH"] = project_root + os.pathsep + current_pythonpath
+                else:
+                    env["PYTHONPATH"] = project_root
 
+                # 3. 启动子进程
+                try:
+                    st.info(f"正在启动...\n脚本: {qt_script_path}\n根目录(PYTHONPATH): {project_root}")
 
+                    subprocess.Popen(
+                        [python_exe, str(qt_script_path)],
+                        cwd=project_root,  # 将工作目录设置为根目录
+                        env=env  # 【关键】传入包含正确路径的环境变量
+                    )
+                    st.success("Qt 程序启动命令已发送！")
+
+                except Exception as e:
+                    st.error(f"启动失败: {e}")
