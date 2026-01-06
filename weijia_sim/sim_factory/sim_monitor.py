@@ -121,6 +121,7 @@ class SimMonitor:
         self._clear_output_dir(out_dir)
         self.save_csv_per_target(out_dir)
         self.save_fill_ratio(out_dir)
+        self.save_rate_change(out_dir)
 
     def save_csv_per_target(self, out_dir) -> dict[str, str]:
         """
@@ -211,6 +212,40 @@ class SimMonitor:
             path = os.path.join(out_dir, filename)
 
             df.to_csv(path, index=False)
+            paths[name] = path
+
+        return paths
+
+    def save_rate_change(self, out_dir: str) -> dict[str, str]:
+        """
+        Save interval / rate change records for targets that have
+        `interval_change_records`.
+
+        Returns:
+            { target_name: csv_path }
+        """
+        import pandas as pd
+        import os
+
+        paths: dict[str, str] = {}
+
+        for name, obj in self.targets.items():
+            records = getattr(obj, "interval_change_records", None)
+            if not records:
+                continue
+
+            try:
+                df = pd.DataFrame(records)
+            except Exception:
+                continue
+
+            if df.empty:
+                continue
+
+            filename = f"{self.cfg.name}_{name}_rate_change.csv"
+            path = os.path.join(out_dir, filename)
+            df.to_csv(path, index=False)
+
             paths[name] = path
 
         return paths

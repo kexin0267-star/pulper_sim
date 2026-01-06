@@ -32,6 +32,8 @@ class FolderMachine:
 
         self.interval = cfg.interval  # 每隔多少秒投一条纸
 
+        self.interval_change_records: list[dict] = []
+
     def set_downstream(self, target_rack: OuterRack):
         self.downstream = target_rack
 
@@ -50,7 +52,16 @@ class FolderMachine:
         return self._running and self._gate.is_open(self.env.now)
 
     def set_interval(self, interval):
+        old = self.interval
         self.interval = interval
+
+        rec = {
+            "time": float(self.env.now),
+            "id": self.id,
+            "old_interval": old,
+            "new_interval": self.interval
+        }
+        self.interval_change_records.append(rec)
 
     def stop(self) -> None:
         self._running = False

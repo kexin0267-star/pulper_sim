@@ -21,7 +21,7 @@ class RotatingRack(PutGetDevice):
         self.cfg = cfg
         # --- from config ---
         self.n = cfg.total_slots
-        self.dt = cfg.rotate_interval
+        self.interval = cfg.rotate_interval
         self.pickup_position =None
         self.upper_stream: OuterRack = None
 
@@ -33,6 +33,8 @@ class RotatingRack(PutGetDevice):
 
         self._drop_links = {}
         self.fill_ratio_history: list[dict] = []
+
+        self.interval_change_records: list[dict] = []
 
     def setup(self):
         self.env.process(self._rotate_slots())
@@ -147,9 +149,21 @@ class RotatingRack(PutGetDevice):
                 continue
             self._try_drop_roll_to_conveyor(s, link)
 
+    def set_interval(self, interval: float):
+        old = self.interval
+        self.interval = interval
+
+        rec = {
+            "time": float(self.env.now),
+            "id": self.id,
+            "old_interval": old,
+            "new_interval": self.interval
+        }
+        self.interval_change_records.append(rec)
+
     def _rotate_slots(self):
         while True:
-            yield self.env.timeout(self.dt)
+            yield self.env.timeout(self.interval)
 
             self._advance_one_tick()
 
@@ -181,7 +195,7 @@ class RotatingRack(PutGetDevice):
             for s in self.slots
         )
         return (
-            f"InnerRack(n_slots={self.n}, dt={self.dt}, "
+            f"InnerRack(n_slots={self.n}, dt={self.interval}, "
             f"slots=[{slot_states}])"
         )
 
@@ -206,6 +220,21 @@ class RotatingRack(PutGetDevice):
 
     def add_rack_to_conveyor_drop(self, drop_cfg: RackToConveyorDropConfig):
         self._drop_links[drop_cfg.rack_drop_pos] = drop_cfg
+
+
+    def congestion_ratio(self) -> float:
+        """
+        Return fill ratio in [0, 1]:
+            occupied_slots / total_slots
+        No side effects (unlike cal_full which logs history).
+        """
+        cap = int(self.n) if getattr(self, "n", 0) else 0
+        if cap <= 0:
+            return 0.0
+
+        occ = sum(1 for s in self.slots if s.has_item())
+        return occ / cap
+
 
     def cal_full(self, action: str = "") -> None:
         """

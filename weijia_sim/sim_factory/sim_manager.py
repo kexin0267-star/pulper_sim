@@ -9,6 +9,7 @@ from weijia_sim.common.break_utils import merge_break_windows
 from weijia_sim.common.data_config import BreakWindow
 from weijia_sim.sim_factory.batch_device import BatchPutGetDevice
 from weijia_sim.sim_factory.end_device import KnifeEnd
+from weijia_sim.sim_factory.link_rate_controller import LinkRateController, RateCtrlCfg
 from weijia_sim.sim_factory.rotating_rack import RotatingRack
 from weijia_sim.sim_factory.conveyor import Conveyor
 from weijia_sim.sim_factory.outer_rack import OuterRack
@@ -203,6 +204,21 @@ class SimManager:
         self._apply_effective_breaks()
         self._apply_rate_changes()
 
+        ctrl = LinkRateController(
+            self.env,
+            device_registry=self.device_registry,
+            links=self.scenario_cfg.links,
+            cfg=RateCtrlCfg(
+                check_dt=1.0,
+                hi=0.9,
+                lo=0.6,
+                step_down=1.10,
+                step_up=0.97,
+                min_interval=0.1,
+                max_interval=5.0,
+            )
+        )
+        ctrl.start()
 
         # ============================================================
         # 启动所有设备
@@ -428,7 +444,7 @@ if __name__ == "__main__":
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(
-        until=50.0,
+        until=150.0,
         run_id='r001',
     )
     # 2️⃣ pass dataclass into manager

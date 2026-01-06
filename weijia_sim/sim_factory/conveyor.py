@@ -52,11 +52,38 @@ class Conveyor(PutGetDevice):
 
         self.time_stamp_move_ready_at = 'move_ready_at'
 
+        self.interval_change_records: list[dict] = []
+
     def setup(self):
         self.env.process(self._run())
 
+    def congestion_ratio(self) -> float:
+        """
+        Full ratio of conveyor: occupied slots / total slots.
+        Return value in [0.0, 1.0]
+        """
+        if self.n <= 0:
+            return 0.0
+
+        occ = 0
+        for s in self.slots:
+            if not s.is_empty():
+                occ += 1.0
+
+        return occ / self.n
+
     def set_interval(self, interval):
+
+        old = self.interval
         self.interval = interval
+
+        rec = {
+            "time": float(self.env.now),
+            "id": self.id,
+            "old_interval": old,
+            "new_interval": self.interval
+        }
+        self.interval_change_records.append(rec)
 
     def set_end_device(self, device: EndDevice,  port: str):
         if port != "drop":

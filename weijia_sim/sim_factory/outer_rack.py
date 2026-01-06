@@ -81,6 +81,14 @@ class OuterRack(PutGetDevice):
         self.cal_full(action='try_put')
         return self.upper_level < self.store.capacity
 
+
+    def congestion_ratio(self) -> float:
+        cap = self.store.capacity
+        upper = float(self.upper_level)
+        r = upper / cap
+        assert r <= 1.0
+        return r
+
     def cal_full(self, action = ''):
         t = round(float(self.env.now), 2)
         upper = self.upper_level
@@ -100,8 +108,6 @@ class OuterRack(PutGetDevice):
             "fill_ratio": upper / cap,
             "status": note,
         })
-        if action == 'try_put':
-            x = 3
 
     def can_get(self) -> bool:
         self.cal_full(action='try_get')
