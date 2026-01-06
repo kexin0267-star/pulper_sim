@@ -235,7 +235,7 @@ class Conveyor(PutGetDevice):
                     # Use put_span to place all the items into the conveyor
                     start_position = self.pickup_pos  # or define a custom starting position
                     assert start_position == 0
-                    assert len(items) == batch_size
+                    assert len(items) == batch_size, f"Expected {batch_size} items, got {len(items)}"
                     self.put_span(start=start_position, items=items)
 
     def _run(self):
