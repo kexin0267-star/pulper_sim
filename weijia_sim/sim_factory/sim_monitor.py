@@ -122,6 +122,7 @@ class SimMonitor:
         self.save_csv_per_target(out_dir)
         self.save_fill_ratio(out_dir)
         self.save_rate_change(out_dir)
+        self.save_made_records(out_dir)
 
     def save_csv_per_target(self, out_dir) -> dict[str, str]:
         """
@@ -243,6 +244,40 @@ class SimMonitor:
                 continue
 
             filename = f"{self.cfg.name}_{name}_rate_change.csv"
+            path = os.path.join(out_dir, filename)
+            df.to_csv(path, index=False)
+
+            paths[name] = path
+
+        return paths
+
+    def save_made_records(self, out_dir: str) -> dict[str, str]:
+        """
+        Save production / made records for targets that have `made_history`
+        (e.g. FolderMachine).
+
+        Returns:
+            { target_name: csv_path }
+        """
+        import pandas as pd
+        import os
+
+        paths: dict[str, str] = {}
+
+        for name, obj in self.targets.items():
+            records = getattr(obj, "made_history", None)
+            if not records:
+                continue
+
+            try:
+                df = pd.DataFrame(records)
+            except Exception:
+                continue
+
+            if df.empty:
+                continue
+
+            filename = f"{self.cfg.name}__{name}_made.csv"
             path = os.path.join(out_dir, filename)
             df.to_csv(path, index=False)
 

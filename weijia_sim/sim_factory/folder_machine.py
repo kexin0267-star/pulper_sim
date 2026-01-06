@@ -26,7 +26,7 @@ class FolderMachine:
         self._i = cfg.start_index
         self._running = True
         # 列式存储，便于 pandas.DataFrame(self.made_history)
-        self.made_history: dict[str, list] = {"sim_time": [], "item": []}
+        self.made_history: list[dict] = []
 
         self._gate = BreakGate(cfg.break_windows)
 
@@ -98,8 +98,9 @@ class FolderMachine:
 
     def record_made(self, item: Any) -> None:
         """在产出 item 的那一刻调用，记录 env.now 时间戳。"""
-        self.made_history["sim_time"].append(float(self.env.now))
-        self.made_history["item"].append(item)
+        self.made_history.append({'sim_time': float(self.env.now),
+                                  'item_id': item.id,
+                                  'payload': item.payload})
 
     def snapshot(self) -> dict:
         ts = float(self.env.now)
@@ -116,8 +117,7 @@ class FolderMachine:
                 # 有些 can_put 需要参数（比如 RotatingRack 的 can_put(slot)），那就不给
                 downstream_can_put = None
 
-        made_count = len(self.made_history.get("sim_time", []))
-        last_made_at = self.made_history["sim_time"][-1] if made_count > 0 else None
+
 
         # reason
         if not self._running:
@@ -138,8 +138,6 @@ class FolderMachine:
             "is_working": is_working,
             "downstream_id": downstream_id,
             "downstream_can_put": downstream_can_put,
-            "made_count": made_count,
-            "last_made_at": last_made_at,
             "next_index": self._i,
             "blocked_reason": reason,
         }
