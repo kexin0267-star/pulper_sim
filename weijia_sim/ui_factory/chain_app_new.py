@@ -351,6 +351,21 @@ class MainWindow(QtWidgets.QMainWindow):
         l3 = QtWidgets.QVBoxLayout(grp3)
         l3.setContentsMargins(10, 20, 10, 10)
 
+        # ---- Recording buttons (Start/Stop) ----
+        row_rec = QtWidgets.QHBoxLayout()
+        self.btn_rec_start = self._create_styled_btn("⏺ Rec Start", "#D32F2F")
+        self.btn_rec_stop = self._create_styled_btn("⏹ Rec Stop", "#455A64")
+        self.btn_rec_stop.setEnabled(False)
+
+        row_rec.addWidget(self.btn_rec_start)
+        row_rec.addWidget(self.btn_rec_stop)
+        l3.addLayout(row_rec)
+
+        self.lbl_rec = QtWidgets.QLabel("Recording: OFF")
+        self.lbl_rec.setStyleSheet("color:#666; font-size:11px;")
+        l3.addWidget(self.lbl_rec)
+
+
         row_btns = QtWidgets.QHBoxLayout()
         self.btn_play = self._create_styled_btn("▶ Play", "#66BB6A")
         self.btn_pause = self._create_styled_btn("⏸ Pause", "#FFA726")
@@ -415,8 +430,52 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_reset.clicked.connect(self.on_reset)
         self.speed_slider.valueChanged.connect(lambda v: setattr(self, "step_ms", v))
         self.frame_slider.valueChanged.connect(self.on_seek)
-
+        self.btn_rec_start.clicked.connect(self.on_rec_start)
+        self.btn_rec_stop.clicked.connect(self.on_rec_stop)
         return wrapper
+
+    def on_rec_start(self):
+        # 默认输出到当前工作目录，也可以改成 DEFAULT_CSV_DIR / "demo_frames"
+        self.record_dir = Path.cwd() / f"demo_frames"
+        self.record_dir.mkdir(parents=True, exist_ok=True)
+
+        self.recording = True
+        self.record_frame_idx = 0
+
+        self.btn_rec_start.setEnabled(False)
+        self.btn_rec_stop.setEnabled(True)
+        self.lbl_rec.setText(f"Recording: ON → {self.record_dir.name}")
+
+        # 立即抓一帧（可选）
+        self._capture_frame()
+
+    def on_rec_stop(self):
+        self.recording = False
+        self.btn_rec_start.setEnabled(True)
+        self.btn_rec_stop.setEnabled(False)
+
+        if self.record_dir:
+            self.lbl_rec.setText(f"Recording: OFF (saved in {self.record_dir.name})")
+        else:
+            self.lbl_rec.setText("Recording: OFF")
+
+    def _capture_frame(self):
+        """Capture one frame as PNG (even width/height)"""
+        if not self.recording or not self.record_dir:
+            return
+
+        # ✅ 更清晰：只录物理画布（不录外层 view_container 边框/留白）
+        target = self.phys_panel if self.phys_panel else self.view_container
+        pm = target.grab()
+
+        # ✅ 源头裁成偶数尺寸，避免 libx264 报错
+        w, h = pm.width(), pm.height()
+        pm = pm.copy(0, 0, w - (w % 2), h - (h % 2))
+
+        fname = self.record_dir / f"frame_{self.record_frame_idx:05d}.png"
+        pm.save(str(fname))
+        self.record_frame_idx += 1
+
 
     def _create_styled_btn(self, text, base_color):
         btn = QtWidgets.QPushButton(text)
@@ -912,11 +971,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if widget and hasattr(widget, "set_time"):
                 widget.set_time(cur_time)
 
-        if self.recording:
-            pm = self.view_container.grab()
-            fname = self.record_dir / f"frame_{self.frame_idx:05d}.png"
-            pm.save(str(fname))
-            self.frame_idx += 1
+        self._capture_frame()
+
 
 def main():
     app = QtWidgets.QApplication(sys.argv)

@@ -39,3 +39,9 @@
 ### Backup patch
 # 只导出“modified in (changes)”（不包含 ?? 新文件）
 git diff --binary > backup_modified.patch
+
+
+### record movie
+ffmpeg -framerate 30 -i frame_%05d.png ^
+  -vf "crop=floor(iw/2)*2:floor(ih/2)*2" ^
+  -c:v libx264 -pix_fmt yuv420p demo.mp4

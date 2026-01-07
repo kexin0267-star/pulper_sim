@@ -1,6 +1,7 @@
 # IndusSim/ui_factory/tank_animation_qt.py
 from __future__ import annotations
 
+import datetime
 import os
 import sys
 import json
@@ -39,7 +40,7 @@ from PyQt6.QtWidgets import (
     QGraphicsItem,
     QGraphicsRectItem,
     QGraphicsPathItem,
-    QGraphicsTextItem
+    QGraphicsTextItem, QPushButton
 )
 
 # 统一从本地 qt_factory 导入所有函数
@@ -567,6 +568,31 @@ class MainWindow(QMainWindow):
         )
         sidebar_layout.addWidget(playback_group)
 
+        # ===== 录帧（Record Frames）=====
+        self.recording = False
+        self.record_frame_idx = 0
+        self.record_dir: Optional[Path] = None
+
+        record_group = QGroupBox("7. Record Frames", self)
+        rg = QVBoxLayout(record_group)
+
+        self.btn_record_start = QPushButton("⏺ Start Recording", record_group)
+        self.btn_record_stop = QPushButton("⏹ Stop Recording", record_group)
+        self.btn_record_stop.setEnabled(False)
+
+        self.label_record = QLabel("Not recording.", record_group)
+        self.label_record.setWordWrap(True)
+
+        self.btn_record_start.clicked.connect(self.start_recording)
+        self.btn_record_stop.clicked.connect(self.stop_recording)
+
+        rg.addWidget(self.btn_record_start)
+        rg.addWidget(self.btn_record_stop)
+        rg.addWidget(self.label_record)
+
+        sidebar_layout.addWidget(record_group)
+
+
         self.mode_combo = playback_widgets["mode_combo"]
         self.spin_interval = playback_widgets["spin_interval"]
         self.spin_max_frames = playback_widgets["spin_max_frames"]
@@ -912,6 +938,8 @@ class MainWindow(QMainWindow):
         self.label_status.setText(f"Frame {self.current_index + 1}/{len(self.data.frames)} | {ts}")
         self._update_summary()
         self._update_time_range_label()
+        self._capture_frame()
+
 
     def _sync_topology_data(self, frame: FrameData):
         if not hasattr(self, 'tbb_page'): return
@@ -941,6 +969,40 @@ class MainWindow(QMainWindow):
 
     def _sec_to_hms(self, sec):
         return f"{int(sec) // 3600:02d}:{(int(sec) % 3600) // 60:02d}:{int(sec) % 60:02d}"
+
+    def start_recording(self):
+        # 输出目录：和脚本同级 / demo_frames_YYYYmmdd_HHMMSS
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.record_dir = Path.cwd() / f"demo_frames_{ts}"
+        self.record_dir.mkdir(parents=True, exist_ok=True)
+
+        self.recording = True
+        self.record_frame_idx = 0
+        self.btn_record_start.setEnabled(False)
+        self.btn_record_stop.setEnabled(True)
+        self.label_record.setText(f"Recording to: {self.record_dir}")
+
+        # 立即抓一帧（可选）
+        self._capture_frame()
+
+    def stop_recording(self):
+        self.recording = False
+        self.btn_record_start.setEnabled(True)
+        self.btn_record_stop.setEnabled(False)
+        if self.record_dir:
+            self.label_record.setText(f"Stopped. Frames saved in: {self.record_dir}")
+        else:
+            self.label_record.setText("Stopped.")
+
+    def _capture_frame(self):
+        if not self.recording or not self.record_dir:
+            return
+
+        # 抓整个窗口（包含 tabs / sidebar / topology / pyqtgraph）
+        pm = self.grab()
+        fname = self.record_dir / f"frame_{self.record_frame_idx:05d}.png"
+        pm.save(str(fname))
+        self.record_frame_idx += 1
 
 
 def main():
