@@ -126,6 +126,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self.clock = QtCore.QElapsedTimer()
         self.clock.start()
 
+        self.recording = False
+        self.frame_idx = 0
+        self.record_dir = Path("demo_frames")
+        self.record_dir.mkdir(exist_ok=True)
+
+
+    def start_recording(self):
+        self.recording = True
+        self.frame_idx = 0
+        self.record_dir.mkdir(exist_ok=True)
+
+    def stop_recording(self):
+        self.recording = False
+
     def _hide_fixed_tab_close_buttons(self):
         bar = self.tabs.tabBar()
         for idx in (0, 1):
@@ -898,6 +912,11 @@ class MainWindow(QtWidgets.QMainWindow):
             if widget and hasattr(widget, "set_time"):
                 widget.set_time(cur_time)
 
+        if self.recording:
+            pm = self.view_container.grab()
+            fname = self.record_dir / f"frame_{self.frame_idx:05d}.png"
+            pm.save(str(fname))
+            self.frame_idx += 1
 
 def main():
     app = QtWidgets.QApplication(sys.argv)

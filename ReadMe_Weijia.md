@@ -34,3 +34,5 @@
 
 - `OuterRack` enforces `upper_min`/`upper_cap` bounds while `InnerRack` rotates slots every `rotate_interval` seconds.
 - The folder machine is wired into `SimManager`; call `self.folder.start_making()` inside `SimManager.setup_process()` if you want it to continuously feed new papers during a run.
+- make movie. ffmpeg -framerate 30 -i frame_%05d.png ^
+       -c:v libx264 -pix_fmt yuv420p demo.mp4
