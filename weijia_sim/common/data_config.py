@@ -77,7 +77,7 @@ class SimMonitorConfig:
 
 @dataclass
 class SimManagerConfig:
-    until: float = 100.0
+    until: float = None
     run_id: str | None = None
 
 @dataclass

@@ -12,6 +12,7 @@ import hashlib  # <--- [新增] 用于生成唯一颜色
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Any, Set
 from pathlib import Path
+import re  # <--- 确保导入正则模块
 
 import pandas as pd
 from PyQt6.QtCore import Qt, QPointF, QRectF
@@ -27,7 +28,7 @@ class SlotState:
     slot_id: int
     position: int
     occupied: bool
-    ball_id: Optional[str] = None
+    ball_id: Optional[Any] = None
 
 
 @dataclass
@@ -58,39 +59,92 @@ def _short_item_text(s: str) -> str:
     tail = ss.split("_")[-1]
     return tail[-3:]
 
-import re  # <--- 确保导入正则模块
-def _parse_ball_id_from_payload(payload_str: Any) -> Optional[str]:
+
+def _first_ball_id(ball_id: Any) -> Optional[str]:
+    """Return a stable single id for coloring when ball_id may be a list/tuple."""
+    if ball_id is None:
+        return None
+    if isinstance(ball_id, (list, tuple)):
+        for x in ball_id:
+            if x:
+                return str(x)
+        return None
+    s = str(ball_id)
+    return s if s else None
+
+def _parse_ball_ids_from_payload(payload_str: Any) -> List[str]:
     """
-    解析 payload 字符串，提取 parent_roll。
-    增强版：支持包含 Item(...) 等自定义对象的字符串，使用正则提取。
+    从 payload 中提取一个或多个 parent_roll。
+    - 普通单件：返回 [parent_roll]
+    - batch (is_batch=True, items=[...])：返回 items 里每个 Item.payload.parent_roll 的列表
+    兼容：
+      - payload 为 dict（内存直接传递）
+      - payload 为字符串（CSV 的 payload 列）
     """
     if pd.isna(payload_str) or payload_str == "":
-        return None
+        return []
 
-    # Case 1: 如果已经是字典 (内存中直接传递的情况)
+    # Case 1: dict / object 结构（内存直接传递）
     if isinstance(payload_str, dict):
-        return str(payload_str.get("parent_roll", ""))
+        # batch 格式：{'is_batch': True, 'items': [Item(...), ...], 'batch_size': 3, ...}
+        if payload_str.get("is_batch") and isinstance(payload_str.get("items"), list):
+            out: List[str] = []
+            for it in payload_str.get("items", []):
+                try:
+                    # it 可能是 dict，也可能是自定义对象（Item）
+                    if isinstance(it, dict):
+                        pr = (it.get("payload") or {}).get("parent_roll")
+                    else:
+                        pr = getattr(getattr(it, "payload", None), "get", lambda _k, _d=None: None)("parent_roll", None) \
+                             if getattr(it, "payload", None) is not None else None
+                        if pr is None and hasattr(it, "payload") and isinstance(it.payload, dict):
+                            pr = it.payload.get("parent_roll")
+                    if pr:
+                        out.append(str(pr))
+                except Exception:
+                    continue
+            return out
 
+        pr = payload_str.get("parent_roll")
+        return [str(pr)] if pr else []
+
+    # Case 2: 字符串（CSV payload）
     s = str(payload_str).strip()
     if not s or s.lower() == "nan":
-        return None
+        return []
 
-    # Case 2: 使用正则表达式提取 'parent_roll'
-    # 匹配模式：'parent_roll': 'xxx' 或 "parent_roll": "xxx"
-    # 这种方式会忽略 Item(...) 结构，直接抓取关键数据
-    match = re.search(r"['\"]parent_roll['\"]\s*:\s*['\"]([^'\"]+)['\"]", s)
-    if match:
-        return match.group(1)
+    # 先用正则：一次抓取全部 parent_roll（支持你这个 batch 的字符串格式）
+    ids = re.findall(r"['\"]parent_roll['\"]\s*:\s*['\"]([^'\"]+)['\"]", s)
+    if ids:
+        return [str(x) for x in ids if x]
 
-    # Case 3: 降级回标准 AST 解析 (作为备选)
+    # Case 3: 兜底 AST（仅对纯 dict 字符串有效）
     try:
         d = ast.literal_eval(s)
         if isinstance(d, dict):
-            return str(d.get("parent_roll", ""))
+            if d.get("is_batch") and isinstance(d.get("items"), list):
+                out: List[str] = []
+                for it in d.get("items", []):
+                    if isinstance(it, dict):
+                        pr = (it.get("payload") or {}).get("parent_roll")
+                        if pr:
+                            out.append(str(pr))
+                return out
+            pr = d.get("parent_roll")
+            return [str(pr)] if pr else []
     except Exception:
         pass
 
-    return None
+    return []
+
+
+# def _parse_ball_id_from_payload(payload_str: Any) -> Optional[str]:
+#     """
+#     兼容旧接口：只返回第一个 parent_roll。
+#     （真正的多 ID 解析请用 _parse_ball_ids_from_payload）
+#     """
+#     ids = _parse_ball_ids_from_payload(payload_str)
+#     return ids[0] if ids else None
 
 
 # --- [新增] 根据 ID 生成唯一颜色 ---
@@ -170,9 +224,15 @@ def load_frames_unified(csv_path: Path) -> List[Frame]:
                 sid = int(r["slot_id"])
                 occ = bool(r["occupied"])
 
-                ball_id = None
+                ball_id: Any = None
                 if occ:
-                    ball_id = _parse_ball_id_from_payload(r["payload"])
+                    ids = _parse_ball_ids_from_payload(r["payload"])
+                    if len(ids) == 1:
+                        ball_id = ids[0]
+                    elif len(ids) > 1:
+                        ball_id = ids
+                    else:
+                        ball_id = None
 
                 by_id[sid] = SlotState(
                     slot_id=sid,
@@ -237,7 +297,7 @@ class RackSlotsWidget(BaseDeviceWidget):
         self.upper_level = 0
         self.lower_level = 0
         self.is_stalled = False
-        self.upper_items_head: List[str] = []
+        self.upper_items_head: List[Any] = []
         self._last_drop_id: Optional[str] = None
         self._drop_ttl: float = 0.0
         self.upper_min: Optional[int] = None
@@ -295,7 +355,7 @@ class RackSlotsWidget(BaseDeviceWidget):
         self.lower_level = int(lower)
         self.update()
 
-    def set_items_head(self, items: List[str]):
+    def set_items_head(self, items: List[Any]):
         self.upper_items_head = list(items) if items else []
         self.update()
 
@@ -331,15 +391,25 @@ class RackSlotsWidget(BaseDeviceWidget):
             # Lower row y sits below the last upper layer
             y_low = y_up0 + (self.upper_layers - 1) * (2 * self.radius + self.upper_row_gap) + (2 * self.radius + self.row_gap)
 
-            # NOTE: For multi-layer (storage_rack), upper_level means *per-layer* filled count.
+            # NOTE:
+            # - 对单层/普通货架：upper_items_head 里每个元素是一个 ball_id(str)
+            # - 对 batch 货架（storage_rack batch_size>1）：upper_items_head 里每个元素可以是 [ball_id_layer1, ball_id_layer2, ...]
+            #   这样同一“槽位”在不同层可以显示不同颜色
             per_layer = max(0, min(self.total_slots, int(self.upper_level)))
-            per_layer_items = self.upper_items_head[:per_layer] if self.upper_items_head else []
+            base_items = self.upper_items_head[:per_layer] if self.upper_items_head else []
 
-            # Draw upper layers (replicated slot ids per layer)
             for li in range(self.upper_layers):
+                # 针对第 li 层，把 base_items 映射成这一层对应的 ball_id 列表
+                layer_items: List[Optional[str]] = []
+                for x in base_items:
+                    if isinstance(x, (list, tuple)):
+                        layer_items.append(str(x[li]) if li < len(x) and x[li] else None)
+                    else:
+                        layer_items.append(str(x) if x else None)
+
                 y_up = y_up0 + li * (2 * self.radius + self.upper_row_gap)
                 label = f"Upper{li+1}" if self.upper_layers > 1 else "Upper"
-                self._draw_lane(p, y_up, label, per_layer, per_layer_items)
+                self._draw_lane(p, y_up, label, per_layer, layer_items)
 
             # Draw lower (single row as before)
             self._draw_lane(p, y_low, "Lower", self.lower_level, None)
@@ -378,7 +448,7 @@ class RackSlotsWidget(BaseDeviceWidget):
             text,
         )
 
-    def _draw_lane(self, p: QPainter, y: float, label: str, count: int, items_head: Optional[List[str]]):
+    def _draw_lane(self, p: QPainter, y: float, label: str, count: int, items_head: Optional[List[Any]]):
         p.setPen(Qt.GlobalColor.black)
         p.setFont(QFont("Arial", 8))
         p.drawText(
@@ -431,7 +501,9 @@ class RackSlotsWidget(BaseDeviceWidget):
             for j, idx in enumerate(reversed(filled_indices)):
                 if j >= len(items_head):
                     break
-                mapping[idx] = str(items_head[j])
+                val = items_head[j]
+                if val:
+                    mapping[idx] = str(val)
 
         for i in range(self.total_slots):
             is_filled = (i >= threshold)
@@ -553,8 +625,8 @@ class InnerRackWidget(BaseDeviceWidget):
                     pos_f = (p0 + uu * diff) % n
                     occ = st0.occupied
                     if occ and st0.ball_id:
-                        ball_id_str = st0.ball_id
-                        ball_text = st0.ball_id
+                        ball_id_str = _first_ball_id(st0.ball_id)
+                        ball_text = ball_id_str
                 else:
                     pos_f = float(i)
                     occ = False
@@ -688,7 +760,7 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
                 is_occupied = slot_data.occupied if slot_data else False
 
                 # 如果这一帧有数据，更新 cells
-                ball_id = slot_data.ball_id if (slot_data and slot_data.occupied) else None
+                ball_id = _first_ball_id(slot_data.ball_id) if (slot_data and slot_data.occupied) else None
 
                 if i < len(self._cells):
                     self._cells[i].occupied = is_occupied
@@ -888,7 +960,7 @@ class PhysicalPanel(QWidget):
 
                 for i, chain in enumerate(chains):
                     current_x = group_start_x + i * (50 + chain_spacing_x)
-                    current_y = inner_bottom + 0
+                    current_y = inner_bottom + 10
                     for cid in chain:
                         w_dev = self.devices.get(cid)
                         if w_dev:
@@ -997,3 +1069,5 @@ class PhysicalPanel(QWidget):
     #     p.setBrush(QColor("#FF5722"))
     #     p.drawPolygon(QPolygonF([end, p1, p2]))
     #     p.setBrush(old_brush)
+
+

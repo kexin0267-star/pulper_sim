@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import ast
+import re  # [新增] 用于正则解析 payload
 import bisect
 import json
 from contextlib import redirect_stdout
@@ -18,7 +19,7 @@ from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtGui import QFont
 
 # 引入 AII_qt 中的新解析器
-from AII_qt_patched import load_frames_unified, SlotState
+from AII_qt import load_frames_unified, SlotState
 
 
 # =========================
@@ -32,6 +33,7 @@ class OuterFrame:
     total: int
     stall: bool
     items_head: List[str]
+
 
 def load_outer_frames(csv_path: Path, override_total: Optional[int] = None) -> Tuple[pd.DataFrame, List[OuterFrame]]:
     """
@@ -57,7 +59,6 @@ def load_outer_frames(csv_path: Path, override_total: Optional[int] = None) -> T
     csv_max_slots = uni_frames[0].n_slots if uni_frames else 10
 
     # 如果提供了 override_total (来自JSON)，则优先使用，否则使用 CSV 解析出的
-    # 这样即使 CSV 只有 5 个数据，JSON 是 20，也会画出 20 个格子
     final_total_slots = int(override_total) if override_total is not None else csv_max_slots
     # 确保不小于 CSV 里的实际数据范围，防止越界（可选）
     final_total_slots = max(final_total_slots, csv_max_slots)
@@ -79,8 +80,8 @@ def load_outer_frames(csv_path: Path, override_total: Optional[int] = None) -> T
         frame = OuterFrame(
             t=uf.sim_time,
             upper=upper_count,
-            lower=lower_count,  # <--- 传入计算后的值，不再是 0
-            total=final_total_slots,  # <--- 传入对齐后的总数
+            lower=lower_count,
+            total=final_total_slots,
             stall=False,
             items_head=items_list
         )
@@ -124,22 +125,183 @@ def load_conveyor_frames(
         cells = [ConveyorCellStateCls(False, None) for _ in range(n_slots)]
 
         for slot_id, state in uf.by_id.items():
-            # 注意：ConveyorCellStateCls 构造函数是 (occupied, group_id)
             # state.position 是槽位索引
             idx = state.position
             if 0 <= idx < n_slots:
-                # state.ball_id 就是解析出的 parent_roll
                 cells[idx] = ConveyorCellStateCls(state.occupied, state.ball_id)
 
         conv_frames.append(ConveyorFrame(uf.sim_time, cells))
         times.append(uf.sim_time)
 
-    # 排序
-    # uni_frames 已经是按时间排序的，这里无需再排
     return df_raw, conv_frames, times, n_slots
 
 
 def pick_conveyor_frame(frames: List[ConveyorFrame], times: List[float], t: float) -> Optional[ConveyorFrame]:
+    if not frames or not times:
+        return None
+    i = bisect.bisect_right(times, t) - 1
+    i = max(0, min(i, len(frames) - 1))
+    return frames[i]
+
+
+# ==========================================
+# Folder Machine (折叠机) [已更新适配新格式]
+# ==========================================
+@dataclass
+class FolderMachineFrame:
+    sim_time: float
+    running: bool
+    is_working: bool
+    downstream_id: str
+    downstream_can_put: bool
+    made_count: int
+    last_ball_id: Optional[str] = None  # <--- payload 解析出的球id
+    blocked_reason: str = ""  # downstream_full 等
+
+
+def _to_bool(v: Any) -> bool:
+    return str(v).strip().lower() in ("1", "true", "yes", "t", "y")
+
+
+def load_folder_machine_frames(csv_path: Path) -> Tuple[pd.DataFrame, List[FolderMachineFrame], List[float]]:
+    """
+    折叠机 CSV 解析器（智能适配版）：
+    模式 A (状态型): 包含 running, is_working, downstream_can_put 等列。
+    模式 B (事件型): 包含 item_id, payload (你的新格式)。
+    """
+    if not csv_path or not csv_path.exists():
+        return pd.DataFrame(), [], []
+
+    try:
+        # 尝试读取 CSV，自动处理分隔符
+        df_raw = pd.read_csv(csv_path, sep=None, engine='python')
+    except Exception:
+        return pd.DataFrame(), [], []
+
+    if df_raw.empty:
+        return df_raw, [], []
+
+    # 1. 标准化列名 (去除空格，转小写兼容)
+    df_raw.columns = [str(c).strip() for c in df_raw.columns]
+
+    # 模糊匹配 sim_time
+    if "sim_time" not in df_raw.columns:
+        for c in df_raw.columns:
+            if "time" in c.lower():
+                df_raw.rename(columns={c: "sim_time"}, inplace=True)
+                break
+
+    if "sim_time" not in df_raw.columns:
+        return df_raw, [], []
+
+    df_raw["sim_time"] = pd.to_numeric(df_raw["sim_time"], errors="coerce").fillna(0.0)
+    df_raw.sort_values("sim_time", inplace=True)
+
+    frames: List[FolderMachineFrame] = []
+    times: List[float] = []
+
+    # ==========================================
+    # 自动判断数据模式
+    # ==========================================
+    cols = df_raw.columns.tolist()
+    has_payload = "payload" in cols
+    # 只要有任何一个状态字段，就认为是状态模式，否则认为是事件日志模式
+    has_status = any(c in cols for c in ["running", "is_working", "downstream_can_put"])
+
+    # 辅助解析 payload 字符串的函数
+    def extract_parent_roll(val):
+        """从 payload 字符串 (如 "{'parent_roll': 'xxx'}") 中提取 id"""
+        s = str(val).strip()
+        if not s or s.lower() == 'nan':
+            return None
+        # 方法1: 正则提取 (最快且容错高)
+        m = re.search(r"['\"]parent_roll['\"]\s*:\s*['\"]([^'\"]+)['\"]", s)
+        if m:
+            return m.group(1)
+        # 方法2: ast 解析 (如果正则失败)
+        try:
+            d = ast.literal_eval(s)
+            if isinstance(d, dict):
+                return d.get("parent_roll")
+        except:
+            pass
+        return None
+
+    # ==========================================
+    # 开始遍历生成帧
+    # ==========================================
+    for _, r in df_raw.iterrows():
+        t = float(r["sim_time"])
+
+        # --- 默认值 ---
+        is_running = True  # 默认为 True
+        is_working = True  # 默认为 True
+        can_put = True  # 默认为 True
+        blk_reason = ""
+        made_cnt = 0
+        final_ball_id = None
+
+        # --- 分支逻辑 ---
+        if has_status:
+            # [模式 A] 状态型 CSV
+            is_running = _to_bool(r.get("running", False))
+            is_working = _to_bool(r.get("is_working", False))
+            can_put = _to_bool(r.get("downstream_can_put", True))
+            blk_reason = str(r.get("blocked_reason", "") or "")
+            made_cnt = int(pd.to_numeric(r.get("made_count", 0), errors="coerce") or 0)
+
+            # 尝试从 payload 拿球ID
+            if has_payload:
+                final_ball_id = extract_parent_roll(r.get("payload"))
+
+            # 如果 payload 没有，看 item_id
+            if not final_ball_id and "item_id" in cols:
+                raw = str(r.get("item_id", "")).strip()
+                if raw and raw.lower() != "nan":
+                    final_ball_id = raw
+
+        else:
+            # [模式 B] 事件型 CSV (sim_time, item_id, payload)
+            # 既然有这一行记录，说明机器在这个时间点产出了东西 -> 视为正在工作
+            is_running = True
+            is_working = True
+
+            # 优先从 payload 提取 parent_roll
+            if has_payload:
+                final_ball_id = extract_parent_roll(r.get("payload"))
+
+            # 如果 payload 里没解析出来，就用 item_id 列兜底
+            if not final_ball_id and "item_id" in cols:
+                raw_id = str(r.get("item_id", "")).strip()
+                if raw_id and raw_id.lower() != "nan":
+                    final_ball_id = raw_id
+
+            # 兼容：如果都没有，尝试 made_count
+            if not final_ball_id and "made_count" in cols:
+                mc = r.get("made_count")
+                if pd.notna(mc):
+                    final_ball_id = f"made_{int(mc)}"
+
+        # 构造帧对象
+        frame = FolderMachineFrame(
+            sim_time=t,
+            running=is_running,
+            is_working=is_working,
+            downstream_id=str(r.get("target", "") or ""),  # 兼容 target 列
+            downstream_can_put=can_put,
+            made_count=made_cnt,
+            last_ball_id=final_ball_id,
+            blocked_reason=blk_reason,
+        )
+
+        frames.append(frame)
+        times.append(t)
+
+    return df_raw, frames, times
+
+
+def pick_folder_machine_frame(frames: List[FolderMachineFrame], times: List[float], t: float) -> Optional[
+    FolderMachineFrame]:
     if not frames or not times:
         return None
     i = bisect.bisect_right(times, t) - 1
@@ -288,11 +450,18 @@ class SimulationWorker(QtCore.QThread):
                 self.log_signal.emit(f"🚀 开始运行场景: {self.scenario_name} (时长: {self.duration}s)")
                 scenario = load_scenario(self.scenario_name)
                 get_logger(filename=self.scenario_name)
+
+                manager_cfg_override = SimManagerConfig(
+                    run_id='r001',
+                )
                 manager = SimManager(
                     scenario_cfg=scenario,
+                    manager_cfg_override=manager_cfg_override
                 )
+
                 manager.run()
                 self.log_signal.emit("仿真完成，正在保存数据到 output/ ...")
+                print()
                 save_path = manager.save_info()
                 print("records saved:", save_path)
                 self.log_signal.emit(f.getvalue())

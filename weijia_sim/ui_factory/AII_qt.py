@@ -1,6 +1,6 @@
-# ==============
-# AII_qt.py
-# ==============
+# ======================
+# AII_qt.py (V3.0 Final - Full Visual Upgrade)
+# ======================
 from __future__ import annotations
 import math
 import bisect
@@ -8,7 +8,8 @@ import traceback
 import sys
 import json
 import ast
-import hashlib  # <--- [新增] 用于生成唯一颜色
+import re
+import hashlib
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Any, Set
 from pathlib import Path
@@ -27,7 +28,7 @@ class SlotState:
     slot_id: int
     position: int
     occupied: bool
-    ball_id: Optional[str] = None
+    ball_id: Optional[Any] = None
 
 
 @dataclass
@@ -38,13 +39,27 @@ class Frame:
 
 
 @dataclass
+class FolderFrame:
+    """Folder machine (折叠机) state at a time."""
+    sim_time: float
+    working: bool
+    # ball_id can be str or list/tuple of ids (batch-like); use _first_ball_id(...) for coloring
+    ball_id: Optional[Any] = None
+    # 兼容 chain_app_components 的字段
+    is_working: bool = False
+    last_ball_id: Optional[str] = None
+
+
+@dataclass
 class ConveyorCellState:
     occupied: bool
     group_id: Optional[str]  # 这里的 group_id 存储的是 ball_id
 
 
 def smoothstep(u: float) -> float:
-    return u * u * (3 - 2 * u)
+    # 限制范围，防止越界
+    u = max(0.0, min(1.0, u))
+    return u * u * (3.0 - 2.0 * u)
 
 
 def shortest_step_delta(p0: int, p1: int, n: int) -> int:
@@ -59,62 +74,96 @@ def _short_item_text(s: str) -> str:
     return tail[-3:]
 
 
-def _parse_ball_id_from_payload(payload_str: Any) -> Optional[str]:
+def _first_ball_id(ball_id: Any) -> Optional[str]:
+    """Return a stable single id for coloring when ball_id may be a list/tuple."""
+    if ball_id is None:
+        return None
+    if isinstance(ball_id, (list, tuple)):
+        for x in ball_id:
+            if x:
+                return str(x)
+        return None
+    s = str(ball_id)
+    return s if s else None
+
+
+def _parse_ball_ids_from_payload(payload_str: Any) -> List[str]:
     """
-    解析 payload 字符串，提取 parent_roll
-    格式示例: "{'parent_roll': 'B123', ...}" -> 'B123'
+    从 payload 中提取一个或多个 parent_roll。
     """
     if pd.isna(payload_str) or payload_str == "":
-        return None
+        return []
+
+    # Case 1: dict / object 结构（内存直接传递）
+    if isinstance(payload_str, dict):
+        if payload_str.get("is_batch") and isinstance(payload_str.get("items"), list):
+            out: List[str] = []
+            for it in payload_str.get("items", []):
+                try:
+                    if isinstance(it, dict):
+                        pr = (it.get("payload") or {}).get("parent_roll")
+                    else:
+                        pr = getattr(getattr(it, "payload", None), "get", lambda _k, _d=None: None)("parent_roll", None) \
+                            if getattr(it, "payload", None) is not None else None
+                        if pr is None and hasattr(it, "payload") and isinstance(it.payload, dict):
+                            pr = it.payload.get("parent_roll")
+                    if pr:
+                        out.append(str(pr))
+                except Exception:
+                    continue
+            return out
+
+        pr = payload_str.get("parent_roll")
+        return [str(pr)] if pr else []
+
+    # Case 2: 字符串（CSV payload）
+    s = str(payload_str).strip()
+    if not s or s.lower() == "nan":
+        return []
+
+    # 先用正则：一次抓取全部 parent_roll
+    ids = re.findall(r"['\"]parent_roll['\"]\s*:\s*['\"]([^'\"]+)['\"]", s)
+    if ids:
+        return [str(x) for x in ids if x]
+
+    # Case 3: 兜底 AST
     try:
-        # 如果已经是字典直接取
-        if isinstance(payload_str, dict):
-            return str(payload_str.get("parent_roll", ""))
-
-        # 如果是字符串则解析
-        s = str(payload_str).strip()
-        if not s or s.lower() == "nan":
-            return None
-
         d = ast.literal_eval(s)
         if isinstance(d, dict):
-            val = d.get("parent_roll")
-            if val:
-                return str(val)
+            if d.get("is_batch") and isinstance(d.get("items"), list):
+                out: List[str] = []
+                for it in d.get("items", []):
+                    if isinstance(it, dict):
+                        pr = (it.get("payload") or {}).get("parent_roll")
+                        if pr:
+                            out.append(str(pr))
+                return out
+            pr = d.get("parent_roll")
+            return [str(pr)] if pr else []
     except Exception:
         pass
-    return None
+
+    return []
 
 
-# --- [新增] 根据 ID 生成唯一颜色 ---
 def get_item_color(item_id: str) -> QColor:
     """
-    根据字符串 ID 生成固定的高饱和度颜色。
-    相同的 ID 永远返回相同的颜色。
+    根据字符串 ID 生成固定的高饱和度颜色 (Demo 风格)。
     """
     if not item_id:
-        return QColor("#757575")  # 默认灰色
+        return QColor("#757575")
 
-    # 使用 MD5 哈希保证唯一性和一致性
     hash_obj = hashlib.md5(str(item_id).encode('utf-8'))
     hash_int = int(hash_obj.hexdigest(), 16)
-
-    # 提取 Hue (0-359)
     hue = hash_int % 360
-
-    # 固定 Saturation 和 Value 保证颜色鲜艳且明亮
-    # Saturation: 150-230, Value: 200-240
     sat = 180 + (hash_int % 50)
     val = 210 + (hash_int % 30)
-
     return QColor.fromHsv(hue, sat, val)
 
 
 def load_frames_unified(csv_path: Path) -> List[Frame]:
     """
     统一解析 CSV (支持 Outer, Inner, Conveyor 所有设备)
-    必须列：sim_time, slot_id, position, occupied
-    可选列：payload (解析 parent_roll)
     """
     if not csv_path.exists():
         return []
@@ -122,22 +171,18 @@ def load_frames_unified(csv_path: Path) -> List[Frame]:
     try:
         df = pd.read_csv(csv_path)
 
-        # 兼容性检查：如果是旧格式可能没有 slot_id，尝试构造
         if "slot_id" not in df.columns and "position" in df.columns:
             df["slot_id"] = df["position"]
 
         required = {"sim_time", "slot_id", "position", "occupied"}
         if not required.issubset(df.columns):
-            # 尝试模糊匹配列名
             for col in df.columns:
                 if "time" in col.lower(): df.rename(columns={col: "sim_time"}, inplace=True)
                 if "occ" in col.lower(): df.rename(columns={col: "occupied"}, inplace=True)
                 if "pos" in col.lower(): df.rename(columns={col: "position"}, inplace=True)
                 if "slot" in col.lower(): df.rename(columns={col: "slot_id"}, inplace=True)
 
-            # 再次检查
             if not required.issubset(df.columns):
-                # print(f"[AII_qt] CSV 缺少必要列: {required - set(df.columns)} in {csv_path.name}")
                 return []
 
         df["sim_time"] = pd.to_numeric(df["sim_time"], errors="coerce").fillna(0.0)
@@ -148,12 +193,10 @@ def load_frames_unified(csv_path: Path) -> List[Frame]:
             return str(v).strip().lower() in ("1", "true", "yes", "t", "y")
 
         df["occupied"] = df["occupied"].apply(to_bool)
-
         if "payload" not in df.columns:
             df["payload"] = ""
 
         frames = []
-        # 计算最大 slot_id 以确定设备容量
         n_slots = int(df["slot_id"].max()) + 1 if not df.empty else 10
         n_slots = max(1, n_slots)
 
@@ -163,9 +206,15 @@ def load_frames_unified(csv_path: Path) -> List[Frame]:
                 sid = int(r["slot_id"])
                 occ = bool(r["occupied"])
 
-                ball_id = None
+                ball_id: Any = None
                 if occ:
-                    ball_id = _parse_ball_id_from_payload(r["payload"])
+                    ids = _parse_ball_ids_from_payload(r["payload"])
+                    if len(ids) == 1:
+                        ball_id = ids[0]
+                    elif len(ids) > 1:
+                        ball_id = ids
+                    else:
+                        ball_id = None
 
                 by_id[sid] = SlotState(
                     slot_id=sid,
@@ -173,15 +222,7 @@ def load_frames_unified(csv_path: Path) -> List[Frame]:
                     occupied=occ,
                     ball_id=ball_id,
                 )
-
-            # 补全缺失的 slot
-            frames.append(
-                Frame(
-                    sim_time=float(t),
-                    by_id=by_id,
-                    n_slots=n_slots,
-                )
-            )
+            frames.append(Frame(sim_time=float(t), by_id=by_id, n_slots=n_slots))
 
         frames.sort(key=lambda f: f.sim_time)
         return frames
@@ -192,8 +233,95 @@ def load_frames_unified(csv_path: Path) -> List[Frame]:
         return []
 
 
-# 兼容旧代码调用
-load_frames_long = load_frames_unified
+def load_folder_frames(csv_path: Path) -> List[FolderFrame]:
+    """
+    [完整版] Folder CSV 解析器
+    支持：
+    1. 状态快照模式 (含有 running/working 列)
+    2. 事件日志模式 (含有 item_id/payload 列，你的新格式)
+    """
+    if not csv_path.exists():
+        return []
+
+    try:
+        # 自动识别分隔符
+        df = pd.read_csv(csv_path, sep=None, engine='python')
+
+        # 标准化列名
+        df.columns = [str(c).strip() for c in df.columns]
+
+        # 模糊匹配 sim_time
+        if "sim_time" not in df.columns:
+            for c in df.columns:
+                if "time" in c.lower():
+                    df.rename(columns={c: "sim_time"}, inplace=True)
+                    break
+
+        if "sim_time" not in df.columns:
+            return []
+
+        df["sim_time"] = pd.to_numeric(df["sim_time"], errors="coerce").fillna(0.0)
+        df.sort_values(by="sim_time", inplace=True)
+
+        frames: List[FolderFrame] = []
+
+        # 判断模式
+        cols = df.columns.tolist()
+        has_status_col = any(x in cols for x in ["running", "is_working", "working"])
+
+        for _, r in df.iterrows():
+            t = float(r["sim_time"])
+
+            # --- 1. 解析 Working 状态 ---
+            if has_status_col:
+                # 状态模式：依赖列的值
+                run = str(r.get("running", "True")).lower() in ("true", "1", "yes", "t")
+                work = str(r.get("is_working", run)).lower() in ("true", "1", "yes", "t")
+                brk = str(r.get("in_break", "False")).lower() in ("true", "1", "yes", "t")
+                is_active = run and (not brk) and work
+            else:
+                # 事件模式：只要有日志记录，就视为机器在产出(工作)
+                is_active = True
+
+            # --- 2. 解析 Ball ID (payload) ---
+            ball_id = None
+            payload_raw = str(r.get("payload", "")).strip()
+
+            # 优先从 payload 提取 parent_roll
+            if payload_raw and payload_raw.lower() != "nan":
+                # 方法A: 正则提取 (针对 {'parent_roll': 'xxx'} 格式)
+                m = re.search(r"['\"]parent_roll['\"]\s*:\s*['\"]([^'\"]+)['\"]", payload_raw)
+                if m:
+                    ball_id = m.group(1)
+                else:
+                    # 方法B: AST 解析兜底
+                    try:
+                        d = ast.literal_eval(payload_raw)
+                        if isinstance(d, dict):
+                            ball_id = d.get("parent_roll")
+                    except:
+                        pass
+
+            # 如果 payload 没拿到，尝试用 item_id
+            if not ball_id and "item_id" in cols:
+                val = str(r.get("item_id", "")).strip()
+                if val and val.lower() != "nan":
+                    ball_id = val
+
+            # 如果还没拿到，尝试用 made_count
+            if not ball_id and "made_count" in cols:
+                mc = r.get("made_count")
+                if pd.notna(mc):
+                    ball_id = f"made_{int(mc)}"
+
+            frames.append(FolderFrame(sim_time=t, working=is_active, ball_id=ball_id))
+
+        return frames
+
+    except Exception as e:
+        print(f"Error parsing folder CSV {csv_path}: {e}")
+        traceback.print_exc()
+        return []
 
 
 # =========================
@@ -205,13 +333,15 @@ class BaseDeviceWidget(QWidget):
         self.dev_id = dev_id
 
     def paint_id(self, p: QPainter):
-        p.setPen(Qt.GlobalColor.black)
+        # 统一 ID 绘制风格
+        p.setPen(QColor("#37474F"))
         font = p.font()
         font.setBold(True)
-        font.setPointSize(8)
+        font.setPointSize(9)
         p.setFont(font)
+        # 画在左上角
         p.drawText(
-            self.rect().adjusted(2, 2, -2, -2),
+            self.rect().adjusted(6, 4, -4, -4),
             Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
             str(self.dev_id),
         )
@@ -223,6 +353,207 @@ class BaseDeviceWidget(QWidget):
         return QPointF(float(self.width()), float(self.height() / 2))
 
 
+# =========================================================================
+# [核心修改] FolderMachineWidget
+# 集成了 Demo 中的视觉风格和基于时间窗口的轨迹回溯动画
+# =========================================================================
+class FolderMachineWidget(BaseDeviceWidget):
+    """折叠机（Folder Machine）
+    - 视觉：Demo 风格（节拍器 + 箭头喷嘴 + 干净背景）。
+    - 动画：基于时间轴回溯。根据当前时间 t，查找过去 1.6秒 内的所有产出记录，
+      计算它们的飞行位置，从而形成连续的下落和飞出动画。
+    """
+
+    def __init__(self, dev_id: str, parent=None):
+        super().__init__(dev_id, parent)
+        self.frames: List[FolderFrame] = []
+        self.times: List[float] = []
+
+        self._t: float = 0.0
+        self.working: bool = False
+
+        # 动画参数
+        self._ball_life = 1.6  # 小球在屏幕上的存活时间(秒)
+
+        # 设置一个稍微大一点的尺寸以容纳动画
+        self.setFixedSize(220, 160)
+
+    def set_frames(self, frames: List[FolderFrame]):
+        self.frames = frames or []
+        # 提取时间轴，方便二分查找
+        self.times = [f.sim_time for f in self.frames]
+        self.update()
+
+    def set_time(self, t: float):
+        self._t = float(t)
+
+        # 更新 working 状态用于驱动节拍器旋转
+        if self.times:
+            idx = bisect.bisect_right(self.times, t)
+            idx = max(0, min(idx - 1, len(self.times) - 1))
+            f = self.frames[idx]
+
+            # 兼容各种字段名
+            w_val = getattr(f, "working", None)
+            if w_val is None:
+                w_val = getattr(f, "is_working", False)
+            self.working = bool(w_val)
+
+        self.update()
+
+    def get_entry_point(self) -> QPointF:
+        return QPointF(0.0, float(self.height() / 2))
+
+    def get_exit_point(self) -> QPointF:
+        # 出料口大致在右下侧
+        return QPointF(float(self.width()), float(self.height() - 40))
+
+    def paintEvent(self, _):
+        try:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+            W, H = self.width(), self.height()
+
+            # 绘制设备ID
+            self.paint_id(p)
+
+            # 2. 布局定位
+            # 节拍器中心
+            cx = 50
+            cy = 50
+            dial_r = 24.0
+
+            # 喷嘴位置 (相对节拍器向右)
+            nozzle_gap = 35
+            nozzle_x = cx + dial_r + nozzle_gap
+            nozzle_y = cy - 10
+
+            # 3. 绘制节拍器 (Metronome Dial)
+            p.setPen(QPen(QColor("#94A3B8"), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QPointF(cx, cy), dial_r, dial_r)
+
+            # 内部弧线
+            arc_rect = QRectF(cx - dial_r + 4, cy - dial_r + 4, (dial_r - 4) * 2, (dial_r - 4) * 2)
+            p.setPen(QPen(QColor("#334155"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+
+            # 旋转角度 (基于时间 t, 6.0 rad/s)
+            rot_angle = (self._t * 6.0) % (2 * math.pi) if self.working else 0.0
+            base_deg = -90 + math.degrees(rot_angle)
+
+            for k in range(3):
+                start = base_deg + k * 120
+                span = 55
+                p.drawArc(arc_rect, int(start * 16), int(span * 16))
+
+            # 中心蓝点
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#0EA5E9"))
+            p.drawEllipse(QPointF(cx, cy), 4, 4)
+
+            # 4. 绘制喷嘴 (Nozzle Arrow)
+            p.setPen(QPen(QColor("#64748B"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            # 喷管
+            p.drawLine(QPointF(nozzle_x - 30, nozzle_y), QPointF(nozzle_x + 10, nozzle_y))
+
+            # 箭头头
+            p.setBrush(QColor("#64748B"))
+            p.setPen(Qt.PenStyle.NoPen)
+            arrow = QPolygonF([
+                QPointF(nozzle_x + 10, nozzle_y),
+                QPointF(nozzle_x - 4, nozzle_y - 7),
+                QPointF(nozzle_x - 4, nozzle_y + 7),
+            ])
+            p.drawPolygon(arrow)
+
+            # 5. [关键] 绘制小球动画 (基于时间窗口回溯)
+            # 我们需要找到所有出生时间在 [self._t - 1.6, self._t] 之间的记录
+
+            if not self.times:
+                p.end()
+                return
+
+            # 轨迹关键点
+            mouth = QPointF(nozzle_x + 6, nozzle_y)  # 出生点
+            drop_to = QPointF(nozzle_x + 6, nozzle_y + 40)  # 下落点
+            fly_to = QPointF(nozzle_x + 90, nozzle_y + 40)  # 飞出点
+
+            # 画轨迹虚线提示
+            p.setPen(QPen(QColor(0, 0, 0, 20), 1, Qt.PenStyle.DashLine))
+            p.drawLine(mouth, drop_to)
+            p.drawLine(drop_to, fly_to)
+
+            # 查找当前时间点的索引
+            curr_idx = bisect.bisect_right(self.times, self._t) - 1
+
+            # 向前回溯，直到时间超出 lifespan
+            # 限制回溯步数防止极端情况卡顿 (比如一帧里有1000个球)
+            search_limit = 50
+
+            for i in range(curr_idx, max(-1, curr_idx - search_limit), -1):
+                born_t = self.times[i]
+                age = self._t - born_t
+
+                if age > self._ball_life:
+                    break  # 太老了，后面的肯定更老，不用找了
+
+                if age < 0:
+                    continue  # 未来发生的事，不画
+
+                # 获取这一帧的数据
+                f = self.frames[i]
+
+                # 获取球 ID (兼容性读取)
+                bid = _first_ball_id(getattr(f, "ball_id", None))
+                if not bid:
+                    bid = getattr(f, "last_ball_id", None)
+
+                # 如果这一帧其实是空转或者没有产出 ID，就不画球
+                if not bid:
+                    continue
+
+                # --- 计算位置 (复用 Demo 的数学逻辑) ---
+                alpha = 255
+                # 尾部淡出
+                if age > 1.20:
+                    u_fade = (age - 1.20) / max(1e-6, (self._ball_life - 1.20))
+                    alpha = int(255 * (1.0 - smoothstep(u_fade)))
+
+                if age <= 0.45:
+                    # 阶段1: 下落 (0 ~ 0.45s)
+                    u = smoothstep(age / 0.45)
+                    bx = mouth.x() + (drop_to.x() - mouth.x()) * u
+                    by = mouth.y() + (drop_to.y() - mouth.y()) * u
+                else:
+                    # 阶段2: 飞出 (0.45s ~ end)
+                    u = smoothstep((age - 0.45) / 0.75)
+                    bx = drop_to.x() + (fly_to.x() - drop_to.x()) * u
+                    by = drop_to.y() + (fly_to.y() - drop_to.y()) * u
+
+                # --- 绘制小球 ---
+                c = get_item_color(str(bid))
+                c.setAlpha(alpha)
+
+                p.setPen(QPen(QColor(20, 20, 20, max(40, alpha // 3)), 1))
+                p.setBrush(c)
+                r = 9.0
+                p.drawEllipse(QPointF(bx, by), r, r)
+
+                # 绘制文字
+                p.setPen(QColor(255, 255, 255, alpha))
+                p.setFont(QFont("Arial", 6, QFont.Weight.Bold))
+                p.drawText(
+                    QRectF(bx - r, by - r, 2 * r, 2 * r),
+                    Qt.AlignmentFlag.AlignCenter,
+                    _short_item_text(str(bid)),
+                )
+
+            p.end()
+        except Exception:
+            traceback.print_exc()
+
+
 class RackSlotsWidget(BaseDeviceWidget):
     def __init__(self, dev_id: str, total_slots: int = 10, parent=None):
         super().__init__(dev_id, parent)
@@ -230,11 +561,14 @@ class RackSlotsWidget(BaseDeviceWidget):
         self.upper_level = 0
         self.lower_level = 0
         self.is_stalled = False
-        self.upper_items_head: List[str] = []
+        self.upper_items_head: List[Any] = []
         self._last_drop_id: Optional[str] = None
         self._drop_ttl: float = 0.0
         self.upper_min: Optional[int] = None
         self.upper_cap: Optional[int] = None
+
+        self.upper_layers = 1
+        self.upper_row_gap = 14
 
         self.margin_x = 30
         self.margin_y = 20
@@ -247,7 +581,8 @@ class RackSlotsWidget(BaseDeviceWidget):
     def update_geometry_size(self):
         ball_area_w = self.total_slots * (2 * self.radius + self.gap)
         w = self.margin_x + self.text_width + ball_area_w + self.margin_x
-        h = self.margin_y * 2 + (2 * self.radius) * 2 + self.row_gap
+        upper_block_h = self.upper_layers * (2 * self.radius) + (self.upper_layers - 1) * self.upper_row_gap
+        h = self.margin_y * 2 + upper_block_h + self.row_gap + (2 * self.radius)
         self.setFixedSize(int(w), int(h))
 
     def get_exit_point(self) -> QPointF:
@@ -266,12 +601,19 @@ class RackSlotsWidget(BaseDeviceWidget):
             self.update_geometry_size()
             self.update()
 
+    def set_upper_layers(self, n: int):
+        n = max(1, int(n))
+        if n != getattr(self, "upper_layers", 1):
+            self.upper_layers = n
+            self.update_geometry_size()
+            self.update()
+
     def set_state(self, upper: int, lower: int):
         self.upper_level = int(upper)
         self.lower_level = int(lower)
         self.update()
 
-    def set_items_head(self, items: List[str]):
+    def set_items_head(self, items: List[Any]):
         self.upper_items_head = list(items) if items else []
         self.update()
 
@@ -301,15 +643,29 @@ class RackSlotsWidget(BaseDeviceWidget):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             self.paint_id(p)
 
-            y_up = self.margin_y + self.radius
-            y_low = y_up + 2 * self.radius + self.row_gap
+            y_up0 = self.margin_y + self.radius
+            y_low = y_up0 + (self.upper_layers - 1) * (2 * self.radius + self.upper_row_gap) + (
+                        2 * self.radius + self.row_gap)
 
-            self._draw_lane(p, y_up, "Upper", self.upper_level, self.upper_items_head)
+            per_layer = max(0, min(self.total_slots, int(self.upper_level)))
+            base_items = self.upper_items_head[:per_layer] if self.upper_items_head else []
+
+            for li in range(self.upper_layers):
+                layer_items: List[Optional[str]] = []
+                for x in base_items:
+                    if isinstance(x, (list, tuple)):
+                        layer_items.append(str(x[li]) if li < len(x) and x[li] else None)
+                    else:
+                        layer_items.append(str(x) if x else None)
+
+                y_up = y_up0 + li * (2 * self.radius + self.upper_row_gap)
+                label = f"Upper{li + 1}" if self.upper_layers > 1 else "Upper"
+                self._draw_lane(p, y_up, label, per_layer, layer_items)
+
             self._draw_lane(p, y_low, "Lower", self.lower_level, None)
-            self._draw_traffic_light(p, y_up, y_low)
+            self._draw_traffic_light(p, y_up0, y_low)
 
             if self._drop_ttl > 0 and self._last_drop_id:
-                # 掉落动画的颜色也匹配 ID
                 p.setPen(get_item_color(self._last_drop_id))
                 p.setFont(QFont("Arial", 8, QFont.Weight.Bold))
                 txt = f"DROP: {_short_item_text(self._last_drop_id)}"
@@ -341,7 +697,7 @@ class RackSlotsWidget(BaseDeviceWidget):
             text,
         )
 
-    def _draw_lane(self, p: QPainter, y: float, label: str, count: int, items_head: Optional[List[str]]):
+    def _draw_lane(self, p: QPainter, y: float, label: str, count: int, items_head: Optional[List[Any]]):
         p.setPen(Qt.GlobalColor.black)
         p.setFont(QFont("Arial", 8))
         p.drawText(
@@ -387,14 +743,14 @@ class RackSlotsWidget(BaseDeviceWidget):
         threshold = self.total_slots - int(count)
         filled_indices = [i for i in range(self.total_slots) if i >= threshold]
 
-        # 映射 ID 到槽位
         mapping: Dict[int, str] = {}
         if items_head and "Upper" in label and filled_indices:
-            # 假设 items_head[0] 是最右边（或者最容易掉落的）
             for j, idx in enumerate(reversed(filled_indices)):
                 if j >= len(items_head):
                     break
-                mapping[idx] = str(items_head[j])
+                val = items_head[j]
+                if val:
+                    mapping[idx] = str(val)
 
         for i in range(self.total_slots):
             is_filled = (i >= threshold)
@@ -402,13 +758,10 @@ class RackSlotsWidget(BaseDeviceWidget):
 
             if is_filled:
                 p.setPen(Qt.GlobalColor.black)
-
-                # --- [修改] 根据 ID 设置特定颜色 ---
                 if i in mapping:
                     ball_id = mapping[i]
                     p.setBrush(get_item_color(ball_id))
                 else:
-                    # 默认颜色 (下层或无ID)
                     p.setBrush(QColor("#2196F3") if "Lower" in label else QColor("#757575"))
             else:
                 p.setPen(Qt.PenStyle.DashLine)
@@ -416,7 +769,6 @@ class RackSlotsWidget(BaseDeviceWidget):
 
             p.drawEllipse(QPointF(cx, y), float(self.radius), float(self.radius))
 
-            # 显示文字 (ID 后缀)
             if is_filled and i in mapping:
                 p.setPen(Qt.GlobalColor.white)
                 p.setFont(QFont("Arial", 6, QFont.Weight.Bold))
@@ -516,8 +868,8 @@ class InnerRackWidget(BaseDeviceWidget):
                     pos_f = (p0 + uu * diff) % n
                     occ = st0.occupied
                     if occ and st0.ball_id:
-                        ball_id_str = st0.ball_id
-                        ball_text = st0.ball_id
+                        ball_id_str = _first_ball_id(st0.ball_id)
+                        ball_text = ball_id_str
                 else:
                     pos_f = float(i)
                     occ = False
@@ -528,7 +880,6 @@ class InnerRackWidget(BaseDeviceWidget):
 
                 p.setPen(Qt.PenStyle.NoPen)
 
-                # --- [修改] 内循环颜色 ---
                 if occ:
                     if ball_id_str:
                         p.setBrush(get_item_color(ball_id_str))
@@ -651,7 +1002,7 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
                 is_occupied = slot_data.occupied if slot_data else False
 
                 # 如果这一帧有数据，更新 cells
-                ball_id = slot_data.ball_id if (slot_data and slot_data.occupied) else None
+                ball_id = _first_ball_id(slot_data.ball_id) if (slot_data and slot_data.occupied) else None
 
                 if i < len(self._cells):
                     self._cells[i].occupied = is_occupied
@@ -729,7 +1080,18 @@ class PhysicalPanel(QWidget):
                     wid = cfg.get("id")
                     total = cfg.get("total_slots", 10)
                     w = RackSlotsWidget(wid, total, self)
-                    init_up = cfg.get("init_upper", 0)
+
+                    # storage_rack: params.batch_size => upper layers
+                    if rack_key == "storage_rack":
+                        params = cfg.get("params", {}) or {}
+                        bs = params.get("batch_size", cfg.get("batch_size", 1))
+                        try:
+                            bs = int(bs)
+                        except Exception:
+                            bs = 1
+                        w.set_upper_layers(max(1, bs))
+
+                    init_up = int(cfg.get("init_upper", 0))  # per-layer init fill (all layers same)
                     init_low = max(0, total - init_up)
                     w.set_state(init_up, init_low)
                     w.set_limits(cfg.get("upper_min"), cfg.get("upper_cap"))
@@ -750,6 +1112,14 @@ class PhysicalPanel(QWidget):
                 self.devices[wid] = w
                 if self.inner_widget is None:
                     self.inner_widget = w
+
+            # folder_machine (折叠机)
+            for cfg in (config.get("folder_machine", []) or []) + (config.get("folder_machines", []) or []):
+                wid = cfg.get("id")
+                if not wid:
+                    continue
+                w = FolderMachineWidget(wid, parent=self)
+                self.devices[wid] = w
 
             for cfg in config.get("conveyors", []):
                 wid = cfg.get("id")
@@ -786,25 +1156,53 @@ class PhysicalPanel(QWidget):
                 targets.append(link.get("to_id"))
         return targets
 
+    def _get_upstream(self, node_id: str) -> List[str]:
+        sources: List[str] = []
+        for link in self.links:
+            if link.get("to_id") == node_id:
+                sources.append(link.get("from_id"))
+        return sources
+
     def perform_auto_layout(self):
         placed_ids = set()
         x_start = 5
         y_top = 5
 
+        # If there are folder_machines feeding into outer_1, place them above outer_1 first.
+        outer_y = y_top
         if self.outer_widget:
-            self.outer_widget.move(x_start, y_top)
+            upstream = []
+            for uid in self._get_upstream(self.outer_widget.dev_id):
+                w_u = self.devices.get(uid)
+                if w_u and isinstance(w_u, FolderMachineWidget):
+                    upstream.append(uid)
+
+            if upstream:
+                print(">>> 正在执行折叠机排版逻辑 <<<")
+                cur_y = y_top
+                for uid in upstream:
+                    w_f = self.devices.get(uid)
+                    w_f.move(int(x_start), int(cur_y))
+                    w_f.show()
+                    placed_ids.add(uid)
+                    cur_y += w_f.height()- 80
+                outer_y = int(cur_y)
+
+            self.outer_widget.move(int(x_start), int(outer_y))
             self.outer_widget.show()
             placed_ids.add(self.outer_widget.dev_id)
-            inner_x = x_start + self.outer_widget.width() + 5
+            inner_x = x_start + self.outer_widget.width()-10
+            print(1)
         else:
             inner_x = x_start
+        print(inner_x)
 
         inner_center_x = 0
         inner_bottom = 0
         inner_right_edge = 0
 
         if self.inner_widget:
-            self.inner_widget.move(int(inner_x), int(y_top))
+            self.inner_widget.move(int(inner_x), int(outer_y))
             self.inner_widget.show()
             placed_ids.add(self.inner_widget.dev_id)
             inner_rect = self.inner_widget.geometry()
@@ -840,7 +1238,7 @@ class PhysicalPanel(QWidget):
 
                 for i, chain in enumerate(chains):
                     current_x = group_start_x + i * (50 + chain_spacing_x)
-                    current_y = inner_bottom + 40
+                    current_y = inner_bottom + 15
                     for cid in chain:
                         w_dev = self.devices.get(cid)
                         if w_dev:
@@ -851,7 +1249,7 @@ class PhysicalPanel(QWidget):
                             placed_ids.add(cid)
                             current_y += w_dev.height() + 10
 
-        outer2_x = inner_right_edge + 20
+        outer2_x = inner_right_edge + 0
         outer2_y = y_top
         if self.outer2_widget:
             self.outer2_widget.move(int(outer2_x), int(outer2_y))
@@ -937,15 +1335,16 @@ class PhysicalPanel(QWidget):
         except Exception:
             pass
 
-    def draw_connection(self, p: QPainter, start: QPointF, end: QPointF):
-        p.drawLine(start, end)
-        dx, dy = end.x() - start.x(), end.y() - start.y()
-        if abs(dx) < 1 and abs(dy) < 1: return
-        angle = math.atan2(dy, dx)
-        arrow_size = 5
-        p1 = end - QPointF(math.cos(angle + math.pi / 6) * arrow_size, math.sin(angle + math.pi / 6) * arrow_size)
-        p2 = end - QPointF(math.cos(angle - math.pi / 6) * arrow_size, math.sin(angle - math.pi / 6) * arrow_size)
-        old_brush = p.brush()
-        p.setBrush(QColor("#FF5722"))
-        p.drawPolygon(QPolygonF([end, p1, p2]))
-        p.setBrush(old_brush)
+    # def draw_connection(self, p: QPainter, start: QPointF, end: QPointF):
+    #     p.drawLine(start, end)
+    #     dx, dy = end.x() - start.x(), end.y() - start.y()
+    #     if abs(dx) < 1 and abs(dy) < 1: return
+    #     angle = math.atan2(dy, dx)
+    #     arrow_size = 5
+    #     p1 = end - QPointF(math.cos(angle + math.pi / 6) * arrow_size, math.sin(angle + math.pi / 6) * arrow_size)
+    #     p2 = end - QPointF(math.cos(angle - math.pi / 6) * arrow_size, math.sin(angle - math.pi / 6) * arrow_size)
+    #     old_brush = p.brush()
+    #     p.setBrush(QColor("#FF5722"))
+    #     p.drawPolygon(QPolygonF([end, p1, p2]))
+    #     p.setBrush(old_brush)
+
