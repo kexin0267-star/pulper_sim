@@ -19,6 +19,8 @@ class Conveyor(PutGetDevice):
         super().__init__(env=env, id=cfg.id, break_gate=BreakGate(getattr(cfg, "break_windows", []) or []))
         self.n = cfg.n_slots
         self.interval = cfg.interval
+
+
         self.pickup_pos = 0
         self.discharge_pos = self.n - 1
         self.upstreams: Dict[str, PutGetDevice] = {}  # Multiple upstreams (using dict)
@@ -56,6 +58,8 @@ class Conveyor(PutGetDevice):
 
         self.interval_change_records: list[dict] = []
 
+        self.record_interval(self.interval)
+
     def setup(self):
         self.env.process(self._run())
 
@@ -74,19 +78,22 @@ class Conveyor(PutGetDevice):
 
         return occ / self.n
 
-    def set_interval(self, interval):
-        if not self.allow_change_interval:
-            return
-        old = self.interval
-        self.interval = interval
 
+    def record_interval(self, interval: float):
         rec = {
             "time": float(self.env.now),
             "id": self.id,
-            "old_interval": old,
-            "new_interval": self.interval
+            "interval": interval
         }
         self.interval_change_records.append(rec)
+
+
+    def set_interval(self, interval):
+        if not self.allow_change_interval:
+            return
+        self.interval = interval
+
+        self.record_interval(interval)
 
     def set_end_device(self, device: EndDevice,  port: str):
         if port != "drop":

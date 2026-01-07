@@ -38,6 +38,8 @@ class RotatingRack(PutGetDevice):
 
         self.interval_change_records: list[dict] = []
 
+        self.record_interval(self.interval)
+
     def setup(self):
         self.env.process(self._rotate_slots())
 
@@ -151,6 +153,14 @@ class RotatingRack(PutGetDevice):
                 continue
             self._try_drop_roll_to_conveyor(s, link)
 
+    def record_interval(self, interval: float):
+        rec = {
+            "time": float(self.env.now),
+            "id": self.id,
+            "interval": interval
+        }
+        self.interval_change_records.append(rec)
+
     def set_interval(self, interval: float):
 
         if not self.allow_change_interval:
@@ -159,13 +169,7 @@ class RotatingRack(PutGetDevice):
         old = self.interval
         self.interval = interval
 
-        rec = {
-            "time": float(self.env.now),
-            "id": self.id,
-            "old_interval": old,
-            "new_interval": self.interval
-        }
-        self.interval_change_records.append(rec)
+        self.record_interval(interval)
 
     def _rotate_slots(self):
         while True:

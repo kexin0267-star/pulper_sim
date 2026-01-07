@@ -37,6 +37,8 @@ class FolderMachine:
 
         self.interval_change_records: list[dict] = []
 
+        self.record_interval(self.interval)
+
     def set_downstream(self, target_rack: OuterRack):
         self.downstream = target_rack
 
@@ -54,19 +56,20 @@ class FolderMachine:
     def is_working(self) -> bool:
         return self._running and self._gate.is_open(self.env.now)
 
-    def set_interval(self, interval):
-        if not self.allow_change_interval:
-            return
-        old = self.interval
-        self.interval = interval
-
+    def record_interval(self, interval: float):
         rec = {
             "time": float(self.env.now),
             "id": self.id,
-            "old_interval": old,
-            "new_interval": self.interval
+            "interval": interval
         }
         self.interval_change_records.append(rec)
+
+    def set_interval(self, interval):
+        if not self.allow_change_interval:
+            return
+
+        self.interval = interval
+        self.record_interval(interval)
 
     def stop(self) -> None:
         self._running = False
