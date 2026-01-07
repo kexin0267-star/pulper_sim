@@ -11,10 +11,12 @@
 ## 1. Run a simulation with the correct input files
 
 1. Populate the required JSON inputs under `IndusSim/input/`:
-   - `device_info.json` - defines all pulpers, tanks, links, and default links available in the plant.
-   - `scenario_config_<ScenarioName>.json` - lists which devices participate in the current simulation. The `<ScenarioName>` must match the `Scenario` enum selected in `IndusSim/run_sim.py`.
-2. Set the simulation start/end timestamps in `IndusSim/config/duration.json`. They must be valid ISO strings (for example "2025-01-01T00:00:00").
-3. Choose the scenario to run by editing `scenario = Scenario.<Name>` inside `IndusSim/run_sim.py`. Ensure there is a matching `scenario_config_<Name>.json` file.
+   - `device_info_demo.json` - defines all pulpers, tanks, links, and default links available in the plant.
+   - `scenario_config_<ScenarioName>.json` - lists which workflow  participate in the current simulation. The `<ScenarioName>` must match the `Scenario` enum selected in `IndusSim/run_sim.py`.
+2. Edit 'IndusSim/input/current_sim.json' to set:
+   - `scenario_name`: sim name.
+   - `scenario_file`: workflow file.
+   - 'device_info_file': device info file.
 4. From the repository root, start the simulation:
    ```bash
    python IndusSim/run_sim.py
@@ -24,15 +26,11 @@
 ## 2. Launch the Streamlit dashboard
 
 1. Make sure at least one simulation has been run so that `IndusSim/output/` contains a `tank_recorder_*.csv` file.
-2. From the repository root, launch Streamlit:
+2. From the repository root, launch QT:
    ```bash
-   python -m streamlit run IndusSim/ui_factory/main.py
+   python IndusSim/ui_factory/tank_animation_qt.py
    ```
-3. In the Streamlit sidebar, pick the tank recorder CSV you want to analyze. Use the dashboard tabs to view:
-   - Static tank-level trends.
-   - Either the autoplay or step-mode bar animation (selectable via the sidebar toggle).
-   - Raw recorder data with aggregate statistics.
-4. Optionally switch to the "Scenario Config & Run" page in the sidebar to edit scenario JSON and trigger simulations directly from the UI.
+3. In QT, select output file and device info file.
 
 ## Simulation assumptions
 

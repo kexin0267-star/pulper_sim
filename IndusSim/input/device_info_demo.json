@@ -1,0 +1,186 @@
+{
+  "pulpers": [
+    {"id": "CQSJ",  "capacity": 80, "power": 10, "process_time": 10},
+    {"id": "CDQSJ", "capacity": 80, "power": 10, "process_time": 10},
+    {"id": "DSSJ",  "capacity": 80, "power": 10, "process_time": 10}
+  ],
+  "tanks": [
+    {"id": "CQMQ1",   "position": "mo_qian", "capacity": 82,  "min_level": 0.0, "max_level": 1.0, "init_volume": 60},
+    {"id": "CQMQ2",   "position": "mo_qian", "capacity": 82,  "min_level": 0.0, "max_level": 1.0, "init_volume": 30},
+    {"id": "DQMQ",    "position": "mo_qian", "capacity": 82,  "min_level": 0.0, "max_level": 1.0, "init_volume": 20},
+    {"id": "SZSH",    "position": "mo_qian", "capacity": 82,  "min_level": 0.0, "max_level": 1.0, "init_volume": 60},
+
+    {"id": "1CQMJ",   "position": "mo_qian", "capacity": 500,  "min_level": 0.0, "max_level": 1.0, "init_volume": 300},
+    {"id": "2CQMJ",   "position": "mo_qian", "capacity": 500,  "min_level": 0.0, "max_level": 1.0, "init_volume": 50},
+    {"id": "3CQMJ",   "position": "mo_qian", "capacity": 500,  "min_level": 0.0, "max_level": 1.0, "init_volume": 60},
+    {"id": "GNMJ",    "position": "mo_qian", "capacity": 500,  "min_level": 0.0, "max_level": 1.0, "init_volume": 60},
+
+    {"id": "12CQMH",  "position": "mo_hou",  "capacity": 450,  "min_level": 0.0, "max_level": 0.8, "init_volume": 310},
+    {"id": "11CQMH",  "position": "mo_hou",  "capacity": 450,  "min_level": 0.0, "max_level": 0.8, "init_volume": 200},
+    {"id": "12DQMH",  "position": "mo_hou",  "capacity": 450,  "min_level": 0.0, "max_level": 0.8, "init_volume": 142},
+    {"id": "11DQMH",  "position": "mo_hou",  "capacity": 450,  "min_level": 0.0, "max_level": 0.8, "init_volume": 60},
+
+    {"id": "12HGHH",  "position": "zhi_ji",  "capacity": 450, "min_level": 0.0, "max_level": 1.0, "init_volume": 140},
+    {"id": "12QZHH",  "position": "zhi_ji",  "capacity": 450, "min_level": 0.0, "max_level": 1.0, "init_volume": 60},
+    {"id": "11HGHH",  "position": "zhi_ji",  "capacity": 450, "min_level": 0.0, "max_level": 1.0, "init_volume": 120},
+    {"id": "11QZHH",  "position": "zhi_ji",  "capacity": 450, "min_level": 0.0, "max_level": 1.0, "init_volume": 230}
+
+  ],
+
+  "links": [
+    {"id": "CQSJ_to_CQMQ1", "from": "CQSJ", "to": "CQMQ1", "flow_rate": 1.5, "flow_delay": 1.0},
+    {"id": "CQSJ_to_CQMQ2", "from": "CQSJ", "to": "CQMQ2", "flow_rate": 1.5, "flow_delay": 1.0},
+
+    {"id": "CDQSJ_to_CQMQ1", "from": "CDQSJ", "to": "CQMQ1", "flow_rate": 1.5, "flow_delay": 1.0},
+    {"id": "CDQSJ_to_DQMQ", "from": "CDQSJ", "to": "DQMQ", "flow_rate": 1.5, "flow_delay": 1.0},
+
+    {"id": "DSSJ_to_SZSH", "from": "DSSJ", "to": "SZSH", "flow_rate": 1.5, "flow_delay": 1.0},
+    {"id": "DSSJ_to_DQMQ", "from": "DSSJ", "to": "DQMQ", "flow_rate": 1.5, "flow_delay": 1.0},
+
+    {"id": "CQMQ1_to_1CQMJ", "from": "CQMQ1", "to": "1CQMJ", "flow_rate": 1, "flow_delay": 1.0},
+    {"id": "1CQMJ_to_2CQMJ", "from": "1CQMJ", "to": "2CQMJ", "flow_rate": 2.5, "flow_delay": 1.0},
+    {"id": "2CQMJ_to_12CQMH", "from": "2CQMJ", "to": "12CQMH", "flow_rate": 1.6, "flow_delay": 1.0},
+    {"id": "12CQMH_to_12HGHH", "from": "12CQMH", "to": "12HGHH", "flow_rate": 1.8, "flow_delay": 1.0},
+    {"id": "12CQMH_to_12QZHH", "from": "12CQMH", "to": "12QZHH", "flow_rate": 2.1, "flow_delay": 1.0},
+
+    {"id": "CQMQ2_to_3CQMJ", "from": "CQMQ2", "to": "3CQMJ", "flow_rate": 1, "flow_delay": 1.0},
+    {"id": "3CQMJ_to_11CQMH", "from": "3CQMJ", "to": "11CQMH", "flow_rate": 1, "flow_delay": 1.0},
+    {"id": "11CQMH_to_11HGHH", "from": "11CQMH", "to": "11HGHH", "flow_rate": 2, "flow_delay": 1.0},
+    {"id": "11CQMH_to_11QZHH", "from": "11CQMH", "to": "11QZHH", "flow_rate": 1, "flow_delay": 1.0},
+
+    {"id": "DQMQ_to_GNMJ", "from": "DQMQ", "to": "GNMJ", "flow_rate": 2, "flow_delay": 1.0},
+    {"id": "GNMJ_to_12DQMH", "from": "GNMJ", "to": "12DQMH", "flow_rate": 1.02, "flow_delay": 1.0},
+    {"id": "12DQMH_to_12HGHH", "from": "12DQMH", "to": "12HGHH", "flow_rate": 0.9, "flow_delay": 1.0},
+    {"id": "12DQMH_to_12QZHH", "from": "12DQMH", "to": "12QZHH", "flow_rate": 0.3, "flow_delay": 1.0},
+
+    {"id": "GNMJ_to_11DQMH", "from": "GNMJ", "to": "11DQMH", "flow_rate": 0.015, "flow_delay": 1.0},
+    {"id": "11DQMH_to_11HGHH", "from": "11DQMH", "to": "11HGHH", "flow_rate": 0.05, "flow_delay": 1.0},
+    {"id": "11DQMH_to_11QZHH", "from": "11DQMH", "to": "11QZHH", "flow_rate":0.05, "flow_delay": 1.0},
+
+    {"id": "SZSH_to_11HGHH", "from": "SZSH", "to": "11HGHH", "flow_rate": 0.05, "flow_delay": 1.0},
+    {"id": "SZSH_to_11QZHH", "from": "SZSH", "to": "11QZHH", "flow_rate": 0.05, "flow_delay": 1.0},
+    {"id": "SZSH_to_12HGHH", "from": "SZSH", "to": "12HGHH", "flow_rate": 0.05, "flow_delay": 1.0},
+    {"id": "SZSH_to_12QZHH", "from": "SZSH", "to": "12QZHH", "flow_rate": 0.05, "flow_delay": 1.0}
+  ],
+  "default_links": [
+   "CQMQ1_to_1CQMJ",
+    "1CQMJ_to_2CQMJ",
+    "2CQMJ_to_12CQMH",
+    "12CQMH_to_12HGHH",
+    "12CQMH_to_12QZHH",
+    "CQMQ2_to_3CQMJ",
+    "3CQMJ_to_11CQMH",
+    "11CQMH_to_11HGHH",
+    "11CQMH_to_11QZHH"
+  ],
+
+  "routing_presets": {
+    "CQSJ": {
+      "plan_cqmq1_12": [
+        "CQSJ_to_CQMQ1",
+        "CQMQ1_to_1CQMJ",
+        "1CQMJ_to_2CQMJ",
+        "2CQMJ_to_12CQMH",
+        "12CQMH_to_12HGHH",
+        "12CQMH_to_12QZHH"
+      ],
+      "plan_cqmq2_11": [
+        "CQSJ_to_CQMQ2",
+        "CQMQ2_to_3CQMJ",
+        "3CQMJ_to_11CQMH",
+        "11CQMH_to_11HGHH",
+        "11CQMH_to_11QZHH"
+      ],
+      "plan_both_11_12": [
+        "CQSJ_to_CQMQ1",
+        "CQMQ1_to_1CQMJ",
+        "1CQMJ_to_2CQMJ",
+        "2CQMJ_to_12CQMH",
+        "12CQMH_to_12HGHH",
+        "12CQMH_to_12QZHH",
+        "CQSJ_to_CQMQ2",
+        "CQMQ2_to_3CQMJ",
+        "3CQMJ_to_11CQMH",
+        "11CQMH_to_11HGHH",
+        "11CQMH_to_11QZHH"
+      ]
+    },
+    "CDQSJ": {
+      "plan_cqmq1_12": [
+        "CDQSJ_to_CQMQ1",
+        "CQMQ1_to_1CQMJ",
+        "1CQMJ_to_2CQMJ",
+        "2CQMJ_to_12CQMH",
+        "12CQMH_to_12HGHH",
+        "12CQMH_to_12QZHH"
+      ],
+      "plan_dqmq_12": [
+        "CDQSJ_to_DQMQ",
+        "DQMQ_to_GNMJ",
+        "GNMJ_to_12DQMH",
+        "12DQMH_to_12HGHH",
+        "12DQMH_to_12QZHH"
+      ],
+      "plan_dqmq_11": [
+        "CDQSJ_to_DQMQ",
+        "DQMQ_to_GNMJ",
+        "GNMJ_to_11DQMH",
+        "11DQMH_to_11HGHH",
+        "11DQMH_to_11QZHH"
+      ],
+      "plan_both_11_12": [
+        "CDQSJ_to_DQMQ",
+        "DQMQ_to_GNMJ",
+        "GNMJ_to_11DQMH",
+        "11DQMH_to_11HGHH",
+        "11DQMH_to_11QZHH",
+        "GNMJ_to_12DQMH",
+        "12DQMH_to_12HGHH",
+        "12DQMH_to_12QZHH"
+      ]
+    },
+    "DSSJ": {
+      "plan_szsh_11": [
+        "DSSJ_to_SZSH",
+        "SZSH_to_11HGHH",
+        "SZSH_to_11QZHH"
+      ],
+      "plan_szsh_12": [
+        "DSSJ_to_SZSH",
+        "SZSH_to_12HGHH",
+        "SZSH_to_12QZHH"
+      ],
+      "plan_szsh_11_12": [
+        "DSSJ_to_SZSH",
+        "SZSH_to_11HGHH",
+        "SZSH_to_11QZHH",
+        "SZSH_to_12HGHH",
+        "SZSH_to_12QZHH"
+      ],
+      "plan_dqmq_11": [
+        "DSSJ_to_DQMQ",
+        "DQMQ_to_GNMJ",
+        "GNMJ_to_11DQMH",
+        "11DQMH_to_11HGHH",
+        "11DQMH_to_11QZHH"
+      ],
+      "plan_dqmq_12": [
+        "DSSJ_to_DQMQ",
+        "DQMQ_to_GNMJ",
+        "GNMJ_to_12DQMH",
+        "12DQMH_to_12HGHH",
+        "12DQMH_to_12QZHH"
+      ],
+      "plan_dqsj_11_12": [
+        "DSSJ_to_DQMQ",
+        "DQMQ_to_GNMJ",
+        "GNMJ_to_11DQMH",
+        "11DQMH_to_11HGHH",
+        "11DQMH_to_11QZHH",
+        "GNMJ_to_12DQMH",
+        "12DQMH_to_12HGHH",
+        "12DQMH_to_12QZHH"
+      ]
+    }
+  }
+}

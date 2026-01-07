@@ -18,7 +18,7 @@ from .logger import log
 from IndusSim.common.paths import today_start
 
 class SimSetting:
-    def __init__(self, sim_start_time=None, sim_end_time=None, device_info_file='device_info.json'):
+    def __init__(self, sim_start_time=None, sim_end_time=None):
         """
         Initialize SimSetting with the simulation start time.
 
@@ -32,7 +32,6 @@ class SimSetting:
             default_end = self.sim_start_time.time_value + datetime.timedelta(days=1)
 
             self.sim_end_time = SimTime(sim_end_time)
-        self.device_info_path = os.path.join(PULP_BASE_DIR, 'input', device_info_file)
 
         self.registry: ScenarioDeviceRegistry = None
 
