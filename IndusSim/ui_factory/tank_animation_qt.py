@@ -973,7 +973,7 @@ class MainWindow(QMainWindow):
     def start_recording(self):
         # 输出目录：和脚本同级 / demo_frames_YYYYmmdd_HHMMSS
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.record_dir = Path.cwd() / f"demo_frames_{ts}"
+        self.record_dir = Path.cwd() / f"demo_frames"
         self.record_dir.mkdir(parents=True, exist_ok=True)
 
         self.recording = True
