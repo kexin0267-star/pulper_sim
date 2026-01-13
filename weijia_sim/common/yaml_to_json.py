@@ -373,7 +373,7 @@ def _main():
 
     ap.add_argument(
         "--name",
-        default="scenario_test",
+        default="scenario_cutting_package",
         help="scenario name under input/ (default: scenario_test)",
     )
 

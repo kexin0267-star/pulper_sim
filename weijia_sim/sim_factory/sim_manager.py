@@ -16,7 +16,7 @@ from weijia_sim.sim_factory.outer_rack import OuterRack
 from weijia_sim.sim_factory.folder_machine import FolderMachine
 from weijia_sim.sim_factory.sim_monitor import SimMonitor
 import weijia_sim.sim_factory.logger as logger
-
+from weijia_sim.sim_factory.end_device import PackageEnd
 from weijia_sim.sim_factory.logger import get_logger
 
 
@@ -161,6 +161,8 @@ class SimManager:
 
             if ed_cfg.type == "KnifeEnd":
                 ed = KnifeEnd(cfg=ed_cfg)
+            elif ed_cfg.type == 'PackageEnd':
+                ed = PackageEnd(cfg=ed_cfg)
             else:
                 raise ValueError(f"Unknown end_device type: {ed_cfg.type}")
             for hook_id in hook_ids:
@@ -183,7 +185,7 @@ class SimManager:
 
 
                 # ---- ASSERT: cutter conveyor slots == roll_length_slots ----
-                if isinstance(target, Conveyor):
+                if ed_cfg.type == "KnifeEnd" and isinstance(target, Conveyor):
                     if self.roll_length_slots is None:
                         raise ValueError(
                             "roll_length_slots must be defined in inner_rack params "
@@ -440,7 +442,7 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 'scenario_006'
+    file_name = 'scenario_cutting_package'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(

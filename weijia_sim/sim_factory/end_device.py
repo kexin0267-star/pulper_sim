@@ -91,3 +91,29 @@ class KnifeEnd(EndDevice):
         item.id = f"{item.id}_{self.action_str}"
         item.payload['cut_at'] = now
         return item
+
+
+
+class PackageEnd(EndDevice):
+    def __init__(self, cfg: EndDeviceConfig):
+        super().__init__(cfg=cfg)
+        self.action_str = cfg.params.get('action')
+        self.instances: Dict[str, Any] = {}  # 关联的设备实例
+
+    def add_instance(self, instance_id: str, instance: Any) -> None:
+        self.instances[instance_id] = instance
+
+    def on_arrival(self, item: Item, now: float):
+        """
+        If enabled:
+            modify item and return it.
+        If disabled:
+            return None → Conveyor MUST keep item in slot.
+        """
+        if not self.is_working(now):
+            return None
+
+        # 开机 → 正常切割
+        item.id = f"{item.id}_{self.action_str}"
+        item.payload['packed_at'] = now
+        return item
