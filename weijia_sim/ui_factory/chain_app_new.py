@@ -1,8 +1,9 @@
 # ======================
-# chain_app_new.py  V2.8 (Main) - Final Debug Version
+# chain_app_new.py  V2.9 (Main) - Rate Display Added
 # ======================
 # 基础配置与依赖层 + UI 组织层 + 播放渲染层（主文件）
 from __future__ import annotations
+import re
 import sys
 import glob
 import json
@@ -31,6 +32,7 @@ from chain_app_components import (
     SimulationWorker,
     JsonEditorPage,
     CsvEditorPage,
+    load_device_rate_data,
 )
 
 # =========================================================
@@ -59,15 +61,7 @@ except Exception:
 WEIJIA_BASE_DIR = Path(__file__).parent.parent.parent
 
 DEFAULT_CSV_DIR = WEIJIA_BASE_DIR / r"weijia_sim\output"
-if not DEFAULT_CSV_DIR.exists():
-    DEFAULT_CSV_DIR = Path.cwd() / "output"
-    if not DEFAULT_CSV_DIR.exists():
-        DEFAULT_CSV_DIR = Path.cwd()
-
 INPUT_DIR = WEIJIA_BASE_DIR / r"weijia_sim\input"
-if not INPUT_DIR.exists():
-    INPUT_DIR = Path.cwd() / "input"
-
 
 # =========================
 # 主窗口（UI 组织层 + 播放渲染层）
@@ -75,7 +69,7 @@ if not INPUT_DIR.exists():
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Unified Sim: Dynamic Control & Visualization (V2.8 - Full Debug Info)")
+        self.setWindowTitle("Unified Sim: Dynamic Control & Visualization (V2.9 - Rate Display)")
         self.resize(1500, 900)
 
         # 动态数据存储
@@ -95,6 +89,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.outer_data: Dict[str, Any] = {}
         self.outer_primary_id: Optional[str] = None
         self._prev_upper_map: Dict[str, int] = {}
+
+        # [新增] 速度数据映射: id -> {'times': [], 'intervals': [], 'widget': widget}
+        self.rate_data_map: Dict[str, Any] = {}
 
         # 播放状态
         self.playing = False
@@ -654,6 +651,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.outer_data.clear()
         self.outer_primary_id = None
         self._prev_upper_map.clear()
+        # [新增] 清理速度数据
+        self.rate_data_map.clear()
 
         if not hasattr(self.phys_panel, "devices"):
             QtWidgets.QMessageBox.warning(self, "Error", "Physical Panel not ready.")
@@ -778,6 +777,47 @@ class MainWindow(QtWidgets.QMainWindow):
                 except Exception as e:
                     loaded_list.append(f"⚠️ Error {cid}: {e}")
 
+        # =========================================================
+        # 5. [FIX] 严格加载速度变化文件（支持 monitor_ 前缀）
+        # 规则：文件名中必须出现 dev_id，且 dev_id 后必须“立刻”接：
+        #      _rate_change 或 __rate_change
+        #      后面允许追加：_v2 / _20260107 等
+        # 示例：
+        #   ✅ monitor_outer_2_rate_change.csv
+        #   ✅ monitor_outer_2__rate_change_20260107.csv
+        #   ❌ monitor_outer_2_conv_1_rate_change.csv
+        # =========================================================
+        if hasattr(self.phys_panel, "devices"):
+            for dev_id, widget in self.phys_panel.devices.items():
+                # regex：dev_id 后面必须紧跟 (_rate_change 或 __rate_change)
+                # 并且 rate_change 后面可以是结尾或继续 "_xxx"
+                pattern = re.compile(
+                    rf"(?i)(?:^|_)"
+                    rf"{re.escape(dev_id)}"
+                    rf"(?:__|_)rate_change"
+                    rf"(?:$|_)"  # 允许后面继续带后缀
+                )
+
+                candidates = [p for p in all_csvs if p.suffix.lower() == ".csv" and pattern.search(p.stem)]
+                if not candidates:
+                    continue
+
+                # 如果同一设备多个版本：按名字排序取最后一个
+                candidates.sort(key=lambda x: x.name.lower())
+                rate_file = candidates[-1]
+
+                try:
+                    _, r_times, r_intervals = load_device_rate_data(rate_file)
+                    if r_times and r_intervals:
+                        self.rate_data_map[dev_id] = {
+                            "times": list(r_times),
+                            "intervals": list(r_intervals),
+                            "widget": widget,
+                        }
+                        loaded_list.append(f"⚡ Rate ({dev_id}) -> {rate_file.name}")
+                except Exception as e:
+                    loaded_list.append(f"⚠️ Rate load error ({dev_id}) -> {rate_file.name}: {e}")
+
         self.on_reset()
         QtCore.QTimer.singleShot(100, lambda: self.phys_panel.update())
 
@@ -830,6 +870,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 elif hasattr(w, "set_time"):
                     w.set_time(0)
 
+        # -------------------------
+        # [ADD] Reset 时清空速度显示
+        # -------------------------
+        for _, rdata in self.rate_data_map.items():
+            w = rdata.get("widget")
+            if w and hasattr(w, "set_speed_label"):
+                w.set_speed_label("")
+
+
         self._render_scene(logic_step=False)
 
     def on_step(self):
@@ -880,6 +929,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.outer_frames:
             return
 
+        # -------------------------
+        # 计算当前时间 (Cur Time)
+        # -------------------------
         f_curr = self.outer_frames[self.k]
         if self.k < len(self.outer_frames) - 1:
             f_next = self.outer_frames[self.k + 1]
@@ -972,6 +1024,34 @@ class MainWindow(QtWidgets.QMainWindow):
                 widget.set_time(cur_time)
 
         self._capture_frame()
+
+        # =========================================================
+                # [新增] 速度显示更新 (Rate Display)
+                # =========================================================
+        for rid, rdata in self.rate_data_map.items():
+            r_times = rdata.get("times") or []
+            r_vals = (
+                rdata.get("values")
+                or rdata.get("intervals")
+                or rdata.get("rates")
+                or []
+            )
+            widget = rdata.get("widget")
+
+            if not r_times or not r_vals or not widget or not hasattr(widget, "set_speed_label"):
+                continue
+
+            # 二分查找当前时间对应的值（含边界兜底）
+            idx = bisect.bisect_right(r_times, cur_time) - 1
+            if idx < 0:
+                val = r_vals[0]
+            elif idx >= len(r_vals):
+                val = r_vals[-1]
+            else:
+                val = r_vals[idx]
+
+            # 转换为百分比字符串: 1.1 -> 110%
+            widget.set_speed_label(f"{int(val * 100)}%")
 
 
 def main():

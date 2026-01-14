@@ -13,7 +13,7 @@ import re
 import os
 import time
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any
 import subprocess
 import sys
 
@@ -46,7 +46,6 @@ def _load_sim_manager():
 # 2. 核心生成逻辑 (YAML Generator)
 # ==========================================
 
-# [修改点 1]: 增加 event_csv 参数，生成 event_source 块
 def gen_meta_block(scenario_id, description, until, dt, event_csv=None):
     yaml_str = f"""meta:
   id: {scenario_id}
@@ -153,17 +152,21 @@ def gen_links(outer1_id, inner1_id, outer2_id, folder_id, pickup_pos, rack_drops
 # ==========================================
 # 3. 转换逻辑核心区 (Compiler)
 # ==========================================
-def _as_dict(x: Any) -> dict: return x if isinstance(x, dict) else {}
+def _as_dict(x: Any) -> dict:
+    return x if isinstance(x, dict) else {}
 
 
-def _as_list(x: Any) -> list: return x if isinstance(x, list) else []
+def _as_list(x: Any) -> list:
+    return x if isinstance(x, list) else []
 
 
-def _deepcopy_jsonable(x: Any) -> Any: return json.loads(json.dumps(x, ensure_ascii=False))
+def _deepcopy_jsonable(x: Any) -> Any:
+    return json.loads(json.dumps(x, ensure_ascii=False))
 
 
 def _must(params: dict, key: str):
-    if key not in params: raise ValueError(f"Missing required param '{key}'")
+    if key not in params:
+        raise ValueError(f"Missing required param '{key}'")
     return params[key]
 
 
@@ -180,19 +183,21 @@ def compile_devices(devices: dict):
             outer_rack.append({
                 "id": dev_id, "total_slots": int(_must(params, "total_slots")),
                 "init_upper": int(params.get("init_upper", params.get("upper_init", 0))),
-                "upper_cap": int(_must(params, "upper_cap")), "upper_min": int(_must(params, "upper_min")),
-                **({"params": {k: v for k, v in params.items() if
-                               k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min")}}
-                   if any(k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min") for k in
-                          params.keys()) else {}),
+                "upper_cap": int(_must(params, "upper_cap")),
+                "upper_min": int(_must(params, "upper_min")),
+                **({"params": {k: v for k, v in params.items()
+                               if k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min")}}
+                   if any(k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min")
+                          for k in params.keys()) else {}),
             })
         elif dtype in ("rotating_rack", "inner_rack"):
             inner_rack.append({
                 "id": dev_id, "total_slots": int(_must(params, "total_slots")),
                 "rotate_interval": float(params.get("rotate_interval", params.get("interval", 1.0))),
-                **({"params": {k: v for k, v in params.items() if
-                               k not in ("total_slots", "rotate_interval", "interval")}}
-                   if any(k not in ("total_slots", "rotate_interval", "interval") for k in params.keys()) else {}),
+                **({"params": {k: v for k, v in params.items()
+                               if k not in ("total_slots", "rotate_interval", "interval")}}
+                   if any(k not in ("total_slots", "rotate_interval", "interval")
+                          for k in params.keys()) else {}),
             })
         elif dtype == "storage_rack":
             storage_rack.append({
@@ -200,16 +205,17 @@ def compile_devices(devices: dict):
                 "init_upper": int(params.get("init_upper", params.get("upper_init", 0))),
                 "upper_cap": int(params.get("upper_cap", params.get("total_slots"))),
                 "upper_min": int(params.get("upper_min", 0)),
-                **({"params": {k: v for k, v in params.items() if
-                               k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min")}}
-                   if any(k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min") for k in
-                          params.keys()) else {}),
+                **({"params": {k: v for k, v in params.items()
+                               if k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min")}}
+                   if any(k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min")
+                          for k in params.keys()) else {}),
             })
         elif dtype == "conveyor":
             conveyors.append({
                 "id": dev_id, "n_slots": int(_must(params, "n_slots")),
                 "interval": float(params.get("interval", params.get("dt", 1.0))),
-                **({"params": {k: v for k, v in params.items() if k not in ("n_slots", "interval", "dt")}}
+                **({"params": {k: v for k, v in params.items()
+                               if k not in ("n_slots", "interval", "dt")}}
                    if any(k not in ("n_slots", "interval", "dt") for k in params.keys()) else {}),
             })
         elif dtype in ("batch", "batchputgetdevice"):
@@ -219,17 +225,23 @@ def compile_devices(devices: dict):
             end_type = params.get("end_type", "KnifeEnd")
             hook_ids = params.get("hook_device_ids", [])
             hook_port = params.get("hook_port", "drop")
-            ed_params = {k: v for k, v in params.items() if k not in ("end_type", "hook_device_ids")}
+            ed_params = {k: v for k, v in params.items()
+                         if k not in ("end_type", "hook_device_ids")}
             ed_params.setdefault("hook_port", hook_port)
-            end_devices.append({"id": dev_id, "type": str(end_type),
-                                "hook_device_ids": list(hook_ids) if isinstance(hook_ids, list) else [],
-                                "params": ed_params})
+            end_devices.append({
+                "id": dev_id,
+                "type": str(end_type),
+                "hook_device_ids": list(hook_ids) if isinstance(hook_ids, list) else [],
+                "params": ed_params
+            })
         elif dtype in ("folder_machine",):
             folder_machine.append({
-                "id": dev_id, "interval": float(params.get("interval", 0.0)),
+                "id": dev_id,
+                "interval": float(params.get("interval", 0.0)),
                 "start_index": int(params.get("start_index", 0)),
-                **({"params": {k: v for k, v in params.items() if k not in ("interval", "start_index")}} if any(
-                    k not in ("interval", "start_index") for k in params.keys()) else {}),
+                **({"params": {k: v for k, v in params.items()
+                               if k not in ("interval", "start_index")}}
+                   if any(k not in ("interval", "start_index") for k in params.keys()) else {}),
             })
     return outer_rack, inner_rack, storage_rack, conveyors, end_devices, batch_devices, folder_machine
 
@@ -238,18 +250,26 @@ def compile_links(links: list[dict]):
     out: list[dict] = []
     for lk in links:
         lk = _as_dict(lk)
-        if not lk: continue
-        fr, to = str(lk.get("from", lk.get("from_id", ""))).strip(), str(lk.get("to", lk.get("to_id", ""))).strip()
-        if not fr or not to: continue
-        rec = {"from_id": fr, "from_port": str(lk.get("from_port", "drop")), "to_id": to,
-               "to_port": str(lk.get("to_port", "upstream"))}
-        if "params" in lk: rec["params"] = _deepcopy_jsonable(_as_dict(lk.get("params")))
-        if "break_windows" in lk: rec["break_windows"] = _deepcopy_jsonable(_as_list(lk.get("break_windows")))
+        if not lk:
+            continue
+        fr = str(lk.get("from", lk.get("from_id", ""))).strip()
+        to = str(lk.get("to", lk.get("to_id", ""))).strip()
+        if not fr or not to:
+            continue
+        rec = {
+            "from_id": fr,
+            "from_port": str(lk.get("from_port", "drop")),
+            "to_id": to,
+            "to_port": str(lk.get("to_port", "upstream"))
+        }
+        if "params" in lk:
+            rec["params"] = _deepcopy_jsonable(_as_dict(lk.get("params")))
+        if "break_windows" in lk:
+            rec["break_windows"] = _deepcopy_jsonable(_as_list(lk.get("break_windows")))
         out.append(rec)
     return out
 
 
-# [修改点 2]: 解析时处理 event_source
 def compile_yaml_obj_to_scenario_dict(root: dict) -> dict[str, Any]:
     root = _as_dict(root)
     devices = _as_dict(root.get("devices"))
@@ -260,20 +280,28 @@ def compile_yaml_obj_to_scenario_dict(root: dict) -> dict[str, Any]:
     scenario: dict[str, Any] = {}
 
     # 1. Meta
-    if "meta" in root: scenario["meta"] = _deepcopy_jsonable(root["meta"])
+    if "meta" in root:
+        scenario["meta"] = _deepcopy_jsonable(root["meta"])
 
     # 2. Event Source (紧跟在 meta 后面)
     if "event_source" in root:
         scenario["event_source"] = _deepcopy_jsonable(root["event_source"])
 
     # 3. Devices
-    if outer_rack: scenario["outer_rack"] = outer_rack
-    if inner_rack: scenario["inner_rack"] = inner_rack
-    if storage_rack: scenario["storage_rack"] = storage_rack
-    if conveyors: scenario["conveyors"] = conveyors
-    if batch_devices: scenario["batchputgetdevices"] = batch_devices
-    if end_devices: scenario["end_devices"] = end_devices
-    if folder_machine: scenario["folder_machine"] = folder_machine
+    if outer_rack:
+        scenario["outer_rack"] = outer_rack
+    if inner_rack:
+        scenario["inner_rack"] = inner_rack
+    if storage_rack:
+        scenario["storage_rack"] = storage_rack
+    if conveyors:
+        scenario["conveyors"] = conveyors
+    if batch_devices:
+        scenario["batchputgetdevices"] = batch_devices
+    if end_devices:
+        scenario["end_devices"] = end_devices
+    if folder_machine:
+        scenario["folder_machine"] = folder_machine
 
     # 4. Links
     scenario["links"] = compile_links(links)
@@ -303,10 +331,10 @@ def draw_topology(n_paths, n_convs, out_paths):
         c.attr(label=f'Parallel Processing ({n_paths} paths)')
         c.attr(style='dashed')
         for p in range(1, n_paths + 1):
-            start = f'C_{p}_1';
-            end = f'C_{p}_{n_convs}';
+            start = f'C_{p}_1'
+            end = f'C_{p}_{n_convs}'
             batch = f'B_{p}'
-            c.node(start, f'C{p}-1');
+            c.node(start, f'C{p}-1')
             c.node(batch, f'Batch {p}', shape='box')
             if n_convs > 1:
                 c.node(end, f'C{p}-{n_convs}')
@@ -314,16 +342,16 @@ def draw_topology(n_paths, n_convs, out_paths):
                 c.edge(end, batch)
             else:
                 c.edge(start, batch)
-            dot.edge('I1', start);
+            dot.edge('I1', start)
             dot.edge(batch, 'O2')
     with dot.subgraph(name='cluster_out') as c:
         c.attr(label=f'Output Split ({out_paths})')
         for k in range(1, out_paths + 1):
-            cv = f'OC_{k}';
+            cv = f'OC_{k}'
             fn = f'Fin_{k}'
-            c.node(cv, f'OutC {k}');
+            c.node(cv, f'OutC {k}')
             c.node(fn, f'Final {k}', shape='box')
-            c.edge(cv, fn);
+            c.edge(cv, fn)
             dot.edge('O2', cv)
     return dot
 
@@ -345,6 +373,9 @@ tab_gen, tab_sim = st.tabs(["🏭 场景生成 (Generator)", "▶️ 仿真运�
 # Tab 1: 场景生成器 (Generator)
 # =========================================================
 with tab_gen:
+    # ===========================
+    # 左侧：参数配置（Sidebar）
+    # ===========================
     with st.sidebar:
         st.header("⚙️ 场景参数配置")
         with st.expander("0. 全局设置 (Meta)", expanded=False):
@@ -352,7 +383,7 @@ with tab_gen:
             until_time = st.number_input("Sim Time", 100.0)
             dt_time = st.number_input("dt", 1.0)
 
-            # [修改点 3]: 添加 CSV 文件扫描与选择
+            # 扫描 INPUT_DIR 下 CSV 文件，供 event_source 选择
             try:
                 if not INPUT_DIR.exists():
                     os.makedirs(INPUT_DIR, exist_ok=True)
@@ -397,7 +428,9 @@ with tab_gen:
         st.markdown("**💾 保存路径:**")
         save_path = st.text_input("目标文件夹", DEFAULT_SAVE_DIR)
 
-    # --- Generator Main Area ---
+    # ===========================
+    # 右侧：主工作区
+    # ===========================
     st.subheader("🔗 链路结构与拓扑 (Topology)")
     col_struct_1, col_struct_2, col_struct_3 = st.columns(3)
     with col_struct_1:
@@ -406,9 +439,9 @@ with tab_gen:
             drop_list = [int(x.strip()) for x in drops_str.split(",") if x.strip()]
             n_paths = len(drop_list)
             st.caption(f"路径数: {n_paths}")
-        except:
-            n_paths = 1;
-            drop_list = [5];
+        except Exception:
+            n_paths = 1
+            drop_list = [5]
             st.error("格式错误")
     with col_struct_2:
         n_convs = st.number_input("单路 Conveyor 数量", min_value=1, value=2)
@@ -417,79 +450,181 @@ with tab_gen:
 
     try:
         st.graphviz_chart(draw_topology(n_paths, n_convs, out_paths), use_container_width=True)
-    except:
+    except Exception:
         st.warning("Graphviz 未安装")
 
     st.divider()
 
     # 初始化 State
-    if 'generated_yaml' not in st.session_state: st.session_state['generated_yaml'] = None
-    if 'generated_json' not in st.session_state: st.session_state['generated_json'] = None
+    if 'generated_yaml' not in st.session_state:
+        st.session_state['generated_yaml'] = None
+    if 'generated_json' not in st.session_state:
+        st.session_state['generated_json'] = None
 
-    # 按钮区域
-    btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
-    with btn_col1:
-        if st.button("🚀 1. 生成 YAML", type="primary", use_container_width=True):
-            # [修改点 4]: 传入选中的 CSV 文件名
-            yaml_str = gen_meta_block(scenario_id, "Streamlit Generated", until_time, dt_time, event_csv=event_csv)
+    # 当前保存目录对象 + 预扫描 YAML
+    current_dir = Path(save_path) if save_path else Path(DEFAULT_SAVE_DIR)
+    yaml_files = []
+    if current_dir.exists():
+        yaml_files = sorted(current_dir.glob("*.yaml"))
 
-            yaml_str += gen_base_devices_block("outer_1", "inner_1", "outer_2", "folder_1", folder_int,
-                                               o1_total, o1_init, o1_cap, o1_min, i1_total, i1_roll, i1_rotate,
-                                               batch_cap,
-                                               final_cap, o2_total, o2_init, o2_cap, o2_min, n_paths, out_paths)
-            yaml_str += gen_knife_end_device("knife_1", "inner_1_conv", n_paths, knife_action, "drop")
-            yaml_str += gen_conveyors(n_paths, n_convs, i1_roll, inner_conv_len, outer_conv_len, conv_interval,
-                                      out_paths)
-            yaml_str += "\n" + gen_links("outer_1", "inner_1", "outer_2", "folder_1", pickup_pos, tuple(drop_list),
-                                         n_convs, out_paths)
-            st.session_state['generated_yaml'] = yaml_str
-            st.session_state['generated_json'] = None
-            st.success("YAML 已生成！")
+    # ===========================
+    # 步骤 1：生成 YAML 并保存
+    # ===========================
+    st.markdown("### ① 生成 YAML 并保存到磁盘")
 
-    with btn_col2:
-        if st.button("🔄 2. 转换 JSON", use_container_width=True):
-            if st.session_state['generated_yaml']:
+    step1_col1, step1_col2 = st.columns([1, 3])
+    with step1_col1:
+        if st.button("🚀 生成 YAML 并保存", type="primary", use_container_width=True, key="btn_gen_yaml_save"):
+            try:
+                yaml_str = gen_meta_block(
+                    scenario_id,
+                    "Streamlit Generated",
+                    until_time,
+                    dt_time,
+                    event_csv=event_csv
+                )
+                yaml_str += gen_base_devices_block(
+                    "outer_1", "inner_1", "outer_2", "folder_1", folder_int,
+                    o1_total, o1_init, o1_cap, o1_min,
+                    i1_total, i1_roll, i1_rotate,
+                    batch_cap, final_cap,
+                    o2_total, o2_init, o2_cap, o2_min,
+                    n_paths, out_paths
+                )
+                yaml_str += gen_knife_end_device("knife_1", "inner_1_conv", n_paths, knife_action, "drop")
+                yaml_str += gen_conveyors(
+                    n_paths, n_convs,
+                    i1_roll, inner_conv_len, outer_conv_len,
+                    conv_interval, out_paths
+                )
+                yaml_str += "\n" + gen_links(
+                    "outer_1", "inner_1", "outer_2", "folder_1",
+                    pickup_pos, tuple(drop_list), n_convs, out_paths
+                )
+
+                # 保存到 Session，方便预览
+                st.session_state['generated_yaml'] = yaml_str
+                st.session_state['generated_json'] = None
+
+                # 写入磁盘
+                current_dir.mkdir(parents=True, exist_ok=True)
+                yaml_path = current_dir / f"{scenario_id}.yaml"
+                with open(yaml_path, "w", encoding="utf-8") as f:
+                    f.write(yaml_str)
+
+                st.success(f"YAML 已生成并保存到:\n{yaml_path}")
+
+            except Exception as e:
+                st.error(f"生成或保存 YAML 失败: {e}")
+
+    with step1_col2:
+        st.caption("说明：此步骤会根据左侧参数生成 YAML，并直接写入上方指定的目标文件夹。")
+
+    st.markdown("---")
+
+    # ===========================
+    # 步骤 2：从磁盘选择 YAML → 转 JSON 并保存
+    # ===========================
+    st.markdown("### ② 从 YAML 生成 JSON 并保存")
+
+    if not current_dir.exists():
+        st.error(f"当前保存目录不存在: {current_dir}")
+    elif not yaml_files:
+        st.info(f"目录 {current_dir} 中暂无 .yaml 文件，请先执行步骤 ① 生成。")
+    else:
+        step2_col1, step2_col2 = st.columns([3, 1])
+        with step2_col1:
+            selected_yaml = st.selectbox(
+                "选择 YAML 文件进行转换",
+                options=yaml_files,
+                format_func=lambda p: p.name,
+                key="yaml_select_for_json"
+            )
+        with step2_col2:
+            if st.button("🔄 转换为 JSON 并保存", use_container_width=True, key="btn_yaml_to_json"):
                 try:
-                    raw_yaml_obj = yaml.safe_load(st.session_state['generated_yaml'])
+                    # 读取选中的 YAML 文件
+                    with open(selected_yaml, "r", encoding="utf-8") as f:
+                        yaml_text = f.read()
+
+                    raw_yaml_obj = yaml.safe_load(yaml_text)
                     compiled_scenario = compile_yaml_obj_to_scenario_dict(raw_yaml_obj)
-                    st.session_state['generated_json'] = dump_scenario_json(compiled_scenario, indent=2)
-                    st.success("JSON 转换成功！")
-                except Exception as e:
-                    st.error(f"转换失败: {e}")
-            else:
-                st.warning("请先生成 YAML")
+                    json_str = dump_scenario_json(compiled_scenario, indent=2)
 
-    with btn_col3:
-        if st.button("💾 3. 保存到磁盘", use_container_width=True):
-            if not st.session_state['generated_yaml'] and not st.session_state['generated_json']:
-                st.warning("无内容可保存")
-            else:
-                try:
-                    target_dir = os.path.abspath(save_path)
-                    if not os.path.exists(target_dir): os.makedirs(target_dir, exist_ok=True)
-                    saved_files = []
-                    if st.session_state['generated_yaml']:
-                        with open(os.path.join(target_dir, f"{scenario_id}.yaml"), "w", encoding="utf-8") as f:
-                            f.write(st.session_state['generated_yaml'])
-                        saved_files.append(f"{scenario_id}.yaml")
-                    if st.session_state['generated_json']:
-                        with open(os.path.join(target_dir, f"{scenario_id}.json"), "w", encoding="utf-8") as f:
-                            f.write(st.session_state['generated_json'])
-                        saved_files.append(f"{scenario_id}.json")
-                    if saved_files: st.success(f"已保存到 {target_dir}:\n" + "\n".join([f"- {x}" for x in saved_files]))
-                except Exception as e:
-                    st.error(f"保存失败: {e}")
+                    # 更新 Session 里的预览内容
+                    st.session_state['generated_yaml'] = yaml_text
+                    st.session_state['generated_json'] = json_str
 
-    # 预览区域
+                    # 保存 JSON 到同目录，同名 .json
+                    json_path = selected_yaml.with_suffix(".json")
+                    with open(json_path, "w", encoding="utf-8") as f:
+                        f.write(json_str)
+
+                    st.success(f"JSON 已生成并保存到:\n{json_path}")
+
+                except Exception as e:
+                    st.error(f"转换 YAML → JSON 失败: {e}")
+
+    st.markdown("---")
+
+    # ===========================
+    # 步骤 3：预览（从磁盘选择，跟当前执行无强绑定）
+    # ===========================
+    st.markdown("### ③ 预览 YAML / JSON（从磁盘选择文件）")
+
+    # 从当前目录扫描 yaml / json 文件
+    if current_dir.exists():
+        yaml_files_all = sorted(current_dir.glob("*.yaml"))
+        json_files_all = sorted(current_dir.glob("*.json"))
+    else:
+        yaml_files_all = []
+        json_files_all = []
+
     preview_col1, preview_col2 = st.columns(2)
+
+    # ---- YAML 预览 ----
     with preview_col1:
-        st.subheader("📄 YAML Preview")
-        if st.session_state['generated_yaml']: st.code(st.session_state['generated_yaml'], language="yaml",
-                                                       line_numbers=True)
+        with st.expander("📄 YAML 文件预览（点击展开）", expanded=False):
+            if not current_dir.exists():
+                st.caption(f"当前保存目录不存在：{current_dir}")
+            elif not yaml_files_all:
+                st.caption(f"目录 {current_dir} 中暂无 .yaml 文件。")
+            else:
+                yaml_to_preview = st.selectbox(
+                    "选择一个 YAML 文件进行预览",
+                    options=yaml_files_all,
+                    format_func=lambda p: p.name,
+                    key="yaml_preview_select"
+                )
+                if yaml_to_preview:
+                    try:
+                        with open(yaml_to_preview, "r", encoding="utf-8") as f:
+                            yaml_text = f.read()
+                        st.code(yaml_text, language="yaml", line_numbers=True)
+                    except Exception as e:
+                        st.error(f"读取 YAML 失败：{e}")
+
+    # ---- JSON 预览 ----
     with preview_col2:
-        st.subheader("📋 JSON Preview")
-        if st.session_state['generated_json']: st.code(st.session_state['generated_json'], language="json",
-                                                       line_numbers=True)
+        with st.expander("📋 JSON 文件预览（点击展开）", expanded=False):
+            if not current_dir.exists():
+                st.caption(f"当前保存目录不存在：{current_dir}")
+            elif not json_files_all:
+                st.caption(f"目录 {current_dir} 中暂无 .json 文件。")
+            else:
+                json_to_preview = st.selectbox(
+                    "选择一个 JSON 文件进行预览",
+                    options=json_files_all,
+                    format_func=lambda p: p.name,
+                    key="json_preview_select"
+                )
+                if json_to_preview:
+                    try:
+                        with open(json_to_preview, "r", encoding="utf-8") as f:
+                            json_text = f.read()
+                        st.code(json_text, language="json", line_numbers=True)
+                    except Exception as e:
+                        st.error(f"读取 JSON 失败：{e}")
 
 # =========================================================
 # Tab 2: 仿真运行器 (Simulator)
@@ -506,7 +641,7 @@ with tab_sim:
         json_files = sorted(scan_path.glob("*.json"))
 
         if not json_files:
-            st.info(f"在 {scan_path} 未找到 .json 文件。请先生成并编译保存。")
+            st.info(f"在 {scan_path} 未找到 .json 文件。请先在 Generator 中完成 YAML→JSON。")
         else:
             # 2. 文件选择
             col_sel1, col_sel2 = st.columns([3, 1])
@@ -541,17 +676,13 @@ with tab_sim:
                         # 4.2 显示进度
                         with st.spinner(f"正在加载场景: {scenario_name} ..."):
 
-
-
                             scfg = load_scenario(scenario_name)
                             get_logger(filename=scenario_name)  # 初始化日志
 
-                            # manager = SimManager(scenario_cfg=scfg)
                             manager_cfg_override = SimManagerConfig(
                                 until=50.0,
                                 run_id='r001',
                             )
-                            # 2️⃣ pass dataclass into manager
                             manager = SimManager(
                                 scenario_cfg=scfg,
                                 manager_cfg_override=manager_cfg_override
@@ -567,26 +698,19 @@ with tab_sim:
 
                             t1 = time.time()
 
-                            # 4.3 结果展示
-                            info = manager.save_info()
+                            _ = manager.save_info()
 
                         st.success(f"✅ 仿真完成！耗时: {t1 - t0:.2f} 秒")
 
                     except Exception as e:
                         st.error(f"仿真运行出错: {e}")
                         import traceback
-
-
                         st.code(traceback.format_exc())
 
             # ==========================================
             # 底部按钮：启动 Qt 程序
             # ==========================================
             if st.button("Open Qt App"):
-                import os
-                import subprocess
-                from pathlib import Path
-
                 # 1. 确定脚本路径,假设 WEIJIA_BASE_DIR 是 .../weijia_sim 目录
                 base_path = Path(WEIJIA_BASE_DIR)
                 qt_script_path = base_path / "ui_factory" / "chain_app_new.py"
@@ -594,14 +718,12 @@ with tab_sim:
                 # Python 解释器路径 (请确认此路径正确)
                 python_exe = r"C:\Users\msr\.conda\envs\indus_sim\python.exe"
 
-                # 2. 【核心修复】计算项目根目录并设置环境变量
-                # 如果 WEIJIA_BASE_DIR 指向 'weijia_sim' 文件夹，我们需要它的上一级目录作为根目录,这样 python 才能识别 'import weijia_sim'
+                # 2. 计算项目根目录并设置环境变量
                 if base_path.name == "weijia_sim":
                     project_root = str(base_path.parent)
                 else:
                     project_root = str(base_path)
 
-                # 复制当前环境变量#,将项目根目录加入 PYTHONPATH,相当于告诉子进程：“去这个目录里找 weijia_sim包”
                 env = os.environ.copy()
                 current_pythonpath = env.get("PYTHONPATH", "")
                 if current_pythonpath:
@@ -615,8 +737,8 @@ with tab_sim:
 
                     subprocess.Popen(
                         [python_exe, str(qt_script_path)],
-                        cwd=project_root,  # 将工作目录设置为根目录
-                        env=env  # 【关键】传入包含正确路径的环境变量
+                        cwd=project_root,
+                        env=env
                     )
                     st.success("Qt 程序启动命令已发送！")
 

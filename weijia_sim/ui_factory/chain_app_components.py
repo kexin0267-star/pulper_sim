@@ -746,3 +746,39 @@ class CsvEditorPage(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(self, "另存成功", f"已另存为：\n{self.csv_path}")
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "另存失败", str(e))
+
+    # ==========================================
+    # [新增] 速度配置 (Rate) 解析器
+    # ==========================================
+def load_device_rate_data(csv_path: Path) -> Tuple[pd.DataFrame, List[float], List[float]]:
+    """
+    加载速度配置文件。
+    返回: (原始DataFrame, 时间列表, 对应的Interval列表)
+    """
+    if not csv_path or not csv_path.exists():
+        return pd.DataFrame(), [], []
+
+    try:
+        df = pd.read_csv(csv_path)
+        # 清洗列名
+        df.columns = [c.strip().lower() for c in df.columns]
+
+        # 必须包含 time 和 interval
+        if 'time' not in df.columns or 'interval' not in df.columns:
+            return pd.DataFrame(), [], []
+
+        df['time'] = pd.to_numeric(df['time'], errors='coerce').fillna(0.0)
+        df['interval'] = pd.to_numeric(df['interval'], errors='coerce').fillna(1.0)
+
+        # 按时间排序
+        df = df.sort_values(by='time').reset_index(drop=True)
+
+        times = df['time'].tolist()
+        intervals = df['interval'].tolist()
+
+        return df, times, intervals
+    except Exception as e:
+        print(f"Error loading rate file {csv_path}: {e}")
+        return pd.DataFrame(), [], []
+
+

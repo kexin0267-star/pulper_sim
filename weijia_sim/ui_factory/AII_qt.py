@@ -323,7 +323,6 @@ def load_folder_frames(csv_path: Path) -> List[FolderFrame]:
         traceback.print_exc()
         return []
 
-
 # =========================
 # 2. 组件类
 # =========================
@@ -331,30 +330,53 @@ class BaseDeviceWidget(QWidget):
     def __init__(self, dev_id: str, parent=None):
         super().__init__(parent)
         self.dev_id = dev_id
+        self._speed_text: str = ""  # [新增] 用于存储速度显示文本
+
+    def set_speed_label(self, text: str):
+        """[新增] 设置显示的速度文本 (如 '110%')"""
+        if text != self._speed_text:
+            self._speed_text = text
+            self.update()
 
     def paint_id(self, p: QPainter):
-        # 统一 ID 绘制风格
+        """[修改] 绘制ID的同时，如果存在速度文本，也一并绘制"""
+        # 1. 绘制设备 ID
         p.setPen(QColor("#37474F"))
         font = p.font()
         font.setBold(True)
         font.setPointSize(9)
         p.setFont(font)
-        # 画在左上角
+
+        # ID 区域
+        rect = self.rect().adjusted(6, 4, -4, -4)
         p.drawText(
-            self.rect().adjusted(6, 4, -4, -4),
+            rect,
             Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
             str(self.dev_id),
         )
 
-    def get_entry_point(self) -> QPointF:
-        return QPointF(0.0, float(self.height() / 2))
+        # 2. [新增] 绘制速度文本 (如果在运行且有值)
+        if self._speed_text:
 
-    def get_exit_point(self) -> QPointF:
-        return QPointF(float(self.width()), float(self.height() / 2))
+            p.setPen(QColor("#2E7D32"))  # 深绿色
+            font_speed = p.font()
+            font_speed.setPointSize(8)
+            font_speed.setBold(True)
+            p.setFont(font_speed)
+
+            # 计算 ID 的宽度大概位置，简单的偏移绘制
+            fm = p.fontMetrics()
+            id_width = fm.horizontalAdvance(str(self.dev_id))
+
+            speed_rect = QRectF(rect.x() + id_width + 8, rect.y(), 60, 20)
+            p.drawText(
+                speed_rect,
+                Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
+                self._speed_text
+            )
 
 
 # =========================================================================
-# [核心修改] FolderMachineWidget
 # 集成了 Demo 中的视觉风格和基于时间窗口的轨迹回溯动画
 # =========================================================================
 class FolderMachineWidget(BaseDeviceWidget):
