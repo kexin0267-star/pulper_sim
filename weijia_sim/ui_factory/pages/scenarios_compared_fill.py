@@ -139,195 +139,349 @@ tab_sim, tab_Fill = st.tabs(["▶️ 仿真运行 (Simulator)", "🏭 满仓监�
 
 
 # ==========================================
-# 满仓监控 Tab
+# 满仓监控 Tab：支持「选场景 → 选设备」和「两场景对比」
 # ==========================================
 with tab_Fill:
-    # st.title("Fill Ratio Monitor")
+    st.header("🏭 满仓监控（单场景 & 多场景对比）")
 
-    # 这里仍然直接从当前 OUTPUT_DIR 读取，
-    # 如果后续想按“场景名称 + 文件”来读，再改成从 ARCHIVE_ROOT 下面选即可
-    output_dir = OUTPUT_DIR
-    output_dir.mkdir(exist_ok=True)
+    # 收集场景目录：来自 out_1 下的所有子目录
+    scenario_map: dict[str, Path] = {}
 
-    csv_files = sorted(output_dir.glob("monitor__*_fill_ratio.csv"))
-    if not csv_files:
-        st.info(f"在 {output_dir} 没找到 monitor__*_fill_ratio.csv")
+    if ARCHIVE_ROOT.exists():
+        for d in sorted(ARCHIVE_ROOT.iterdir()):
+            if d.is_dir():
+                scenario_map[d.name] = d
+
+    # 额外加一个“当前 output”选项（没有归档但刚跑完的结果）
+    current_output_has_files = any(OUTPUT_DIR.glob("monitor__*_fill_ratio.csv"))
+    if current_output_has_files:
+        scenario_map["[当前 output]"] = OUTPUT_DIR
+
+    if not scenario_map:
+        st.info(
+            "未在 out_1/ 或 output/ 下发现可用的监控文件。\n\n"
+            "请先在『仿真运行』中完成至少一次仿真。"
+        )
         st.stop()
 
-    default_idx = 0
-    for i, p in enumerate(csv_files):
-        if p.name == "monitor__outer_1_fill_ratio.csv":
-            default_idx = i
-            break
-
-    picked = st.selectbox(
-        "Pick a fill-ratio monitor CSV (from output/)",
-        options=csv_files,
-        index=default_idx,
-        format_func=lambda p: p.name,
+    # 模式选择：单场景 / 两场景对比
+    mode = st.radio(
+        "选择查看模式",
+        options=["单场景查看", "多场景对比"],
+        horizontal=True,
     )
 
-    # ---- load ----
-    try:
-        df_raw = _load_csv(picked)
-    except Exception as e:
-        st.error(f"读取失败：{picked.name}\n\n{e}")
-        st.stop()
+    # ----------------- 单场景查看 -----------------
+    if mode == "单场景查看":
+        scenario_label = st.selectbox(
+            "选择场景",
+            options=list(scenario_map.keys()),
+            format_func=lambda s: s,
+        )
+        base_dir = scenario_map[scenario_label]
 
-    need_cols = {"time", "action", "fill_ratio"}
-    missing = [c for c in need_cols if c not in df_raw.columns]
-    if missing:
-        st.error(f"CSV 缺少关键列：{missing}\n现有列：{list(df_raw.columns)}")
-        st.stop()
+        csv_files = sorted(base_dir.glob("monitor__*_fill_ratio.csv"))
+        if not csv_files:
+            st.info(f"在场景目录 {base_dir} 下未找到 monitor__*_fill_ratio.csv")
+            st.stop()
 
-    # ---- base normalize ----
-    df = df_raw.reset_index(drop=True)  # index = 事件序列
+        # 默认优先 outer_1
+        default_idx = 0
+        for i, p in enumerate(csv_files):
+            if p.name == "monitor__outer_1_fill_ratio.csv":
+                default_idx = i
+                break
 
-    # ========= options =========
-    st.subheader("Options")
-
-    col_opt1, col_opt2 = st.columns([0.6, 0.4])
-
-    with col_opt1:
-        remove_dup = st.toggle(
-            "Remove duplicate rows (business-level)",
-            value=True,
-            help=(
-                "基于 time/action/upper_level/upper_cap/fill_ratio/status 去重。\n"
-                "关闭后将显示完全原始的 append-only 日志。"
-            ),
+        picked = st.selectbox(
+            f"选择监控 CSV（来自场景：{scenario_label}）",
+            options=csv_files,
+            index=default_idx,
+            format_func=lambda p: p.name,
         )
 
-    with col_opt2:
-        st.caption("排序（按 index / 事件序列）")
-        sort_asc = st.toggle("index asc", value=True)
+        # ---- load ----
+        try:
+            df_raw = _load_csv(picked)
+        except Exception as e:
+            st.error(f"读取失败：{picked.name}\n\n{e}")
+            st.stop()
 
-    # ---- optional dedup ----
-    before = len(df)
-    if remove_dup:
-        df = _dedup_monitor_rows(df)
-    after = len(df)
+        need_cols = {"time", "action", "fill_ratio"}
+        missing = [c for c in need_cols if c not in df_raw.columns]
+        if missing:
+            st.error(f"CSV 缺少关键列：{missing}\n现有列：{list(df_raw.columns)}")
+            st.stop()
 
-    # ========= filters =========
-    st.subheader("Filters")
+        # ---- base normalize ----
+        df = df_raw.reset_index(drop=True)  # index = 事件序列
 
-    col1, col2 = st.columns([0.6, 0.4], gap="large")
+        # ========= options =========
+        st.subheader("Options")
 
-    with col1:
-        actions: List[str] = sorted(df["action"].dropna().astype(str).unique().tolist())
-        picked_actions = st.multiselect(
-            "action (unique)",
-            options=actions,
-            default=actions,
-        )
+        col_opt1, col_opt2 = st.columns([0.6, 0.4])
 
-    with col2:
-        if "status" in df.columns:
-            statuses = sorted(df["status"].dropna().astype(str).unique().tolist())
-            picked_status = st.multiselect(
-                "status",
-                options=statuses,
-                default=statuses,
+        with col_opt1:
+            remove_dup = st.toggle(
+                "Remove duplicate rows (business-level)",
+                value=True,
+                help=(
+                    "基于 time/action/upper_level/upper_cap/fill_ratio/status 去重。\n"
+                    "关闭后将显示完全原始的 append-only 日志。"
+                ),
             )
+
+        with col_opt2:
+            st.caption("排序（按 index / 事件序列）")
+            sort_asc = st.toggle("index asc", value=True)
+
+        # ---- optional dedup ----
+        before = len(df)
+        if remove_dup:
+            df = _dedup_monitor_rows(df)
+        after = len(df)
+
+        # ========= filters =========
+        st.subheader("Filters")
+
+        col1, col2 = st.columns([0.6, 0.4], gap="large")
+
+        with col1:
+            actions: List[str] = sorted(df["action"].dropna().astype(str).unique().tolist())
+            picked_actions = st.multiselect(
+                "action (unique)",
+                options=actions,
+                default=actions,
+            )
+
+        with col2:
+            if "status" in df.columns:
+                statuses = sorted(df["status"].dropna().astype(str).unique().tolist())
+                picked_status = st.multiselect(
+                    "status",
+                    options=statuses,
+                    default=statuses,
+                )
+            else:
+                picked_status = None
+
+        # ---- apply filters ----
+        fdf = df.copy()
+        if picked_actions:
+            fdf = fdf[fdf["action"].astype(str).isin(set(picked_actions))]
+        if picked_status is not None:
+            fdf = fdf[fdf["status"].astype(str).isin(set(picked_status))]
+
+        # ---- sort by index (event order) ----
+        fdf = fdf.sort_index(ascending=sort_asc)
+
+        st.caption(
+            f"场景: {scenario_label} | 文件: {picked.name} | "
+            f"Rows shown: {len(fdf)} | raw: {len(df_raw)} | "
+            f"after_dedup: {after} | removed: {before - after if remove_dup else 0}"
+        )
+
+        # ========= plot =========
+        st.subheader("Plot: fill_ratio over time")
+
+        group_by_action = st.toggle(
+            "Show separate lines by action",
+            value=False,
+        )
+
+        if fdf.empty:
+            st.info("过滤后没有数据。")
         else:
-            picked_status = None
+            if group_by_action:
+                pvt = (
+                    fdf[["time", "action", "fill_ratio"]]
+                    .assign(action=lambda x: x["action"].astype(str))
+                    .groupby(["time", "action"], as_index=False)["fill_ratio"]
+                    .mean()
+                    .pivot(index="time", columns="action", values="fill_ratio")
+                    .sort_index()
+                )
+                st.line_chart(pvt)
+            else:
+                series = (
+                    fdf[["time", "fill_ratio"]]
+                    .groupby("time", as_index=True)["fill_ratio"]
+                    .mean()
+                    .sort_index()
+                )
+                st.line_chart(series)
 
-    # ---- apply filters ----
-    fdf = df.copy()
-    if picked_actions:
-        fdf = fdf[fdf["action"].astype(str).isin(set(picked_actions))]
-    if picked_status is not None:
-        fdf = fdf[fdf["status"].astype(str).isin(set(picked_status))]
+        # ========= table =========
+        st.subheader("Table")
 
-    # ---- sort by index (event order) ----
-    fdf = fdf.sort_index(ascending=sort_asc)
+        c1, c2, c3 = st.columns([0.25, 0.25, 0.5], gap="large")
 
-    st.caption(
-        f"Rows shown: {len(fdf)} | raw: {len(df_raw)} | "
-        f"after_dedup: {after} | removed: {before - after if remove_dup else 0}"
-    )
+        with c1:
+            page_size = st.number_input(
+                "page size",
+                min_value=10,
+                max_value=5000,
+                value=200,
+                step=10,
+            )
 
-    # ========= plot =========
-    st.subheader("Plot: fill_ratio over time")
+        with c2:
+            max_page = max(1, (len(fdf) + int(page_size) - 1) // int(page_size))
+            page = st.number_input(
+                "page",
+                min_value=1,
+                max_value=max_page,
+                value=1,
+                step=1,
+            )
 
-    group_by_action = st.toggle(
-        "Show separate lines by action",
-        value=False,
-    )
+        with c3:
+            st.caption("Download (filtered)")
+            st.download_button(
+                label="Download CSV",
+                data=fdf.to_csv(index=False).encode("utf-8"),
+                file_name=f"filtered__{scenario_label}__{picked.name}",
+                mime="text/csv",
+            )
 
-    if fdf.empty:
-        st.info("过滤后没有数据。")
+        show_df = _paginate_df(fdf, int(page), int(page_size))
+
+        front = [
+            c
+            for c in ["time", "action", "fill_ratio", "upper_level", "upper_cap", "status"]
+            if c in show_df.columns
+        ]
+        rest = [c for c in show_df.columns if c not in front]
+        show_df = show_df[front + rest]
+
+        st.dataframe(show_df, use_container_width=True, height=520)
+
+    # ----------------- 两场景对比 -----------------
+    # ----------------- 多场景对比 -----------------
     else:
-        if group_by_action:
-            pvt = (
-                fdf[["time", "action", "fill_ratio"]]
-                .assign(action=lambda x: x["action"].astype(str))
-                .groupby(["time", "action"], as_index=False)["fill_ratio"]
-                .mean()
-                .pivot(index="time", columns="action", values="fill_ratio")
-                .sort_index()
+        st.subheader("多场景对比：同一设备在多个场景下的 fill_ratio 曲线")
+
+        labels = list(scenario_map.keys())
+        picked_scenarios = st.multiselect(
+            "选择要对比的场景（至少两个）",
+            options=labels,
+            default=labels[:2] if len(labels) >= 2 else labels,
+        )
+
+        if len(picked_scenarios) < 2:
+            st.info("请至少选择两个场景进行对比。")
+            st.stop()
+
+        scenario_dirs = {name: scenario_map[name] for name in picked_scenarios}
+
+        # 共同的设备 CSV 名字（同一个设备）
+        file_sets = []
+        for name, d in scenario_dirs.items():
+            files = {p.name for p in d.glob("monitor__*_fill_ratio.csv")}
+            file_sets.append(files)
+
+        common_files = sorted(set.intersection(*file_sets)) if file_sets else []
+
+        if not common_files:
+            st.warning("所选场景之间不存在共同的监控文件，无法对比。")
+            st.stop()
+
+        device_file_name = st.selectbox(
+            "选择需要对比的设备监控（同名 CSV）",
+            options=common_files,
+        )
+
+        # --- 全局 action/status 过滤配置 ---
+        st.subheader("全局 Filters（对所有场景统一生效）")
+
+        # 汇总所有 action/status
+        all_actions = set()
+        all_status = set()
+        raw_map = {}
+
+        for name, d in scenario_dirs.items():
+            df_raw = _load_csv(d / device_file_name)
+            raw_map[name] = df_raw
+
+            if "action" in df_raw.columns:
+                all_actions.update(df_raw["action"].dropna().astype(str).unique().tolist())
+            if "status" in df_raw.columns:
+                all_status.update(df_raw["status"].dropna().astype(str).unique().tolist())
+
+        all_actions = sorted(all_actions)
+        all_status = sorted(all_status)
+
+        col_f1, col_f2, col_f3 = st.columns([0.4, 0.4, 0.2])
+
+        with col_f1:
+            picked_actions_cmp = st.multiselect(
+                "action（全局）",
+                options=all_actions,
+                default=all_actions,
             )
-            st.line_chart(pvt)
-        else:
-            series = (
-                fdf[["time", "fill_ratio"]]
+
+        with col_f2:
+            picked_status_cmp = st.multiselect(
+                "status（全局）",
+                options=all_status,
+                default=all_status,
+            )
+
+        with col_f3:
+            remove_dup_cmp = st.toggle(
+                "业务去重",
+                value=True,
+            )
+
+        # --- 按过滤规则生成每个场景的曲线 ---
+        series_map = {}
+
+        for name, df_raw in raw_map.items():
+            df = df_raw.copy()
+
+            if remove_dup_cmp:
+                df = _dedup_monitor_rows(df)
+
+            if picked_actions_cmp:
+                df = df[df["action"].astype(str).isin(set(picked_actions_cmp))]
+            if picked_status_cmp and "status" in df.columns:
+                df = df[df["status"].astype(str).isin(set(picked_status_cmp))]
+
+            if df.empty:
+                continue
+
+            s = (
+                df[["time", "fill_ratio"]]
                 .groupby("time", as_index=True)["fill_ratio"]
                 .mean()
                 .sort_index()
             )
-            st.line_chart(series)
+            if not s.empty:
+                series_map[name] = s
 
-    # ========= table =========
-    st.subheader("Table")
+        if not series_map:
+            st.warning("筛选后全部为空，无可对比数据。")
+            st.stop()
 
-    c1, c2, c3 = st.columns([0.25, 0.25, 0.5], gap="large")
+        # --- 合并为宽表（用于 st.line_chart） ---
+        cmp_df = pd.DataFrame(series_map)
 
-    with c1:
-        page_size = st.number_input(
-            "page size",
-            min_value=10,
-            max_value=5000,
-            value=200,
-            step=10,
+        st.subheader(f"设备 {device_file_name} — 多场景曲线对比")
+
+        # 直接用 st.line_chart（自动颜色 + 图例 + 美观）
+        st.line_chart(cmp_df)
+
+        # 表格展示
+        st.subheader("对比数据（前 300 行）")
+        st.dataframe(
+            cmp_df.reset_index().rename(columns={"index": "time"}).head(300),
+            use_container_width=True,
         )
-
-    with c2:
-        max_page = max(1, (len(fdf) + int(page_size) - 1) // int(page_size))
-        page = st.number_input(
-            "page",
-            min_value=1,
-            max_value=max_page,
-            value=1,
-            step=1,
-        )
-
-    with c3:
-        st.caption("Download (filtered)")
-        st.download_button(
-            label="Download CSV",
-            data=fdf.to_csv(index=False).encode("utf-8"),
-            file_name=f"filtered__{picked.name}",
-            mime="text/csv",
-        )
-
-    show_df = _paginate_df(fdf, int(page), int(page_size))
-
-    front = [
-        c
-        for c in ["time", "action", "fill_ratio", "upper_level", "upper_cap", "status"]
-        if c in show_df.columns
-    ]
-    rest = [c for c in show_df.columns if c not in front]
-    show_df = show_df[front + rest]
-
-    st.dataframe(show_df, use_container_width=True, height=520)
-
 
 # ==========================================
 # 仿真运行 Tab（支持批量 & 归档）
 # ==========================================
 with tab_sim:
-    st.header("▶️ 仿真控制器")
+    st.header("▶️ 仿真控制器（支持批量运行 & 输出归档）")
 
     # 1. 扫描 JSON 配置文件目录（Generator 输出目录）
     scan_path = Path(save_path)
@@ -399,8 +553,7 @@ with tab_sim:
                                 #     防止不同场景输出混在一起
                                 _clear_dir(OUTPUT_DIR)
 
-                                with st.spinner(
-                                    f"[{idx}/{n}] 正在加载并运行场景: {scenario_name} ..."):
+                                with st.spinner(f"[{idx}/{n}] 正在加载并运行场景: {scenario_name} ..."):
                                     # 加载场景配置与日志
                                     scfg = load_scenario(scenario_name)
                                     get_logger(filename=scenario_name)  # 初始化日志
@@ -473,3 +626,5 @@ with tab_sim:
                                 pd.DataFrame(results),
                                 use_container_width=True,
                             )
+
+
