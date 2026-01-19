@@ -442,7 +442,7 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 'scenario_cutting_package'
+    file_name = 's_base_4'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(

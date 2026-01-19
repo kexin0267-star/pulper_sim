@@ -61,7 +61,6 @@ class RotatingRack(PutGetDevice):
         return self.pickup_position
 
     def can_put(self) -> bool:
-        self.cal_full(action="try_put")
         pos = self._default_put_pos()
         s = self._slot_at_position(pos)
         return s.is_empty()
@@ -217,6 +216,7 @@ class RotatingRack(PutGetDevice):
         UI / plotting friendly snapshot:
         one row per slot
         """
+        self.cal_full(action="monitor")
         return [
             {
                 "slot_id": s.slot_id,

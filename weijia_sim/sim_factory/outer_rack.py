@@ -78,7 +78,7 @@ class OuterRack(PutGetDevice):
 
     # ---------- unified interface ----------
     def can_put(self) -> bool:
-        self.cal_full(action='try_put')
+
         return self.upper_level < self.store.capacity
 
 
@@ -110,7 +110,6 @@ class OuterRack(PutGetDevice):
         })
 
     def can_get(self) -> bool:
-        self.cal_full(action='try_get')
         return self.upper_level > self.cfg.upper_min
 
 
@@ -167,6 +166,7 @@ class OuterRack(PutGetDevice):
         assert self.cfg.upper_min <= self.upper_level <= self.store.capacity
         assert self.lower_min <= self.lower_level <= self.lower_max
 
+        self.cal_full(action='monitor')
         stall = (
                 self.upper_level == self.store.capacity
                 or self.lower_level == self.lower_max
