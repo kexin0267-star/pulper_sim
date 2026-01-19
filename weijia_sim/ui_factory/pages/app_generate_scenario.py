@@ -121,17 +121,20 @@ def gen_base_devices_block(
 def gen_conveyors(n_paths, n_convs, first_conv_n_slots, inner_conv_slots, out_conv_slots, conv_interval,
                   out_path_count):
     lines = ["  # ---- Inner Conveyors (i_row_col) ----\n"]
-    for p in range(1, n_paths + 2):
+    for p in range(1, n_paths + 1):
         # 修改：第一段传送带命名为 i_{p}_1
         lines.append(
             f"""  i_{p}_1:\n    type: conveyor\n    params: {{ n_slots: {first_conv_n_slots}, interval: {conv_interval} }}\n""")
 
         # 修改：后续传送带命名为 i_{p}_{i}
         # ====== 这里修改：第2段也使用 first_conv_n_slots，其余使用 inner_conv_slots ======
-        for i in range(3, n_convs + 1):
-            n_slots = first_conv_n_slots if i == 2 else inner_conv_slots
-            lines.append(
-                f"""  i_{p}_{i}:\n    type: conveyor\n    params: {{ n_slots: {n_slots}, interval: {conv_interval}, init_filled_slots: [0,1,2,3,4,5] }}\n""")
+        for i in range(2, n_convs + 1):
+            if i == 2:
+               lines.append(f"""  i_{p}_2:\n    type: conveyor\n    params: {{ n_slots: {first_conv_n_slots}, interval: {conv_interval} }}\n""")
+            else:
+                n_slots=inner_conv_slots
+                lines.append(
+                    f"""  i_{p}_{i}:\n    type: conveyor\n    params: {{ n_slots: {n_slots}, interval: {conv_interval}, init_filled_slots: [0,1,2,3,4,5] }}\n""")
         # ====== 修改结束 ======
 
     lines.append("  # ---- Outer 2 Split Conveyors (o_row_col) ----\n")
@@ -476,7 +479,7 @@ with tab_gen:
     st.subheader("🔗 链路结构与拓扑 (Topology)")
     col_struct_1, col_struct_2, col_struct_3 = st.columns(3)
     with col_struct_1:
-        drops_str = st.text_input("Rack Drop Positions (逗号分隔)", "5, 6, 7, 8")
+        drops_str = st.text_input("Rack Drop Positions (逗号分隔)", "8, 7, 6, 5")
         try:
             drop_list = [int(x.strip()) for x in drops_str.split(",") if x.strip()]
             n_paths = len(drop_list)
@@ -486,7 +489,7 @@ with tab_gen:
             drop_list = [5]
             st.error("格式错误")
     with col_struct_2:
-        n_convs = st.number_input("单路 Conveyor 数量", min_value=1, value=2)
+        n_convs = st.number_input("单路 Conveyor 数量", min_value=1, value=3)
     with col_struct_3:
         out_paths = st.number_input("Outer 2 分流数量", min_value=1, value=4)
 
