@@ -33,6 +33,10 @@ from chain_app_components import (
     JsonEditorPage,
     CsvEditorPage,
     load_device_rate_data,
+# 新增 Knife 状态相关
+    KnifeStateFrame,
+    load_knife_state_frames,
+    pick_knife_state_frame,
 )
 
 # =========================================================
@@ -92,6 +96,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # [新增] 速度数据映射: id -> {'times': [], 'intervals': [], 'widget': widget}
         self.rate_data_map: Dict[str, Any] = {}
+
+        # 剪刀 / 刀具状态映射: dev_id -> {'frames': [], 'times': [], 'widget': widget}
+        self.knife_state_map: Dict[str, Any] = {}
 
         # 播放状态
         self.playing = False
@@ -817,6 +824,39 @@ class MainWindow(QtWidgets.QMainWindow):
                         loaded_list.append(f"⚡ Rate ({dev_id}) -> {rate_file.name}")
                 except Exception as e:
                     loaded_list.append(f"⚠️ Rate load error ({dev_id}) -> {rate_file.name}: {e}")
+        # =========================================================
+        # 6. 加载 KnifeEnd / 裁切机状态，并绑定到对应传送带
+        # =========================================================
+        self.knife_state_map.clear()
+
+        # 简单的做法：在所有 CSV 里找名字包含 "knife" 的文件作为候选
+        knife_candidates = [
+            p for p in all_csvs
+            if p.suffix.lower() == ".csv" and "k_1" in p.stem.lower()
+        ]
+
+        if knife_candidates and hasattr(self.phys_panel, "devices"):
+            # 多个版本时，按名字排序取最后一个
+            knife_candidates.sort(key=lambda x: x.name.lower())
+            knife_file = knife_candidates[-1]
+
+            for dev_id, widget in self.phys_panel.devices.items():
+                # 只对传送带类组件尝试绑定
+                if not hasattr(widget, "set_cutter_state"):
+                    continue
+
+                try:
+                    _, k_frames, k_times = load_knife_state_frames(knife_file, dev_id=dev_id)
+                    if k_frames and k_times:
+                        self.knife_state_map[dev_id] = {
+                            "frames": k_frames,
+                            "times": k_times,
+                            "widget": widget,
+                        }
+                        loaded_list.append(f"✂ KnifeState ({dev_id}) -> {knife_file.name}")
+                except Exception as e:
+                    loaded_list.append(f"⚠️ KnifeState load error ({dev_id}) -> {knife_file.name}: {e}")
+
 
         self.on_reset()
         QtCore.QTimer.singleShot(100, lambda: self.phys_panel.update())
@@ -880,6 +920,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
 
         self._render_scene(logic_step=False)
+
+        # Reset 时清空剪刀状态
+        for _, kdata in self.knife_state_map.items():
+            w = kdata.get("widget")
+            if w and hasattr(w, "set_cutter_state"):
+                # 没有剪刀 or 不工作
+                w.set_cutter_state(False, False, False, False)
 
     def on_step(self):
         self.playing = False
@@ -1052,6 +1099,54 @@ class MainWindow(QtWidgets.QMainWindow):
 
             # 转换为百分比字符串: 1.1 -> 110%
             widget.set_speed_label(f"{int(val * 100)}%")
+
+        # =========================================================
+        # [已有] 速度显示更新 (Rate Display)
+        # =========================================================
+        for rid, rdata in self.rate_data_map.items():
+            r_times = rdata.get("times", [])
+            r_intervals = rdata.get("intervals", [])
+            w = rdata.get("widget")
+            if not r_times or not r_intervals or not w or not hasattr(w, "set_speed_label"):
+                continue
+
+            # 简单按时间取最近一段 interval
+            i = bisect.bisect_right(r_times, cur_time) - 1
+            i = max(0, min(i, len(r_intervals) - 1))
+            interval = r_intervals[i]
+            # interval = 1.0 视为 100%，简单换算
+            if interval > 0:
+                percent = 1.0 / interval
+                txt = f"{percent * 100:.0f}%"
+            else:
+                txt = ""
+            w.set_speed_label(txt)
+
+        # =========================================================
+        # 新增：根据时间更新剪刀颜色 (Knife / Cutter)
+        # =========================================================
+        for dev_id, kdata in self.knife_state_map.items():
+            frames = kdata.get("frames", [])
+            times = kdata.get("times", [])
+            w = kdata.get("widget")
+            if not frames or not times or not w or not hasattr(w, "set_cutter_state"):
+                continue
+
+            kf = pick_knife_state_frame(frames, times, cur_time)
+            if not kf:
+                continue
+
+            enabled = bool(kf.enabled)
+            in_break = bool(kf.in_break)
+            is_working = bool(kf.is_working)
+
+            # 只要绑定到这个传送带，就认为“有剪刀”
+            has_cutter = True
+
+            w.set_cutter_state(has_cutter, enabled, in_break, is_working)
+
+
+
 
 
 def main():

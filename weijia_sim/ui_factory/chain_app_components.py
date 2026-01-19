@@ -309,6 +309,125 @@ def pick_folder_machine_frame(frames: List[FolderMachineFrame], times: List[floa
     return frames[i]
 
 
+# ==========================================
+# KnifeEnd / 设备状态 CSV 解析器
+# 适配格式:
+# sim_time,target,type,enabled,in_break,is_working,hook_device_ids
+# ==========================================
+@dataclass
+class KnifeStateFrame:
+    sim_time: float
+    target: str
+    enabled: bool
+    in_break: bool
+    is_working: bool
+
+
+def load_knife_state_frames(
+    csv_path: Path,
+    dev_id: str | None = None,
+) -> tuple[pd.DataFrame, list[KnifeStateFrame], list[float]]:
+    """
+    解析 KnifeEnd 设备状态 CSV，并按 hook_device_ids 过滤到指定传送带 dev_id。
+
+    参数：
+        csv_path : CSV 路径
+        dev_id   : 需要筛选的下游设备 id（例如 'i_1_2'）
+
+    返回：
+        df_raw, frames, times
+    """
+    if not csv_path or not csv_path.exists():
+        return pd.DataFrame(), [], []
+
+    try:
+        df_raw = pd.read_csv(csv_path)
+    except Exception:
+        return pd.DataFrame(), [], []
+
+    if df_raw.empty:
+        return df_raw, [], []
+
+    # 标准化列名
+    df_raw.columns = [str(c).strip() for c in df_raw.columns]
+    cols = {c.lower(): c for c in df_raw.columns}
+
+    def col(name: str) -> str | None:
+        return cols.get(name.lower())
+
+    # sim_time
+    c_time = col("sim_time") or col("time")
+    if not c_time:
+        return df_raw, [], []
+
+    df_raw[c_time] = pd.to_numeric(df_raw[c_time], errors="coerce").fillna(0.0)
+
+    # 其他列名
+    c_target = col("target")
+    c_enabled = col("enabled")
+    c_in_break = col("in_break")
+    c_is_working = col("is_working")
+    c_hook = col("hook_device_ids")
+
+    frames: list[KnifeStateFrame] = []
+    times: list[float] = []
+
+    for _, r in df_raw.iterrows():
+        t = float(r[c_time])
+
+        # 按 hook_device_ids 过滤到相关传送带
+        if dev_id and c_hook:
+            raw = r.get(c_hook, "")
+            ok = False
+            if isinstance(raw, str):
+                raw_s = raw.strip()
+                if raw_s:
+                    try:
+                        lst = ast.literal_eval(raw_s)
+                        if isinstance(lst, (list, tuple, set)):
+                            ok = dev_id in [str(x) for x in lst]
+                        else:
+                            ok = dev_id == str(lst)
+                    except Exception:
+                        # 简单兜底：直接字符串包含
+                        ok = dev_id in raw_s
+            if not ok:
+                continue
+
+        target = str(r.get(c_target, "") or "")
+
+        enabled = _to_bool(r.get(c_enabled, True)) if c_enabled else True
+        in_break = _to_bool(r.get(c_in_break, False)) if c_in_break else False
+        is_working = _to_bool(r.get(c_is_working, False)) if c_is_working else False
+
+        frames.append(
+            KnifeStateFrame(
+                sim_time=t,
+                target=target,
+                enabled=enabled,
+                in_break=in_break,
+                is_working=is_working,
+            )
+        )
+        times.append(t)
+
+    return df_raw, frames, times
+
+
+def pick_knife_state_frame(
+    frames: list[KnifeStateFrame],
+    times: list[float],
+    t: float,
+) -> KnifeStateFrame | None:
+    """按时间从 KnifeStateFrame 列表中取最近一帧"""
+    if not frames or not times:
+        return None
+    i = bisect.bisect_right(times, t) - 1
+    i = max(0, min(i, len(frames) - 1))
+    return frames[i]
+
+
+
 # =========================
 # 数据显示层（Raw Data Tables）
 # =========================
