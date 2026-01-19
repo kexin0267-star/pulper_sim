@@ -281,8 +281,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combo_scenarios = QtWidgets.QComboBox()
         self.combo_scenarios.currentTextChanged.connect(self.on_scenario_changed)
         row_scn.addWidget(self.combo_scenarios, 1)
+        # 🔄 新增：刷新按钮
+        self.btn_refresh_scen = QtWidgets.QPushButton("🔄 刷新")
+        self.btn_refresh_scen.setFixedHeight(25)
+        self.btn_refresh_scen.setFixedWidth(50)
+        self.btn_refresh_scen.clicked.connect(self._refresh_scenarios)
+        row_scn.addWidget(self.btn_refresh_scen, 0)
+
         self.btn_open_json = QtWidgets.QPushButton("📂 Open")
         self.btn_open_json.setFixedHeight(28)
+        self.btn_refresh_scen.setFixedWidth(50)
         self.btn_open_json.setStyleSheet(
             "background:#1976D2; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"
         )
