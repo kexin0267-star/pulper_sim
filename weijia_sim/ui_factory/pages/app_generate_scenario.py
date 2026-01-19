@@ -57,12 +57,15 @@ def gen_meta_block(scenario_id, description, until, dt, event_csv=None):
     enable_console: false
     enable_file: false
 """
-    # 如果用户选择了 CSV 文件，则追加配置
-    if event_csv and event_csv != "None":
-        yaml_str += f"""event_source:
-  file: {event_csv}
-"""
+    # 永远写 event_source，只是 file 不同
+    yaml_str += "event_source:\n"
+    if event_csv :
+        yaml_str += f"  file: {event_csv}\n"
+    else:
+        yaml_str += "  file: None\n"  # 这里是占位，将来你手动改成某个 csv 即可
+
     return yaml_str
+
 
 
 def gen_knife_end_device(knife_id, inner_conv_prefix, n_paths, action, hook_port):
@@ -118,14 +121,14 @@ def gen_base_devices_block(
 def gen_conveyors(n_paths, n_convs, first_conv_n_slots, inner_conv_slots, out_conv_slots, conv_interval,
                   out_path_count):
     lines = ["  # ---- Inner Conveyors (i_row_col) ----\n"]
-    for p in range(1, n_paths + 1):
+    for p in range(1, n_paths + 2):
         # 修改：第一段传送带命名为 i_{p}_1
         lines.append(
             f"""  i_{p}_1:\n    type: conveyor\n    params: {{ n_slots: {first_conv_n_slots}, interval: {conv_interval} }}\n""")
 
         # 修改：后续传送带命名为 i_{p}_{i}
         # ====== 这里修改：第2段也使用 first_conv_n_slots，其余使用 inner_conv_slots ======
-        for i in range(2, n_convs + 1):
+        for i in range(3, n_convs + 1):
             n_slots = first_conv_n_slots if i == 2 else inner_conv_slots
             lines.append(
                 f"""  i_{p}_{i}:\n    type: conveyor\n    params: {{ n_slots: {n_slots}, interval: {conv_interval}, init_filled_slots: [0,1,2,3,4,5] }}\n""")
