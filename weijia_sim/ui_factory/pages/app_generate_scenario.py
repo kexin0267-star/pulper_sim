@@ -66,7 +66,8 @@ def gen_meta_block(scenario_id, description, until, dt, event_csv=None):
 
 
 def gen_knife_end_device(knife_id, inner_conv_prefix, n_paths, action, hook_port):
-    hook_ids = [f"{inner_conv_prefix}_{p}" for p in range(1, n_paths + 1)]
+    # 修改：Hook ID 统一改为 i_{p}_1 格式 (第p排，第1个)
+    hook_ids = [f"i_{p}_1" for p in range(1, n_paths + 1)]
     return f"""  {knife_id}:
     type: end_device
     params:
@@ -102,26 +103,37 @@ def gen_base_devices_block(
     type: folder_machine
     params: {{ target_rack_id: {outer1_id}, interval: {folder_interval}, start_index: 0 }}
 """)
+
+    # 修改：中间 Batch 命名为 b_{i}
     for i in range(1, n_paths + 1):
-        lines.append(f"""  batch_{i}:\n    type: batch\n    params: {{ capacity: {batch_capacity} }}\n""")
+        lines.append(f"""  b_{i}:\n    type: batch\n    params: {{ capacity: {batch_capacity} }}\n""")
+
+    # 修改：终点 Batch 命名为 f_{i}
     for i in range(1, out_path_count + 1):
-        lines.append(f"""  final_{i}:\n    type: batch\n    params: {{ capacity: {final_capacity} }}\n""")
+        lines.append(f"""  f_{i}:\n    type: batch\n    params: {{ capacity: {final_capacity} }}\n""")
+
     return "".join(lines)
 
 
 def gen_conveyors(n_paths, n_convs, first_conv_n_slots, inner_conv_slots, out_conv_slots, conv_interval,
                   out_path_count):
-    lines = ["  # ---- Inner Conveyors ----\n"]
+    lines = ["  # ---- Inner Conveyors (i_row_col) ----\n"]
     for p in range(1, n_paths + 1):
+        # 修改：第一段传送带命名为 i_{p}_1
         lines.append(
-            f"""  inner_1_conv_{p}:\n    type: conveyor\n    params: {{ n_slots: {first_conv_n_slots}, interval: {conv_interval} }}\n""")
+            f"""  i_{p}_1:\n    type: conveyor\n    params: {{ n_slots: {first_conv_n_slots}, interval: {conv_interval} }}\n""")
+
+        # 修改：后续传送带命名为 i_{p}_{i}
         for i in range(2, n_convs + 1):
             lines.append(
-                f"""  inner_1_conv_{p}_{i}:\n    type: conveyor\n    params: {{ n_slots: {inner_conv_slots}, interval: {conv_interval}, init_filled_slots: [0,1,2,3,4,5] }}\n""")
-    lines.append("  # ---- Outer 2 Split Conveyors ----\n")
+                f"""  i_{p}_{i}:\n    type: conveyor\n    params: {{ n_slots: {inner_conv_slots}, interval: {conv_interval}, init_filled_slots: [0,1,2,3,4,5] }}\n""")
+
+    lines.append("  # ---- Outer 2 Split Conveyors (o_row_col) ----\n")
     for k in range(1, out_path_count + 1):
+        # 修改：连接 Outer2 的传送带命名为 o_{k}_1
         lines.append(
-            f"""  outer_2_conv_{k}:\n    type: conveyor\n    params: {{ n_slots: {out_conv_slots}, interval: {conv_interval} }}\n""")
+            f"""  o_{k}_1:\n    type: conveyor\n    params: {{ n_slots: {out_conv_slots}, interval: {conv_interval} }}\n""")
+
     return "".join(lines)
 
 
@@ -130,22 +142,37 @@ def gen_links(outer1_id, inner1_id, outer2_id, folder_id, pickup_pos, rack_drops
     lines = ["links:\n"]
     lines.append(f"  - {{ from: {folder_id}, to: {outer1_id} }}\n")
     lines.append(f"  - {{ from: {outer1_id}, to: {inner1_id}, params: {{ pickup_position: {pickup_pos} }} }}\n")
+
+    # 1. Inner Rack -> Inner Conveyor First (i_p_1)
     for p, drop in enumerate(rack_drops, start=1):
-        lines.append(f"  - {{ from: {inner1_id}, to: inner_1_conv_{p}, params: {{ rack_drop_pos: {drop} }} }}\n")
+        lines.append(f"  - {{ from: {inner1_id}, to: i_{p}_1, params: {{ rack_drop_pos: {drop} }} }}\n")
+
+    # 2. Inner Conveyor Chain -> Batch (b_p)
     for p in range(1, n_paths + 1):
         if n_convs_per_path == 1:
-            lines.append(f"  - {{ from: inner_1_conv_{p}, to: batch_{p} }}\n")
+            # 如果只有一段，直接连 b_{p}
+            lines.append(f"  - {{ from: i_{p}_1, to: b_{p} }}\n")
         else:
-            lines.append(f"  - {{ from: inner_1_conv_{p}, to: inner_1_conv_{p}_2 }}\n")
+            # 连第一段到第二段
+            lines.append(f"  - {{ from: i_{p}_1, to: i_{p}_2 }}\n")
+            # 连中间段
             for i in range(2, n_convs_per_path):
-                lines.append(f"  - {{ from: inner_1_conv_{p}_{i}, to: inner_1_conv_{p}_{i + 1} }}\n")
-            lines.append(f"  - {{ from: inner_1_conv_{p}_{n_convs_per_path}, to: batch_{p} }}\n")
+                lines.append(f"  - {{ from: i_{p}_{i}, to: i_{p}_{i + 1} }}\n")
+            # 连最后一段到 b_{p}
+            lines.append(f"  - {{ from: i_{p}_{n_convs_per_path}, to: b_{p} }}\n")
+
+    # 3. Batch (b_p) -> Outer 2 Rack
     for p in range(1, n_paths + 1):
-        lines.append(f"  - {{ from: batch_{p}, to: {outer2_id} }}\n")
+        lines.append(f"  - {{ from: b_{p}, to: {outer2_id} }}\n")
+
+    # 4. Outer 2 Rack -> Outer Conveyor (o_k_1)
     for k in range(1, out_path_count + 1):
-        lines.append(f"  - {{ from: {outer2_id}, to: outer_2_conv_{k} }}\n")
+        lines.append(f"  - {{ from: {outer2_id}, to: o_{k}_1 }}\n")
+
+    # 5. Outer Conveyor (o_k_1) -> Final Batch (f_k)
     for k in range(1, out_path_count + 1):
-        lines.append(f"  - {{ from: outer_2_conv_{k}, to: final_{k} }}\n")
+        lines.append(f"  - {{ from: o_{k}_1, to: f_{k} }}\n")
+
     return "".join(lines)
 
 
@@ -327,32 +354,38 @@ def draw_topology(n_paths, n_convs, out_paths):
     dot.node('O2', 'Outer 2')
     dot.edge('F', 'O1')
     dot.edge('O1', 'I1')
+
     with dot.subgraph(name='cluster_inner') as c:
         c.attr(label=f'Parallel Processing ({n_paths} paths)')
         c.attr(style='dashed')
         for p in range(1, n_paths + 1):
-            start = f'C_{p}_1'
-            end = f'C_{p}_{n_convs}'
-            batch = f'B_{p}'
-            c.node(start, f'C{p}-1')
-            c.node(batch, f'Batch {p}', shape='box')
+            # 新命名: i_{p}_1
+            start = f'i_{p}_1'
+            end = f'i_{p}_{n_convs}'
+            batch = f'b_{p}'  # 新命名: b_{p}
+
+            c.node(start, f'i_{p}_1')
+            c.node(batch, f'b_{p}', shape='box')
+
             if n_convs > 1:
-                c.node(end, f'C{p}-{n_convs}')
+                c.node(end, f'i_{p}_{n_convs}')
                 c.edge(start, end, style='dotted', label=f'x{n_convs}' if n_convs > 2 else '')
                 c.edge(end, batch)
             else:
                 c.edge(start, batch)
             dot.edge('I1', start)
             dot.edge(batch, 'O2')
+
     with dot.subgraph(name='cluster_out') as c:
         c.attr(label=f'Output Split ({out_paths})')
         for k in range(1, out_paths + 1):
-            cv = f'OC_{k}'
-            fn = f'Fin_{k}'
-            c.node(cv, f'OutC {k}')
-            c.node(fn, f'Final {k}', shape='box')
+            cv = f'o_{k}_1'  # 新命名: o_{k}_1
+            fn = f'f_{k}'  # 新命名: f_{k}
+            c.node(cv, f'o_{k}_1')
+            c.node(fn, f'f_{k}', shape='box')
             c.edge(cv, fn)
             dot.edge('O2', cv)
+
     return dot
 
 
@@ -476,6 +509,7 @@ with tab_gen:
     with step1_col1:
         if st.button("🚀 生成 YAML 并保存", type="primary", use_container_width=True, key="btn_gen_yaml_save"):
             try:
+
                 yaml_str = gen_meta_block(
                     scenario_id,
                     "Streamlit Generated",

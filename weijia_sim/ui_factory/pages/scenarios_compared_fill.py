@@ -355,17 +355,65 @@ with tab_Fill:
 
         st.dataframe(show_df, use_container_width=True, height=520)
 
-    # ----------------- 两场景对比 -----------------
     # ----------------- 多场景对比 -----------------
     else:
-        st.subheader("多场景对比：同一设备在多个场景下的 fill_ratio 曲线")
+        import json
+        from pathlib import Path
+        import streamlit as st
 
+
+        @st.cache_data
+        def get_scenario_description(scenario: str) -> str:
+            """
+            根据场景名，从对应的 JSON 里读 meta.description。
+            """
+            info = scenario_map[scenario]
+
+            # 这里根据你自己的 scenario_map 结构做适配：
+            # 情况 1：scenario_map[scenario] 直接就是 json 文件路径
+            if isinstance(info, (str, Path)):
+                json_path = Path(info)
+
+            # 情况 2：scenario_map[scenario] 是 dict / 对象，里面有 json_path 字段
+            else:
+                # 示例：如果你是 dict
+                # json_path = Path(info["json_path"])
+                # 示例：如果你是自定义 dataclass
+                # json_path = Path(info.json_path)
+                json_path = Path(info.json_path)  # 按你项目里真实字段名改一下
+
+            try:
+                with open(json_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                desc = data.get("meta", {}).get("description", "")
+                return desc or ""
+            except Exception as e:
+                # 读失败就返回空字符串，不让页面报错
+                return ""
+
+        st.subheader("多场景对比：同一设备在多个场景下的 fill_ratio 曲线")
         labels = list(scenario_map.keys())
         picked_scenarios = st.multiselect(
             "选择要对比的场景（至少两个）",
             options=labels,
             default=labels[:2] if len(labels) >= 2 else labels,
         )
+        if picked_scenarios:
+            st.caption("当前已选文件的完整名称及场景描述：")
+            for scenario in picked_scenarios:
+                desc = get_scenario_description(scenario)
+
+                # 1）先显示完整文件名（不被截断）
+                st.code(scenario, language=None)
+
+                # 2）再显示这个场景的描述
+                if desc:
+                    st.markdown(f"**描述：** {desc}")
+                else:
+                    st.markdown("**描述：** （该场景未填写 description）")
+
+                # 3）多个场景之间加条分割线，视觉上更清楚
+                st.markdown("---")
 
         if len(picked_scenarios) < 2:
             st.info("请至少选择两个场景进行对比。")
