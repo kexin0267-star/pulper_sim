@@ -1171,7 +1171,12 @@ with tab_Fill:
         }
         cmp_df = cmp_df.rename(columns=rename_map)
 
-        st.subheader(f"设备 {device_file_name} — 多场景曲线对比")
+
+        default_title = f"设备 {device_file_name} — 多场景曲线对比"
+        # 提供一个输入框让用户编辑
+        title_str = st.text_input("图标题（可编辑）", value=default_title)
+        # 用用户输入的标题来展示
+        st.subheader(title_str)
 
         # 直接用 st.line_chart（自动颜色 + 图例 + 美观）
         st.line_chart(cmp_df)
@@ -1308,17 +1313,10 @@ with tab_sim:
 
                                     # 针对本场景的 SimManagerConfig
                                     # 你说命名方式和 run_id 无关，所以这里保持原来的写法即可
-                                    manager_cfg_override = SimManagerConfig(
-                                        until=50.0,
-                                        run_id="r001",
-                                    )
 
-                                    manager = SimManager(
-                                        scenario_cfg=scfg,
-                                        manager_cfg_override=manager_cfg_override,
-                                    )
-
+                                    manager = SimManager(scenario_cfg=scfg,)
                                     st.text(f"场景 {scenario_name} 初始化完成，开始运行...")
+
 
                                     t0 = time.time()
 
@@ -1329,7 +1327,7 @@ with tab_sim:
                                         manager.run()
 
                                     t1 = time.time()
-
+                                    st.text(f'final sim time: {manager.env.now}')
                                     # 保存仿真信息（按你原来的逻辑来）
                                     _ = manager.save_info()
 
