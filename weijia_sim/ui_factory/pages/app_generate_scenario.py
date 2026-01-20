@@ -98,7 +98,7 @@ def gen_small_pack_devices(base_id: str, n_paths: int, n_convs: int,
             f"""  {dev_id}:
     type: end_device
     params:
-      end_type: SmallPack
+      end_type: PackageEnd
       hook_device_ids: ["{hook_id}"]
       action: {action}
       hook_port: {hook_port}

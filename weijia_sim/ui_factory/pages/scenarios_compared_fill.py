@@ -1182,7 +1182,7 @@ with tab_Fill:
         st.line_chart(cmp_df)
 
         # ========= 🔴 新增：首次满仓时间统计（fill_ratio ≥ 1） =========
-        st.subheader("首次满仓时间统计（fill_ratio ≥ 1）")
+        st.subheader("首次满仓时间统计")
         first_full_records = []
         for name, s in series_map.items():
             # s.index 为 time，s.values 为该场景在该设备上的 fill_ratio
