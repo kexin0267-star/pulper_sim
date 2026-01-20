@@ -68,9 +68,9 @@ def gen_meta_block(scenario_id, description, until, dt, event_csv=None):
 
 
 
-def gen_knife_end_device(knife_id, inner_conv_prefix, n_paths, action, hook_port):
+def gen_knife_end_device(knife_id,  n_paths, action, hook_port):
     # 修改：Hook ID 统一改为 i_{p}_1 格式 (第p排，第1个)
-    hook_ids = [f"i_{p}_1" for p in range(1, n_paths + 1)]
+    hook_ids = [f"i_{p}_2" for p in range(1, n_paths + 1)]
     return f"""  {knife_id}:
     type: end_device
     params:
@@ -79,6 +79,32 @@ def gen_knife_end_device(knife_id, inner_conv_prefix, n_paths, action, hook_port
       action: {action}
       hook_port: {hook_port}
 """
+def gen_small_pack_devices(base_id: str, n_paths: int, n_convs: int,
+                           action: str, hook_port: str) -> str:
+    """
+    批量生成“小包机”设备，每条 inner path 一个：
+      - 设备 id：{base_id}_{p}，比如 small_pack_1, small_pack_2, ...
+      - 每个小包机挂在该 path 的最后一段传送带 i_{p}_{n_convs} 后面
+    """
+    lines = []
+
+    for p in range(1, n_paths + 1):
+        dev_id = f"{base_id}_{p}"          # e.g. small_pack_1
+        hook_id = f"i_{p}_{n_convs}"       # e.g. i_1_3 （最后一段传送带）
+
+        lines.append(
+            f"""  {dev_id}:
+    type: end_device
+    params:
+      end_type: SmallPack
+      hook_device_ids: ["{hook_id}"]
+      action: {action}
+      hook_port: {hook_port}
+"""
+        )
+
+    return "".join(lines)
+
 
 
 def gen_base_devices_block(
@@ -246,6 +272,7 @@ def compile_devices(devices: dict):
                    if any(k not in ("total_slots", "init_upper", "upper_init", "upper_cap", "upper_min")
                           for k in params.keys()) else {}),
             })
+
         elif dtype == "conveyor":
             conveyors.append({
                 "id": dev_id, "n_slots": int(_must(params, "n_slots")),
@@ -254,22 +281,25 @@ def compile_devices(devices: dict):
                                if k not in ("n_slots", "interval", "dt")}}
                    if any(k not in ("n_slots", "interval", "dt") for k in params.keys()) else {}),
             })
+
         elif dtype in ("batch", "batchputgetdevice"):
             cap = params.get("capacity", params.get("batch_size"))
             batch_devices.append({"id": dev_id, "capacity": int(cap) if cap is not None else 100})
+
         elif dtype in ("end_device",):
-            end_type = params.get("end_type", "KnifeEnd")
-            hook_ids = params.get("hook_device_ids", [])
-            hook_port = params.get("hook_port", "drop")
-            ed_params = {k: v for k, v in params.items()
-                         if k not in ("end_type", "hook_device_ids")}
-            ed_params.setdefault("hook_port", hook_port)
+
+            end_type = str(params.pop("end_type", "KnifeEnd"))
+            hook_ids = params.pop("hook_device_ids", [])
+            if not isinstance(hook_ids, list):
+                hook_ids = [hook_ids]
+            params.setdefault("hook_port", "drop")
             end_devices.append({
                 "id": dev_id,
-                "type": str(end_type),
-                "hook_device_ids": list(hook_ids) if isinstance(hook_ids, list) else [],
-                "params": ed_params
+                "type": end_type,  # KnifeEnd / SmallPack
+                "hook_device_ids": hook_ids,
+                "params": params,  # 里面是 action / hook_port / 自定义参数
             })
+
         elif dtype in ("folder_machine",):
             folder_machine.append({
                 "id": dev_id,
@@ -521,7 +551,6 @@ with tab_gen:
     with step1_col1:
         if st.button("🚀 生成 YAML 并保存", type="primary", use_container_width=True, key="btn_gen_yaml_save"):
             try:
-
                 yaml_str = gen_meta_block(
                     scenario_id,
                     "Streamlit Generated",
@@ -537,7 +566,15 @@ with tab_gen:
                     o2_total, o2_init, o2_cap, o2_min,
                     n_paths, out_paths
                 )
-                yaml_str += gen_knife_end_device("knife_1", "inner_1_conv", n_paths, knife_action, "drop")
+                yaml_str += gen_knife_end_device("k_1",  n_paths, knife_action, "drop")
+
+                yaml_str += gen_small_pack_devices(
+                    base_id="p",  # 设备前缀 p_1, p_2, ...
+                    n_paths=n_paths,
+                    n_convs=n_convs,  # 单路 conveyor 数量，最后一段就是 i_{p}_{n_convs}
+                    action="pack",  # 随便起名，和你内核协议保持一致
+                    hook_port="drop"  # 一般也是 drop / exit 之类
+                )
                 yaml_str += gen_conveyors(
                     n_paths, n_convs,
                     i1_roll, inner_conv_len, outer_conv_len,
