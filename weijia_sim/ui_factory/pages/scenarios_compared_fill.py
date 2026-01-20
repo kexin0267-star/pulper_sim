@@ -1,4 +1,4 @@
-# from __future__ import annotations
+# import plotly.express as px
 # from typing import List
 # import pandas as pd
 # import streamlit as st
@@ -357,29 +357,49 @@
 #
 #     # ----------------- 多场景对比 -----------------
 #     else:
-#
 #         st.subheader("多场景对比：同一设备在多个场景下的 fill_ratio 曲线")
 #
+#         # 1. 选择要对比的场景（目录来自 scenario_map）
 #         labels = list(scenario_map.keys())
 #         picked_scenarios = st.multiselect(
 #             "选择要对比的场景（至少两个）",
 #             options=labels,
 #             default=labels[:2] if len(labels) >= 2 else labels,
 #         )
+#
 #         if picked_scenarios:
 #             st.caption("当前已选文件的完整名称：")
 #             for scenario in picked_scenarios:
-#                 # 使用 code 或 text 可以完整显示长文本，不会被截断
+#                 # 使用 code 显示完整名称，不被截断
 #                 st.code(scenario, language=None)
 #
 #         if len(picked_scenarios) < 2:
 #             st.info("请至少选择两个场景进行对比。")
 #             st.stop()
 #
+#         # 2. 图例名称（场景显示名）可编辑
+#         st.subheader("场景图例名称（可编辑）")
+#         display_name_map: dict[str, str] = {}
+#
+#         with st.expander("展开编辑场景图例名称（可选）", expanded=False):
+#             for name in picked_scenarios:
+#                 display_name = st.text_input(
+#                     f"场景「{name}」的图例名称",
+#                     value=name,
+#                     key=f"legend_name_{name}",
+#                     help="这里填写的名字会显示在图表图例和统计表里。",
+#                 )
+#                 display_name_map[name] = display_name
+#
+#         # 确保没有编辑时也有默认值
+#         for name in picked_scenarios:
+#             display_name_map.setdefault(name, name)
+#
+#         # 3. 场景目录映射
 #         scenario_dirs = {name: scenario_map[name] for name in picked_scenarios}
 #
-#         # 共同的设备 CSV 名字（同一个设备）
-#         file_sets = []
+#         # 4. 找到所有场景共同拥有的监控 CSV（同一个设备）
+#         file_sets: list[set[str]] = []
 #         for name, d in scenario_dirs.items():
 #             files = {p.name for p in d.glob("monitor__*_fill_ratio.csv")}
 #             file_sets.append(files)
@@ -395,22 +415,25 @@
 #             options=common_files,
 #         )
 #
-#         # --- 全局 action/status 过滤配置 ---
+#         # 5. 全局 action / status 过滤配置
 #         st.subheader("全局 Filters（对所有场景统一生效）")
 #
-#         # 汇总所有 action/status
-#         all_actions = set()
-#         all_status = set()
-#         raw_map = {}
+#         all_actions: set[str] = set()
+#         all_status: set[str] = set()
+#         raw_map: dict[str, pd.DataFrame] = {}
 #
 #         for name, d in scenario_dirs.items():
 #             df_raw = _load_csv(d / device_file_name)
 #             raw_map[name] = df_raw
 #
 #             if "action" in df_raw.columns:
-#                 all_actions.update(df_raw["action"].dropna().astype(str).unique().tolist())
+#                 all_actions.update(
+#                     df_raw["action"].dropna().astype(str).unique().tolist()
+#                 )
 #             if "status" in df_raw.columns:
-#                 all_status.update(df_raw["status"].dropna().astype(str).unique().tolist())
+#                 all_status.update(
+#                     df_raw["status"].dropna().astype(str).unique().tolist()
+#                 )
 #
 #         all_actions = sorted(all_actions)
 #         all_status = sorted(all_status)
@@ -437,8 +460,8 @@
 #                 value=True,
 #             )
 #
-#         # --- 按过滤规则生成每个场景的曲线 ---
-#         series_map = {}
+#         # 6. 按过滤规则生成每个场景的时间序列：series_map[name] = Series(time -> fill_ratio)
+#         series_map: dict[str, pd.Series] = {}
 #
 #         for name, df_raw in raw_map.items():
 #             df = df_raw.copy()
@@ -461,63 +484,121 @@
 #                 .sort_index()
 #             )
 #             if not s.empty:
+#                 # key 用“内部场景名”（真实目录名），避免显示名重复导致丢线
 #                 series_map[name] = s
 #
 #         if not series_map:
 #             st.warning("筛选后全部为空，无可对比数据。")
 #             st.stop()
 #
-#         # --- 合并为宽表（用于 st.line_chart） ---
+#         # 7. 合并为宽表：index=time，列=内部场景名
 #         cmp_df = pd.DataFrame(series_map)
-#         st.subheader(f"设备 {device_file_name} — 多场景曲线对比")
 #
-#         # 直接用 st.line_chart（自动颜色 + 图例 + 美观）
-#         st.line_chart(cmp_df)
+#         # 8. 标题（可编辑）
+#         default_title = f"设备 {device_file_name} — 多场景曲线对比"
+#         title_str = st.text_input("图标题（可编辑）", value=default_title)
+#         st.subheader(title_str)
 #
-#         # ========= 🔴 新增：首次满仓时间统计（fill_ratio ≥ 1） =========
-#         st.subheader("首次满仓时间统计（fill_ratio ≥ 1）")
-#         first_full_records = []
+#         # 9. 用 Plotly 画折线图：横轴=仿真时间，纵轴=充满率
+#         #    先转成长表：time, scenario_internal, fill_ratio，再映射显示名
+#         plot_df = cmp_df.reset_index().rename(columns={"index": "time"})
+#
+#         long_df = plot_df.melt(
+#             id_vars="time",
+#             var_name="scenario_internal",
+#             value_name="fill_ratio",
+#         )
+#
+#         long_df["scenario"] = long_df["scenario_internal"].map(
+#             lambda n: display_name_map.get(n, n)
+#         )
+#
+#         fig = px.line(
+#             long_df,
+#             x="time",
+#             y="fill_ratio",
+#             color="scenario",  # 按显示名区分多条线
+#             labels={
+#                 "time": "仿真时间",
+#                 "fill_ratio": "占有率",
+#                 "scenario": "场景",
+#             },
+#         )
+#
+#         # 坐标轴和交互行为设置：
+#         # - dragmode="pan"：拖动是平移
+#         # - fixedrange=True：禁止缩放，但允许平移
+#         fig.update_layout(
+#             xaxis_title="仿真时间",
+#             yaxis_title="占有率",
+#             legend_title_text="场景",
+#             dragmode="pan",
+#         )
+#         fig.update_xaxes(fixedrange=True)
+#         fig.update_yaxes(fixedrange=True)
+#
+#         # 交互配置：
+#         # - scrollZoom=False：滚轮不缩放
+#         # - 去掉缩放相关按钮，只保留基本工具
+#         st.plotly_chart(
+#             fig,
+#             use_container_width=True,
+#             config={
+#                 "scrollZoom": False,
+#                 "modeBarButtonsToRemove": [
+#                     "zoom", "zoomIn", "zoomOut",
+#                     "autoScale", "resetScale2d",
+#                     "zoom2d", "zoomIn2d", "zoomOut2d",
+#                     "select2d", "lasso2d",
+#                 ],
+#             },
+#         )
+#
+#         # ========= 首次满仓时间统计（fill_ratio ≥ 1） =========
+#         st.subheader("首次满仓时间统计")
+#
+#         records = []
 #         for name, s in series_map.items():
-#             # s.index 为 time，s.values 为该场景在该设备上的 fill_ratio
-#             mask_full = s >= 1.0  # 如需更宽松可以改成 >= 0.999
+#             mask_full = s >= 1.0
 #             if mask_full.any():
 #                 first_t = s.index[mask_full][0]
-#                 has_full = True
+#                 first_val = first_t
 #             else:
-#                 first_t = None
-#                 has_full = False
+#                 first_val = "无"
 #
-#             first_full_records.append(
+#             records.append(
 #                 {
-#                     "scenario": name,
-#                     "first_full_time": first_t,
-#                     "has_full": has_full,
+#                     "场景名": display_name_map.get(name, name),  # 显示名
+#                     "首次满仓时间": first_val,  # 中文列名
 #                 }
 #             )
 #
-#         ff_df = pd.DataFrame(first_full_records)
+#         stat_df = pd.DataFrame(records)
 #
-#         if not ff_df.empty:
-#             # 排序：先能满仓的，再按时间从小到大
-#             ff_df_display = ff_df.sort_values(
-#                 by=["has_full", "first_full_time"],
-#                 ascending=[False, True],
-#             )
 #
-#             col_stat1, col_stat2 = st.columns([2, 1])
+#         # 排序："无" 放最后
+#         def sort_key(v):
+#             return float("inf") if v == "无" else v
 #
-#             with col_stat1:
-#                 st.dataframe(
-#                     ff_df_display,
-#                     use_container_width=True,
-#                     height=min(300, 60 + 30 * len(ff_df_display)),
-#                 )
 #
-#         # ========= 🔴 新增部分结束 =========
-#         # 表格展示
-#         st.subheader("对比数据")
+#         stat_df = stat_df.sort_values(
+#             by="首次满仓时间",
+#             key=lambda col: col.map(sort_key)
+#         )
+#
 #         st.dataframe(
-#             cmp_df.reset_index().rename(columns={"index": "time"}).head(300),
+#             stat_df,
+#             use_container_width=True,
+#             height=min(300, 60 + 30 * len(stat_df)),
+#         )
+#
+#         # 11. 对比数据明细表（列名用显示名，便于阅读）
+#         st.subheader("对比数据")
+#         cmp_df_display = cmp_df.rename(
+#             columns={name: display_name_map.get(name, name) for name in cmp_df.columns}
+#         )
+#         st.dataframe(
+#             cmp_df_display.reset_index().rename(columns={"index": "time"}).head(300),
 #             use_container_width=True,
 #         )
 #
@@ -604,17 +685,10 @@
 #
 #                                     # 针对本场景的 SimManagerConfig
 #                                     # 你说命名方式和 run_id 无关，所以这里保持原来的写法即可
-#                                     manager_cfg_override = SimManagerConfig(
-#                                         until=50.0,
-#                                         run_id="r001",
-#                                     )
 #
-#                                     manager = SimManager(
-#                                         scenario_cfg=scfg,
-#                                         manager_cfg_override=manager_cfg_override,
-#                                     )
-#
+#                                     manager = SimManager(scenario_cfg=scfg,)
 #                                     st.text(f"场景 {scenario_name} 初始化完成，开始运行...")
+#
 #
 #                                     t0 = time.time()
 #
@@ -625,7 +699,7 @@
 #                                         manager.run()
 #
 #                                     t1 = time.time()
-#
+#                                     st.text(f'final sim time: {manager.env.now}')
 #                                     # 保存仿真信息（按你原来的逻辑来）
 #                                     _ = manager.save_info()
 #
@@ -670,17 +744,16 @@
 #                                 pd.DataFrame(results),
 #                                 use_container_width=True,
 #                             )
-#
-#
 
 
-from __future__ import annotations
+import plotly.express as px
 from typing import List
 import pandas as pd
 import streamlit as st
 import time
 from pathlib import Path
 import shutil
+import json  # ✅ 新增：用于读取 JSON 获取 meta.id
 
 from weijia_sim.common.data_config import SimManagerConfig
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
@@ -698,6 +771,9 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 # 目录结构：out_1/<scenario_name>/...
 ARCHIVE_ROOT = Path(WEIJIA_BASE_DIR) / "out_1"
 ARCHIVE_ROOT.mkdir(exist_ok=True)
+
+# Generator 生成 JSON 的目录（与仿真运行 Tab 中的 scan_path 一致）
+INPUT_DIR = Path(save_path)
 
 
 # ========= helpers =========
@@ -1032,48 +1108,86 @@ with tab_Fill:
         st.dataframe(show_df, use_container_width=True, height=520)
 
     # ----------------- 多场景对比 -----------------
+    # ----------------- 多场景对比 -----------------
     else:
-
         st.subheader("多场景对比：同一设备在多个场景下的 fill_ratio 曲线")
 
+        # 1. 选择要对比的场景（目录来自 scenario_map）
         labels = list(scenario_map.keys())
         picked_scenarios = st.multiselect(
             "选择要对比的场景（至少两个）",
             options=labels,
             default=labels[:2] if len(labels) >= 2 else labels,
         )
+
+        # 2. 用 JSON meta.id 作为“场景名”
+        #    scenario_id_map: folder_name -> meta.id（找不到就退回 folder_name）
+        scenario_id_map: dict[str, str] = {}
+
         if picked_scenarios:
-            st.caption("当前已选文件的完整名称：")
-            for scenario in picked_scenarios:
-                # 使用 code 或 text 可以完整显示长文本，不会被截断
-                st.code(scenario, language=None)
+            for folder_name in picked_scenarios:
+                # 默认先用文件夹名兜底
+                meta_id = folder_name
+                json_path = None
+
+                # 特殊情况：[当前 output] 通常没有对应 JSON，直接用名字即可
+                if folder_name != "[当前 output]" and INPUT_DIR.exists():
+                    # 精确匹配：<folder>.json
+                    exact = list(INPUT_DIR.glob(f"{folder_name}.json"))
+                    if exact:
+                        json_path = exact[0]
+                    else:
+                        # 模糊匹配：文件名里包含 folder_name
+                        fuzzy = [p for p in INPUT_DIR.glob("*.json") if folder_name in p.stem]
+                        if fuzzy:
+                            json_path = fuzzy[0]
+
+                    if json_path is not None and json_path.exists():
+                        try:
+                            with open(json_path, "r", encoding="utf-8") as f:
+                                cfg = json.load(f)
+                            meta_id = cfg.get("meta", {}).get("id", folder_name)
+                        except Exception:
+                            # 解析失败就用 folder_name
+                            meta_id = folder_name
+
+                scenario_id_map[folder_name] = meta_id
+
+        # 展示选中的场景名（用 meta.id）
+        if picked_scenarios:
+            st.caption("选中场景（JSON meta.id）：")
+            for folder in picked_scenarios:
+                scene_name = scenario_id_map.get(folder, folder)
+                st.code(scene_name, language=None)
 
         if len(picked_scenarios) < 2:
             st.info("请至少选择两个场景进行对比。")
             st.stop()
 
-        # ========= 🔴 新增：图例名称（场景显示名）可编辑 =========
+        # 3. 图例名称（场景显示名）可编辑，默认 = meta.id
         st.subheader("场景图例名称（可编辑）")
         display_name_map: dict[str, str] = {}
 
         with st.expander("展开编辑场景图例名称（可选）", expanded=False):
-            for name in picked_scenarios:
+            for folder in picked_scenarios:
+                default_name = scenario_id_map.get(folder, folder)
                 display_name = st.text_input(
-                    f"场景「{name}」的图例名称",
-                    value=name,
-                    key=f"legend_name_{name}",
-                    help="这里填写的名字会显示在图表图例和统计表里。",
+                    f"场景 {folder} 的图例名称",
+                    value=default_name,
+                    key=f"legend_name_{folder}",
+                    help="这里填写的名字会显示在图表图例、统计表和对比数据列名中。",
                 )
-                display_name_map[name] = display_name
+                display_name_map[folder] = display_name
 
-        # 确保没有编辑时也有默认值
-        for name in picked_scenarios:
-            display_name_map.setdefault(name, name)
+        # 确保没有编辑时也有默认值（仍用 meta.id）
+        for folder in picked_scenarios:
+            display_name_map.setdefault(folder, scenario_id_map.get(folder, folder))
 
+        # 4. 场景目录映射（内部仍然用“文件夹名”作为 key）
         scenario_dirs = {name: scenario_map[name] for name in picked_scenarios}
 
-        # 共同的设备 CSV 名字（同一个设备）
-        file_sets = []
+        # 5. 找到所有场景共同拥有的监控 CSV（同一个设备）
+        file_sets: list[set[str]] = []
         for name, d in scenario_dirs.items():
             files = {p.name for p in d.glob("monitor__*_fill_ratio.csv")}
             file_sets.append(files)
@@ -1089,22 +1203,25 @@ with tab_Fill:
             options=common_files,
         )
 
-        # --- 全局 action/status 过滤配置 ---
+        # 6. 全局 action / status 过滤配置
         st.subheader("全局 Filters（对所有场景统一生效）")
 
-        # 汇总所有 action/status
-        all_actions = set()
-        all_status = set()
-        raw_map = {}
+        all_actions: set[str] = set()
+        all_status: set[str] = set()
+        raw_map: dict[str, pd.DataFrame] = {}
 
         for name, d in scenario_dirs.items():
             df_raw = _load_csv(d / device_file_name)
             raw_map[name] = df_raw
 
             if "action" in df_raw.columns:
-                all_actions.update(df_raw["action"].dropna().astype(str).unique().tolist())
+                all_actions.update(
+                    df_raw["action"].dropna().astype(str).unique().tolist()
+                )
             if "status" in df_raw.columns:
-                all_status.update(df_raw["status"].dropna().astype(str).unique().tolist())
+                all_status.update(
+                    df_raw["status"].dropna().astype(str).unique().tolist()
+                )
 
         all_actions = sorted(all_actions)
         all_status = sorted(all_status)
@@ -1131,8 +1248,8 @@ with tab_Fill:
                 value=True,
             )
 
-        # --- 按过滤规则生成每个场景的曲线 ---
-        series_map = {}
+        # 7. 按过滤规则生成每个场景的时间序列：series_map[folder] = Series(time -> fill_ratio)
+        series_map: dict[str, pd.Series] = {}
 
         for name, df_raw in raw_map.items():
             df = df_raw.copy()
@@ -1155,78 +1272,125 @@ with tab_Fill:
                 .sort_index()
             )
             if not s.empty:
+                # key 仍然用“内部场景名”（文件夹名），避免显示名重复导致丢线
                 series_map[name] = s
 
         if not series_map:
             st.warning("筛选后全部为空，无可对比数据。")
             st.stop()
 
-        # --- 合并为宽表（用于 st.line_chart） ---
+        # 8. 合并为宽表：index=time，列=内部场景名（文件夹名）
         cmp_df = pd.DataFrame(series_map)
 
-        # 🔴 新增：根据 display_name_map 重命名列，影响图例显示
-        rename_map = {
-            internal_name: display_name_map.get(internal_name, internal_name)
-            for internal_name in cmp_df.columns
-        }
-        cmp_df = cmp_df.rename(columns=rename_map)
-
-
+        # 9. 标题（可编辑）
         default_title = f"设备 {device_file_name} — 多场景曲线对比"
-        # 提供一个输入框让用户编辑
         title_str = st.text_input("图标题（可编辑）", value=default_title)
-        # 用用户输入的标题来展示
         st.subheader(title_str)
 
-        # 直接用 st.line_chart（自动颜色 + 图例 + 美观）
-        st.line_chart(cmp_df)
+        # 10. 用 Plotly 画折线图：横轴=仿真时间，纵轴=充满率
+        #     先转成长表：time, scenario_internal, fill_ratio，再映射显示名
+        plot_df = cmp_df.reset_index().rename(columns={"index": "time"})
 
-        # ========= 🔴 新增：首次满仓时间统计（fill_ratio ≥ 1） =========
-        st.subheader("首次满仓时间统计（fill_ratio ≥ 1）")
-        first_full_records = []
+        long_df = plot_df.melt(
+            id_vars="time",
+            var_name="scenario_internal",
+            value_name="fill_ratio",
+        )
+
+        # 使用 display_name_map 作为最终图例名称
+        long_df["scenario"] = long_df["scenario_internal"].map(
+            lambda n: display_name_map.get(n, scenario_id_map.get(n, n))
+        )
+
+        fig = px.line(
+            long_df,
+            x="time",
+            y="fill_ratio",
+            color="scenario",  # 按“图例名称”区分多条线
+            labels={
+                "time": "仿真时间",
+                "fill_ratio": "充满率",
+                "scenario": "场景",
+            },
+        )
+
+        # 坐标轴和交互行为设置：
+        # - dragmode="pan"：拖动是平移
+        # - fixedrange=True：禁止缩放（但仍可平移）
+        fig.update_layout(
+            xaxis_title="仿真时间",
+            yaxis_title="充满率",
+            legend_title_text="场景",
+            dragmode="pan",
+        )
+        fig.update_xaxes(fixedrange=True)
+        fig.update_yaxes(fixedrange=True)
+
+        # 交互配置：
+        # - scrollZoom=False：滚轮不缩放
+        # - 去掉缩放相关按钮，只保留基本工具
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            config={
+                "scrollZoom": False,
+                "modeBarButtonsToRemove": [
+                    "zoom", "zoomIn", "zoomOut",
+                    "autoScale", "resetScale2d",
+                    "zoom2d", "zoomIn2d", "zoomOut2d",
+                    "select2d", "lasso2d",
+                ],
+            },
+        )
+
+        # 11. 首次满仓时间统计（fill_ratio ≥ 1）
+        st.subheader("首次满仓时间统计")
+
+        records = []
         for name, s in series_map.items():
-            # s.index 为 time，s.values 为该场景在该设备上的 fill_ratio
-            mask_full = s >= 1.0  # 如需更宽松可以改成 >= 0.999
+            mask_full = s >= 1.0
             if mask_full.any():
                 first_t = s.index[mask_full][0]
-                has_full = True
+                first_val = first_t
             else:
-                first_t = None
-                has_full = False
+                first_val = "无"
 
-            first_full_records.append(
+            records.append(
                 {
-                    "scenario_internal": name,
-                    "scenario": display_name_map.get(name, name),  # 显示名
-                    "first_full_time": first_t,
-                    "has_full": has_full,
+                    "场景名": display_name_map.get(name, scenario_id_map.get(name, name)),
+                    "首次满仓时间": first_val,
                 }
             )
 
-        ff_df = pd.DataFrame(first_full_records)
+        stat_df = pd.DataFrame(records)
 
-        if not ff_df.empty:
-            # 排序：先能满仓的，再按时间从小到大
-            ff_df_display = ff_df.sort_values(
-                by=["has_full", "first_full_time"],
-                ascending=[False, True],
-            )
 
-            col_stat1, col_stat2 = st.columns([2, 1])
+        # 排序："无" 放最后
+        def sort_key(v):
+            return float("inf") if v == "无" else v
 
-            with col_stat1:
-                cols_to_show = ["scenario", "first_full_time", "has_full"]
-                cols_to_show = [c for c in cols_to_show if c in ff_df_display.columns]
-                st.dataframe(
-                    ff_df_display[cols_to_show],
-                    use_container_width=True,
-                    height=min(300, 60 + 30 * len(ff_df_display)),
-                )
 
-        # 表格展示
-        st.subheader("对比数据")
+        stat_df = stat_df.sort_values(
+            by="首次满仓时间",
+            key=lambda col: col.map(sort_key),
+        )
+
         st.dataframe(
-            cmp_df.reset_index().rename(columns={"index": "time"}).head(300),
+            stat_df,
+            use_container_width=True,
+            height=min(300, 60 + 30 * len(stat_df)),
+        )
+
+        # 12. 对比数据明细表（列名用“图例名称”，便于阅读）
+        st.subheader("对比数据")
+        cmp_df_display = cmp_df.rename(
+            columns={
+                name: display_name_map.get(name, scenario_id_map.get(name, name))
+                for name in cmp_df.columns
+            }
+        )
+        st.dataframe(
+            cmp_df_display.reset_index().rename(columns={"index": "time"}).head(300),
             use_container_width=True,
         )
 
@@ -1312,11 +1476,8 @@ with tab_sim:
                                     get_logger(filename=scenario_name)  # 初始化日志
 
                                     # 针对本场景的 SimManagerConfig
-                                    # 你说命名方式和 run_id 无关，所以这里保持原来的写法即可
-
                                     manager = SimManager(scenario_cfg=scfg,)
                                     st.text(f"场景 {scenario_name} 初始化完成，开始运行...")
-
 
                                     t0 = time.time()
 

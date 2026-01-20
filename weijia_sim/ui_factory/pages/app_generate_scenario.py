@@ -98,7 +98,7 @@ def gen_small_pack_devices(base_id: str, n_paths: int, n_convs: int,
             f"""  {dev_id}:
     type: end_device
     params:
-      end_type: SmallPack
+      end_type: PackageEnd
       hook_device_ids: ["{hook_id}"]
       action: {action}
       hook_port: {hook_port}
@@ -466,7 +466,8 @@ with tab_gen:
     with st.sidebar:
         st.header("⚙️ 场景参数配置")
         with st.expander("0. 全局设置 (Meta)", expanded=False):
-            scenario_id = st.text_input("ID (文件名)", "scenario_test")
+            file_name = st.text_input("文件名", "scenario test")
+            scenario_id = st.text_input("ID", "scenario_test")
             until_time = st.number_input("Sim Time", 100.0)
             dt_time = st.number_input("dt", 1.0)
 
@@ -606,7 +607,7 @@ with tab_gen:
 
                 # 写入磁盘
                 current_dir.mkdir(parents=True, exist_ok=True)
-                yaml_path = current_dir / f"{scenario_id}.yaml"
+                yaml_path = current_dir / f"{file_name}.yaml"
                 with open(yaml_path, "w", encoding="utf-8") as f:
                     f.write(yaml_str)
 
