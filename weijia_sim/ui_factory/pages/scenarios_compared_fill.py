@@ -357,9 +357,6 @@ with tab_Fill:
 
     # ----------------- 多场景对比 -----------------
     else:
-        # ==========================================
-        # 多场景对比：同一设备在多个场景下的 fill_ratio 曲线
-        # ==========================================
         st.subheader("多场景对比：同一设备在多个场景下的 fill_ratio 曲线")
 
         # 1. 选择要对比的场景（目录来自 scenario_map）
@@ -523,7 +520,7 @@ with tab_Fill:
             color="scenario",  # 按显示名区分多条线
             labels={
                 "time": "仿真时间",
-                "fill_ratio": "充满率",
+                "fill_ratio": "占有率",
                 "scenario": "场景",
             },
         )
@@ -533,7 +530,7 @@ with tab_Fill:
         # - fixedrange=True：禁止缩放，但允许平移
         fig.update_layout(
             xaxis_title="仿真时间",
-            yaxis_title="充满率",
+            yaxis_title="占有率",
             legend_title_text="场景",
             dragmode="pan",
         )
