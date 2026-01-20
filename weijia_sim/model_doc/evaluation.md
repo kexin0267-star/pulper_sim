@@ -196,4 +196,4 @@
 
 
 
-pandoc evaluation.md --standalone --css github-markdown.min.css -o evaluation.html
+pandoc evaluation.md --standalone --css table.css -o evaluation.html
