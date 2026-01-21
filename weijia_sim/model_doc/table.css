@@ -134,3 +134,38 @@ pre{
   table{ page-break-inside: avoid; }
   a{ color: inherit; text-decoration: none; }
 }
+
+/* ---- Center figures (Pandoc) ---- */
+figure {
+  margin: 1.5em auto;
+  text-align: center;
+}
+
+figure img {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Optional: nicer caption */
+figcaption {
+  margin-top: 0.5em;
+  font-size: 0.9em;
+  color: #555;
+}
+
+/* ---- Figure numbering for Pandoc HTML ---- */
+body {
+  counter-reset: figure;
+}
+
+figure {
+  counter-increment: figure;
+  margin: 1.5em auto;
+  text-align: center;
+}
+
+figcaption::before {
+  content: "Figure " counter(figure) ": ";
+  font-weight: bold;
+}

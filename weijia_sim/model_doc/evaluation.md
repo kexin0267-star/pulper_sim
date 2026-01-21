@@ -96,8 +96,11 @@
 下图展示了三种评估场景下，外循环的占有率随仿真时间的变化趋势，对比了稳态运行与不同故障情境下的差异。
 
 
-![single_lane_outer_fill.png](single_lane_outer_fill.png)
-![single_lane_first_fill.png](single_lane_first_fill.png)
+![单通道外循环随仿真时间占有率变化](single_lane_outer_fill.png){#fig:single-outer}
+
+
+![单通道外循环首次占满时间](single_lane_first_fill.png){#fig:single-first}
+
 
 ---
 
@@ -180,7 +183,7 @@
 ### 仿真结果总结
 
 ![multi_lane_outer_fill.png](multi_lane_outer_fill.png)
-
+![multi_lane_first_fill.png](multi_lane_first_fill.png)
 仿真结果表明，在多通道结构下，**随着发生故障的小包机数量逐步增加，外循环被占满的时间明显缩短**。 该结果与实际工业生产中的规律一致：
 **末端工序能力下降越多，前端与中间缓存被“顶满”的速度越快**，系统越早表现为不可持续运行状态。
 
@@ -188,4 +191,4 @@
 
 
 
-pandoc evaluation.md --toc --toc-depth=3  --standalone --css table.css -o evaluation.html
+pandoc evaluation.md  --number-sections --toc --toc-depth=3  --standalone --css table.css -o evaluation.html
