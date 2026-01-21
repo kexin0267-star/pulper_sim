@@ -21,7 +21,6 @@ from AII_qt import (
     ConveyorCellState,
 )
 
-# --调用的组件文件（数据解析/表格/仿真worker/json编辑）--。
 from chain_app_components import (
     OuterFrame,
     load_outer_frames,
@@ -33,11 +32,16 @@ from chain_app_components import (
     JsonEditorPage,
     CsvEditorPage,
     load_device_rate_data,
-# 新增 Knife 状态相关
+    # 新增 Knife 状态相关
     KnifeStateFrame,
     load_knife_state_frames,
     pick_knife_state_frame,
+    # 新增 SmallPack 小包机状态相关
+    SmallPackStateFrame,
+    load_smallpack_state_frames,
+    pick_smallpack_state_frame,
 )
+
 
 # =========================================================
 # [ADD] Folder Machine import
@@ -99,6 +103,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # 剪刀 / 刀具状态映射: dev_id -> {'frames': [], 'times': [], 'widget': widget}
         self.knife_state_map: Dict[str, Any] = {}
+
+        # 小包机状态映射: dev_id -> {'frames': [], 'times': [], 'widget': widget}
+        self.pack_state_map: Dict[str, Any] = {}
 
         # 播放状态
         self.playing = False
@@ -865,6 +872,50 @@ class MainWindow(QtWidgets.QMainWindow):
                 except Exception as e:
                     loaded_list.append(f"⚠️ KnifeState load error ({dev_id}) -> {knife_file.name}: {e}")
 
+        # =========================================================
+        # 7. 加载 SmallPack / 小包机状态，并绑定到对应传送带
+        # =========================================================
+        self.pack_state_map.clear()
+
+        # ✅ 把所有小包机 csv 都找出来（这里用文件名包含 "p_" 或 "smallpack" 来识别）
+        pack_candidates = [
+            p for p in all_csvs
+            if p.suffix.lower() == ".csv"
+               and ("p_" in p.stem.lower() or "smallpack" in p.stem.lower())
+        ]
+
+        if pack_candidates and hasattr(self.phys_panel, "devices"):
+            # 为了可控，按文件名字母排序（比如 p_1, p_2, p_3, p_4）
+            pack_candidates.sort(key=lambda x: x.name.lower())
+
+            # 遍历所有设备；只对有 set_packer_state 的传送带挂小包机
+            for dev_id, widget in self.phys_panel.devices.items():
+                if not hasattr(widget, "set_packer_state"):
+                    continue
+
+                # 如果这个 dev_id 已经成功绑定过小包机，就不用再找了
+                if dev_id in self.pack_state_map:
+                    continue
+
+                # 依次尝试所有小包机 csv，看哪一个里真的有这个 dev_id 的记录
+                for pack_file in pack_candidates:
+                    try:
+                        _, p_frames, p_times = load_smallpack_state_frames(pack_file, dev_id=dev_id)
+                        if p_frames and p_times:
+                            # 找到了：把这一条线和这个文件绑定起来
+                            self.pack_state_map[dev_id] = {
+                                "frames": p_frames,
+                                "times": p_times,
+                                "widget": widget,
+                            }
+                            loaded_list.append(
+                                f"📦 PackState ({dev_id}) -> {pack_file.name}"
+                            )
+                            break  # ✅ 这个 dev_id 已经匹配到一个文件，跳出 pack_file 循环
+                    except Exception as e:
+                        loaded_list.append(
+                            f"⚠️ PackState load error ({dev_id}) -> {pack_file.name}: {e}"
+                        )
 
         self.on_reset()
         QtCore.QTimer.singleShot(100, lambda: self.phys_panel.update())
@@ -935,6 +986,12 @@ class MainWindow(QtWidgets.QMainWindow):
             if w and hasattr(w, "set_cutter_state"):
                 # 没有剪刀 or 不工作
                 w.set_cutter_state(False, False, False, False)
+
+        # Reset 时清空小包机状态
+        for _, pdata in self.pack_state_map.items():
+            w = pdata.get("widget")
+            if w and hasattr(w, "set_packer_state"):
+                w.set_packer_state(False, False, False, False)
 
     def on_step(self):
         self.playing = False
@@ -1152,6 +1209,22 @@ class MainWindow(QtWidgets.QMainWindow):
             has_cutter = True
 
             w.set_cutter_state(has_cutter, enabled, in_break, is_working)
+
+        # =================================================
+        #   播放时更新 SmallPack / 小包机状态
+        # =================================================
+        for dev_id, data in self.pack_state_map.items():
+            frames = data.get("frames", [])
+            times = data.get("times", [])
+            widget = data.get("widget")
+            if not widget or not frames:
+                continue
+
+            pf = pick_smallpack_state_frame(frames, times, cur_time)
+            if not pf:
+                widget.set_packer_state(False, False, False, False)
+            else:
+                widget.set_packer_state(True, pf.enabled, pf.in_break, pf.is_working)
 
 
 

@@ -1108,7 +1108,6 @@ with tab_Fill:
         st.dataframe(show_df, use_container_width=True, height=520)
 
     # ----------------- 多场景对比 -----------------
-    # ----------------- 多场景对比 -----------------
     else:
         st.subheader("多场景对比：同一设备在多个场景下的 fill_ratio 曲线")
 

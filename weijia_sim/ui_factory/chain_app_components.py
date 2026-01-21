@@ -426,6 +426,101 @@ def pick_knife_state_frame(
     i = max(0, min(i, len(frames) - 1))
     return frames[i]
 
+# 在 KnifeStateFrame 那块附近加上（紧挨着就行）:contentReference[oaicite:6]{index=6}
+@dataclass
+class SmallPackStateFrame:
+    t: float
+    target: str | None
+    end_type: str
+    enabled: bool
+    in_break: bool
+    is_working: bool
+
+
+def load_smallpack_state_frames(
+    csv_path: Path,
+    dev_id: str | None = None,
+) -> tuple[pd.DataFrame, list[SmallPackStateFrame], list[float]]:
+    """
+    解析小包机状态 CSV，格式默认跟 KnifeEnd 一样：
+    - sim_time
+    - target
+    - type
+    - enabled
+    - in_break
+    - is_working
+    - hook_device_ids
+    如果 dev_id 不为空，则只保留 hook_device_ids 里包含该 dev_id 的行。
+    """
+    if not csv_path or not csv_path.exists():
+        return pd.DataFrame(), [], []
+
+    df_raw = pd.read_csv(csv_path)
+    cols = df_raw.columns
+
+    def _get(name: str, default=None):
+        return df_raw[name] if name in cols else default
+
+    t_col = _get("sim_time")
+    target_col = _get("target")
+    type_col = _get("type")
+    enabled_col = _get("enabled")
+    break_col = _get("in_break")
+    working_col = _get("is_working")
+    hook_col = _get("hook_device_ids")
+
+    frames: list[SmallPackStateFrame] = []
+    times: list[float] = []
+
+    for _, row in df_raw.iterrows():
+        try:
+            t = float(row.get("sim_time", 0.0))
+        except Exception:
+            continue
+
+        # 如果指定了 dev_id，就检查 hook_device_ids 是否包含它
+        if dev_id and hook_col is not None:
+            hooks = row.get("hook_device_ids", "")
+            if isinstance(hooks, str):
+                if dev_id not in hooks:
+                    continue
+
+        target = str(row.get("target", "")).strip() or None
+        end_type = str(row.get("type", "")).strip() or "SmallPack"
+
+        enabled = bool(row.get("enabled", False))
+        in_break = bool(row.get("in_break", False))
+        is_working = bool(row.get("is_working", False))
+
+        frames.append(
+            SmallPackStateFrame(
+                t=t,
+                target=target,
+                end_type=end_type,
+                enabled=enabled,
+                in_break=in_break,
+                is_working=is_working,
+            )
+        )
+        times.append(t)
+
+    return df_raw, frames, times
+
+
+def pick_smallpack_state_frame(
+    frames: list[SmallPackStateFrame],
+    times: list[float],
+    t: float,
+) -> SmallPackStateFrame | None:
+    """按时间从 SmallPackStateFrame 列表中取最近一帧"""
+    if not frames or not times:
+        return None
+    i = bisect.bisect_right(times, t) - 1
+    i = max(0, min(i, len(frames) - 1))
+    return frames[i]
+
+
+
 
 
 # =========================

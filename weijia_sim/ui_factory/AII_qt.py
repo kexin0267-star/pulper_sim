@@ -938,182 +938,7 @@ class InnerRackWidget(BaseDeviceWidget):
         p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
 
 
-# class ContinuousConveyorWidget(BaseDeviceWidget):
-#     def __init__(self, dev_id: str, total_slots: int = 10, orientation: str = "vertical", parent=None):
-#         super().__init__(dev_id, parent)
-#         self.total_slots = max(1, int(total_slots))
-#         self.orientation = orientation.lower()
-#         self._reverse = False
-#         self.is_cutter = False
-#         self.is_cutter = False
-#
-#         self.margin = 6
-#         self.label_h = 16
-#         self.slot_long = 30
-#         self.slot_short = 14
-#         self.gap = 4
-#
-#         self._cells: List[ConveyorCellState] = [ConveyorCellState(False, None) for _ in range(self.total_slots)]
-#         self.frames: List[Frame] = []
-#         self.times: List[float] = []
-#         self._current_frame_idx = -1
-#         self.update_geometry_size()
-#
-#     def set_orientation(self, orientation: str):
-#         ori = orientation.lower()
-#         if ori in ("horizontal", "vertical") and ori != self.orientation:
-#             self.orientation = ori
-#             self.update_geometry_size()
-#             self.update()
-#
-#     def set_reverse(self, reverse: bool):
-#         self._reverse = bool(reverse)
-#         self.update()
-#
-#     def update_geometry_size(self):
-#         if self.orientation == "horizontal":
-#             w = self.margin * 2 + self.total_slots * (self.slot_short + self.gap) - self.gap
-#             h = self.margin * 2 + self.label_h + self.slot_long
-#         else:
-#             w = self.margin * 2 + self.slot_long
-#             h = self.margin * 2 + self.label_h + self.total_slots * (self.slot_short + self.gap) - self.gap
-#         self.setFixedSize(int(w), int(h))
-#
-#     def set_total_slots(self, total: int):
-#         self.total_slots = max(1, int(total))
-#         self._cells = [ConveyorCellState(False, None) for _ in range(self.total_slots)]
-#         self.update_geometry_size()
-#         self.update()
-#
-#     def clear(self):
-#         self._cells = [ConveyorCellState(False, None) for _ in range(self.total_slots)]
-#         self.update()
-#
-#     def get_entry_point(self) -> QPointF:
-#         if self.orientation == "horizontal":
-#             return QPointF(0.0, float(self.height() / 2 + self.label_h / 2))
-#         return QPointF(float(self.width() / 2), 0.0)
-#
-#     def get_exit_point(self) -> QPointF:
-#         if self.orientation == "horizontal":
-#             return QPointF(float(self.width()), float(self.height() / 2 + self.label_h / 2))
-#         return QPointF(float(self.width() / 2), float(self.height()))
-#
-#     def set_cells(self, cells: List[ConveyorCellState]):
-#         self._cells = cells[: self.total_slots]
-#         if len(self._cells) < self.total_slots:
-#             self._cells.extend([ConveyorCellState(False, None)] * (self.total_slots - len(self._cells)))
-#         self.update()
-#
-#     def set_frames(self, frames: List[Frame]):
-#         self.frames = frames
-#         self.times = [f.sim_time for f in frames]
-#         self._current_frame_idx = -1
-#         self.update()
-#
-#     def set_time(self, t: float):
-#         if not self.times:
-#             return
-#         idx = bisect.bisect_right(self.times, t)
-#         idx = max(0, min(idx - 1, len(self.times) - 1))
-#         if idx != self._current_frame_idx:
-#             self._current_frame_idx = idx
-#             frame = self.frames[idx]
-#             for i in range(self.total_slots):
-#                 slot_data = frame.by_id.get(i)
-#                 is_occupied = slot_data.occupied if slot_data else False
-#
-#                 # 如果这一帧有数据，更新 cells
-#                 ball_id = _first_ball_id(slot_data.ball_id) if (slot_data and slot_data.occupied) else None
-#
-#                 if i < len(self._cells):
-#                     self._cells[i].occupied = is_occupied
-#                     self._cells[i].group_id = ball_id
-#             self.update()
-#
-#     def paintEvent(self, _):
-#         try:
-#             p = QPainter(self)
-#             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-#             p.setBrush(QColor("#FAFAFA"))
-#             p.setPen(QPen(QColor("#BDBDBD"), 1))
-#             p.drawRect(self.rect().adjusted(1, 1, -1, -1))
-#             self.paint_id(p)
-#
-#             x0 = self.margin
-#             y0 = self.margin + self.label_h
-#
-#             for i in range(self.total_slots):
-#                 if self.orientation == "horizontal":
-#                     rect = QRectF(x0 + i * (self.slot_short + self.gap), y0, self.slot_short, self.slot_long)
-#                     # 默认橙色 (备用)
-#                     default_color = QColor("#FF9800")
-#                 else:
-#                     rect = QRectF(x0, y0 + i * (self.slot_short + self.gap), self.slot_long, self.slot_short)
-#                     # 默认绿色 (备用)
-#                     default_color = QColor("#8BC34A")
-#
-#                 state = self._cells[i] if i < len(self._cells) else None
-#
-#                 p.setPen(QPen(QColor("#9E9E9E"), 1))
-#                 if state and state.occupied:
-#                     # --- [修改] 传送带颜色 ---
-#                     if state.group_id:  # 这里的 group_id 其实就是 ball_id
-#                         p.setBrush(get_item_color(state.group_id))
-#                     else:
-#                         p.setBrush(default_color)
-#
-#                     p.drawRect(rect)
-#                 else:
-#                     p.setBrush(Qt.BrushStyle.NoBrush)
-#                     p.drawRect(rect)
-#             # # 👇 新增：如果这条带子是裁切带，在终点画一个剪刀图标
-#             # if getattr(self, "is_cutter", False):
-#             #
-#             #     # 根据方向，确定“终点”的位置
-#             #     if self.orientation == "vertical":
-#             #         # 竖向带：终点在右侧中间
-#             #         cx = self.width() - 14
-#             #         cy = self.height() / 2
-#             #     else:
-#             #         # 横向带：终点在下侧中间
-#             #         cx = self.width() / 2
-#             #         cy = self.height() - 14
-#             #
-#             #     p.setPen(QColor("#D32F2F"))  # 深红色剪刀（你喜欢也可以换纯黑）
-#             #     font = QFont("Arial", 20, QFont.Weight.Bold)
-#             #     p.setFont(font)
-#             #
-#             #     # 画剪刀符号，无背景
-#             #     p.drawText(
-#             #         QRectF(cx - 20, cy+6, 20, 20),
-#             #         Qt.AlignmentFlag.AlignCenter,
-#             #         "✂"
-#             #     )
-#             if getattr(self, "is_cutter", False):
-#                 # 剪刀大小（你可以自己调）
-#                 scissor_size = 18
-#
-#                 # 👇 固定放在传送带控件的左下角
-#                 cx = 12  # 距离左边 12 像素
-#                 cy = self.height() - 12  # 距离底部 12 像素
-#
-#                 p.setPen(QColor("#00E676"))  # 剪刀颜色，你也可以用黑色 QColor(0,0,0)
-#                 font = QFont("Arial", scissor_size, QFont.Weight.Bold)
-#                 p.setFont(font)
-#
-#                 # 根据大小给一点包围框，方便居中绘制
-#                 box = scissor_size + 6
-#
-#                 p.drawText(
-#                     QRectF(cx - box / 2, cy - (box / 2) +5, box, box),
-#                     Qt.AlignmentFlag.AlignCenter,
-#                     "✂"
-#                 )
-#
-#             p.end()
-#         except Exception:
-#             traceback.print_exc()
+
 class ContinuousConveyorWidget(BaseDeviceWidget):
     def __init__(self, dev_id: str, total_slots: int = 10, orientation: str = "vertical", parent=None):
         super().__init__(dev_id, parent)
@@ -1138,9 +963,19 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
         self._cutter_in_break: bool = False
         self._cutter_working: bool = False
 
+        # -------- 小包机状态（SmallPack，图标）--------
+        self._has_packer: bool = False
+        self._packer_enabled: bool = False
+        self._packer_in_break: bool = False
+        self._packer_working: bool = False
+
+        # -------- Final Batch 上方大长方体装包机（静态，无动画）--------
+        # 这条带子如果是“最终批处理/装包”的带子，就可以打这个标记
+        self._has_final_batch_packer_block: bool = False
+
         self.update_geometry_size()
 
-    # 让外部（MainWindow）可以设置当前剪刀状态
+    # ========= 外部接口：设置剪刀状态 =========
     def set_cutter_state(self, has_cutter: bool, enabled: bool, in_break: bool, is_working: bool):
         has_cutter = bool(has_cutter)
         enabled = bool(enabled)
@@ -1157,6 +992,40 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
             self._cutter_enabled = enabled
             self._cutter_in_break = in_break
             self._cutter_working = is_working
+            self.update()
+
+    # ========= 外部接口：设置小包机状态（原有小图标 📦） =========
+    def set_packer_state(self, has_packer: bool, enabled: bool, in_break: bool, is_working: bool):
+        """
+        由 MainWindow 在播放时调用，用于更新小包机状态。
+        has_packer=True 表示这条带子“挂了小包机”，否则整条带子不画小包机图标。
+        """
+        has_packer = bool(has_packer)
+        enabled = bool(enabled)
+        in_break = bool(in_break)
+        is_working = bool(is_working)
+
+        if (
+            has_packer != self._has_packer
+            or enabled != self._packer_enabled
+            or in_break != self._packer_in_break
+            or is_working != self._packer_working
+        ):
+            self._has_packer = has_packer
+            self._packer_enabled = enabled
+            self._packer_in_break = in_break
+            self._packer_working = is_working
+            self.update()
+
+    # ========= 新增：final batch 长方体装包机（静态方块） =========
+    def set_final_batch_packer(self, enabled: bool):
+        """
+        将该传送带标记为“最终批处理带”，在传送带上方画一个长方体装包机（无动画）。
+        enabled=True 时显示，False 不显示。
+        """
+        enabled = bool(enabled)
+        if enabled != self._has_final_batch_packer_block:
+            self._has_final_batch_packer_block = enabled
             self.update()
 
     def set_orientation(self, orientation: str):
@@ -1231,70 +1100,163 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
                     self._cells[i].group_id = ball_id
             self.update()
 
+    # ========= 内部：画剪刀图标 =========
     def _draw_cutter_icon(self, p: QPainter):
         """
         剪刀画法（用 ✂ 字符）：
         - 只要 _has_cutter 为 True，就在『当前传送带的正下方、水平居中』画一把剪刀
-        - 剪刀不和传送带重叠，刚好在它下面（相当于当前带与下一条带之间）
-        - 不再旋转字体，让系统自己渲染 ✂，保证真的是“剪刀”而不是奇怪图形
-        颜色：
-            enabled = False             → 灰色
-            enabled = True & in_break   → 红色（休息）
-            enabled = True & working    → 绿色（工作）
         """
         if not getattr(self, "_has_cutter", False):
             return
 
-        # ===== 颜色逻辑 =====
         if not self._cutter_enabled:
-            color = QColor("#9E9E9E")  # 灰：关机/未启用
+            color = QColor("#9E9E9E")
         elif self._cutter_in_break:
             color = QColor("#D32F2F")  # 🔴 红：休息
         elif self._cutter_working:
             color = QColor("#00C853")  # 🟢 绿：工作
         else:
-            color = QColor("#9E9E9E")  # 兜底：灰
+            color = QColor("#9E9E9E")
 
-        # ===== 剪刀大小 =====
-        icon_size = 18  # ← 想更大/更小就改这里，例如 14 / 20 / 24
+        icon_size = 18
         box = icon_size + 6
 
-        # ===== 传送带底边位置，按方向算 =====
         x0 = self.margin
         y0 = self.margin + self.label_h
 
         if self.orientation == "horizontal":
-            # 横向带：高度基本就是 slot_long
             belt_bottom = y0 + self.slot_long
         else:
-            # 竖向带：高度 = total_slots * (slot_short + gap) - gap
             belt_bottom = y0 + self.total_slots * (self.slot_short + self.gap) - self.gap
 
-        # ===== 剪刀中心位置：在传送带正下方、水平居中 =====
         cx = self.width() / 2.0
-
-        # 在传送带下方留一点间距，避免压在带上
-        offset = 4  # ← 想离传送带远一点就把 4 改大，例如 8/12
+        offset = 4
         cy = belt_bottom + icon_size / 2.0 + offset
-
-        # 防止画出 widget 边界外（底边）
         max_cy = self.height() - self.margin - icon_size / 2.0 - 1
         cy = min(cy, max_cy)
 
-        # ===== 绘剪刀 ✂（不旋转字体，保证是清楚的剪刀符号）=====
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(color)
-
-        # 字体可以用系统默认，也可以指定一个表情/符号字体
         font = QFont("Arial", icon_size, QFont.Weight.Bold)
         p.setFont(font)
-
         p.drawText(
             QRectF(cx - box / 2, cy - box / 2, box, box),
             Qt.AlignmentFlag.AlignCenter,
             "✂"
         )
+        p.restore()
+
+    # ========= 内部：画小包机图标（小图标 📦，原逻辑）=========
+    def _draw_packer_icon(self, p: QPainter):
+        """
+        小包机画法：
+        - 只要 _has_packer 为 True，就在『传送带下方偏右』画一个小方块，里面写 📦
+        """
+        if not getattr(self, "_has_packer", False):
+            return
+
+        if not self._packer_enabled:
+            color = QColor("#BDBDBD")
+        elif self._packer_in_break:
+            color = QColor("#FB8C00")  # 🟠 橙：休息
+        elif self._packer_working:
+            color = QColor("#1565C0")  # 🔵 蓝：工作
+        else:
+            color = QColor("#757575")
+
+        size = 18.0
+
+        x0 = self.margin
+        y0 = self.margin + self.label_h
+
+        if self.orientation == "horizontal":
+            belt_bottom = y0 + self.slot_long
+        else:
+            belt_bottom = y0 + self.total_slots * (self.slot_short + self.gap) - self.gap
+
+        w = self.width()
+        cx = w - 16.0
+        offset = 4
+        cy = belt_bottom + size / 2.0 + offset
+        max_cy = self.height() - self.margin - size / 2.0 - 1
+        cy = min(cy, max_cy)
+
+        rect = QRectF(cx - size / 2.0, cy - size / 2.0, size, size)
+
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(color)
+        p.setPen(Qt.GlobalColor.black)
+        p.drawRoundedRect(rect, 3, 3)
+
+        p.setPen(Qt.GlobalColor.white)
+        font = QFont("Arial", 9, QFont.Weight.Bold)
+        p.setFont(font)
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "📦")
+        p.restore()
+
+    # ========= 新增：final batch 上方长方体装包机（静态）=========
+    def _draw_final_batch_packer_block(self, p: QPainter):
+        """
+        在传送带“上面”画一个压在带子上的长方体，用来表示最终装包机（无动画）。
+        - 横向带：长方体在带子上方居中
+        - 竖向带：长方体在带子最上端外侧居中
+        """
+        if not self._has_final_batch_packer_block:
+            return
+
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        x0 = self.margin
+        y0 = self.margin + self.label_h+200
+
+        if self.orientation == "horizontal":
+            # 整个传送带区域
+            belt_w = self.total_slots * (self.slot_short + self.gap) - self.gap
+            belt_h = self.slot_long
+            belt_x = x0
+            belt_y = y0
+
+            # 方块尺寸：略小于带宽，放在带子上方/贴着带子
+            block_w = min(80.0, belt_w * 0.8)
+            block_h = 18.0
+
+            cx = belt_x + belt_w / 2.0
+            # 贴着带子上边缘
+            cy = belt_y - block_h / 2.0 + 2
+
+        else:
+            # 竖向带
+            belt_w = self.slot_long
+            belt_h = self.total_slots * (self.slot_short + self.gap) - self.gap
+            belt_x = x0
+            belt_y = y0
+
+            block_w = 40
+            block_h = 80
+
+            # 放在带子上方正中间（更像一个“坐”在带子入口上的装包机）
+            cx = belt_x + belt_w / 2.0
+            cy = belt_y - block_h / 2.0 + 2
+
+        rect = QRectF(cx - block_w / 2.0, cy - block_h / 2.0, block_w, block_h)
+
+        # 颜色用蓝灰色 + 边框，比较像一个机器箱体
+        p.setBrush(QColor("#90CAF9"))   # 填充
+        p.setPen(QPen(QColor("#1E88E5"), 2))
+        p.drawRoundedRect(rect, 4, 4)
+
+        # 顶部再画一条小阴影线，增加一点“立体感”
+        p.setPen(QPen(QColor(255, 255, 255, 180), 1))
+        p.drawLine(rect.left() + 2, rect.top() + 3, rect.right() - 2, rect.top() + 3)
+
+        # 写一个简单的文字说明（BP = Batch Packer）
+        p.setPen(QColor("#0D47A1"))
+        font = QFont("Arial", 8, QFont.Weight.Bold)
+        p.setFont(font)
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "PACK")
 
         p.restore()
 
@@ -1313,18 +1275,15 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
             for i in range(self.total_slots):
                 if self.orientation == "horizontal":
                     rect = QRectF(x0 + i * (self.slot_short + self.gap), y0, self.slot_short, self.slot_long)
-                    # 默认橙色 (备用)
                     default_color = QColor("#FF9800")
                 else:
                     rect = QRectF(x0, y0 + i * (self.slot_short + self.gap), self.slot_long, self.slot_short)
-                    # 默认绿色 (备用)
                     default_color = QColor("#8BC34A")
 
                 state = self._cells[i] if i < len(self._cells) else None
 
                 p.setPen(QPen(QColor("#9E9E9E"), 1))
                 if state and state.occupied:
-                    # 有货：根据 group_id 上色
                     if state.group_id:
                         p.setBrush(get_item_color(str(state.group_id)))
                     else:
@@ -1334,12 +1293,19 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
 
                 p.drawRoundedRect(rect, 3, 3)
 
-            # 画剪刀
+            # 在画完传送带格子后，叠加各种图标
+            # Final batch 装包机长方体（在最上面）
+            self._draw_final_batch_packer_block(p)
+            # 裁切机图标
             self._draw_cutter_icon(p)
+            # 小包机图标
+            self._draw_packer_icon(p)
 
             p.end()
         except Exception:
             traceback.print_exc()
+
+
 
 
 # =========================
@@ -1432,6 +1398,9 @@ class PhysicalPanel(QWidget):
                 wid = cfg.get("id")
                 cap = cfg.get("capacity", 1)
                 w = ContinuousConveyorWidget(wid, total_slots=cap, orientation="vertical", parent=self)
+                # ⭐ 自动识别终点设备（f_1, f_2, f_3...）
+                if isinstance(wid, str) and wid.startswith("f_"):
+                    w.set_final_batch_packer(True)
                 self.devices[wid] = w
 
             for link in self.links:
