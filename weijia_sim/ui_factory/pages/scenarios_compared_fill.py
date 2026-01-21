@@ -747,6 +747,7 @@
 
 
 import plotly.express as px
+import plotly.graph_objects as go
 from typing import List
 import pandas as pd
 import streamlit as st
@@ -1345,6 +1346,9 @@ with tab_Fill:
         # 11. 首次满仓时间统计（fill_ratio ≥ 1）
         st.subheader("首次满仓时间统计")
 
+        # ➕ 新增：是否显示小数点
+        show_decimal = st.toggle("显示小数点", value=True)
+
         records = []
         for name, s in series_map.items():
             mask_full = s >= 1.0
@@ -1353,6 +1357,13 @@ with tab_Fill:
                 first_val = first_t
             else:
                 first_val = "无"
+
+            # ➕ 控制显示格式
+            if first_val != "无":
+                first_val = float(first_val)
+                if not show_decimal:
+                    # 不显示小数 → 取整
+                    first_val = int(round(first_val))
 
             records.append(
                 {
@@ -1378,6 +1389,7 @@ with tab_Fill:
             stat_df,
             use_container_width=True,
             height=min(300, 60 + 30 * len(stat_df)),
+            hide_index=True  # 👈 加上这一行即可隐藏索引
         )
 
         # 12. 对比数据明细表（列名用“图例名称”，便于阅读）
