@@ -1250,7 +1250,7 @@ class ContinuousConveyorWidget(BaseDeviceWidget):
 
         # 顶部再画一条小阴影线，增加一点“立体感”
         p.setPen(QPen(QColor(255, 255, 255, 180), 1))
-        p.drawLine(rect.left() + 2, rect.top() + 3, rect.right() - 2, rect.top() + 3)
+        p.drawLine(int(rect.left() + 2), int(rect.top() + 3), int(rect.right() - 2), int(rect.top() + 3))
 
         # 写一个简单的文字说明（BP = Batch Packer）
         p.setPen(QColor("#0D47A1"))
