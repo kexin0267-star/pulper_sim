@@ -8,6 +8,7 @@ import sys
 import glob
 import json
 import bisect
+import time
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -32,11 +33,9 @@ from chain_app_components import (
     JsonEditorPage,
     CsvEditorPage,
     load_device_rate_data,
-    # 新增 Knife 状态相关
     KnifeStateFrame,
     load_knife_state_frames,
     pick_knife_state_frame,
-    # 新增 SmallPack 小包机状态相关
     SmallPackStateFrame,
     load_smallpack_state_frames,
     pick_smallpack_state_frame,
@@ -680,6 +679,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Error", "Physical Panel not ready.")
             return
 
+        t_start = time.perf_counter()
         # =========================================================
         # 1. 加载 Outer Rack / Storage Rack
         # =========================================================
@@ -704,7 +704,7 @@ class MainWindow(QtWidgets.QMainWindow):
                             self.outer_df = df
                             self.outer_frames = frames
                             self.model_out.set_df(df)
-                            self.view_out.resizeColumnsToContents()
+                            # self.view_out.resizeColumnsToContents()
                             self.data_tabs.setTabText(0, oid)
                             self.frame_slider.setMaximum(max(0, len(frames) - 1))
                             model = self.model_out
@@ -712,7 +712,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         else:
                             view, model = self._add_table_tab_dynamic(oid)
                             model.set_df(df)
-                            view.resizeColumnsToContents()
+                            # view.resizeColumnsToContents()
 
                         if frames:
                             w_outer.set_total_slots(frames[0].total)
@@ -762,7 +762,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
                     view, model = self._add_table_tab_dynamic(fid)
                     model.set_df(df)
-                    view.resizeColumnsToContents()
+                    # view.resizeColumnsToContents()
 
                     self.folder_data[fid] = {
                         "df": df, "frames": frames, "times": times,
@@ -788,7 +788,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     df, frames, times, n = load_conveyor_frames(f_path, cid, ConveyorCellState)
                     view, model = self._add_table_tab_dynamic(cid)
                     model.set_df(df)
-                    view.resizeColumnsToContents()
+                    # view.resizeColumnsToContents()
                     real_widget.set_total_slots(n)
                     self.conveyor_data[cid] = {
                         "frames": frames, "times": times,
@@ -801,13 +801,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # =========================================================
         # 5. [FIX] 严格加载速度变化文件（支持 monitor_ 前缀）
-        # 规则：文件名中必须出现 dev_id，且 dev_id 后必须“立刻”接：
-        #      _rate_change 或 __rate_change
-        #      后面允许追加：_v2 / _20260107 等
-        # 示例：
-        #   ✅ monitor_outer_2_rate_change.csv
-        #   ✅ monitor_outer_2__rate_change_20260107.csv
-        #   ❌ monitor_outer_2_conv_1_rate_change.csv
         # =========================================================
         if hasattr(self.phys_panel, "devices"):
             for dev_id, widget in self.phys_panel.devices.items():
@@ -920,11 +913,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.on_reset()
         QtCore.QTimer.singleShot(100, lambda: self.phys_panel.update())
 
-        short_msg = f"已处理 {len(loaded_list)} 个设备。\n"
-        if len(loaded_list) > 20:
-            short_msg += "\n".join(loaded_list[:20]) + "\n... (more)"
-        else:
-            short_msg += "\n".join(loaded_list)
+        # short_msg = f"已处理 {len(loaded_list)} 个设备。\n"
+        # if len(loaded_list) > 20:
+        #     short_msg += "\n".join(loaded_list[:20]) + "\n... (more)"
+        # else:
+        #     short_msg += "\n".join(loaded_list)
+
+        t_total = time.perf_counter() - t_start
+
+        short_msg = (
+            f"已处理 {len(loaded_list)} 个设备。\n"
+            f"总耗时: {t_total:.3f} 秒\n\n"
+        )
 
         QtWidgets.QMessageBox.information(self, "加载报告", short_msg)
         self.lbl_status.setText(f"Data Loaded. Outers: {len(self.outer_data)}")
@@ -1138,8 +1138,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._capture_frame()
 
         # =========================================================
-                # [新增] 速度显示更新 (Rate Display)
-                # =========================================================
+        # [新增] 速度显示更新 (Rate Display)
+        # =========================================================
         for rid, rdata in self.rate_data_map.items():
             r_times = rdata.get("times") or []
             r_vals = (
@@ -1166,7 +1166,7 @@ class MainWindow(QtWidgets.QMainWindow):
             widget.set_speed_label(f"{int(val * 100)}%")
 
         # =========================================================
-        # [已有] 速度显示更新 (Rate Display)
+        #  速度显示更新 (Rate Display)
         # =========================================================
         for rid, rdata in self.rate_data_map.items():
             r_times = rdata.get("times", [])
