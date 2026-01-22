@@ -85,8 +85,8 @@
 
 ### 单通道结构说明
 在单通道场景中，假设系统仅包含一条物料传送通道，所有设备均为该通道独占使用，不涉及多通道之间的物料分配、资源竞争或协同调度问题，其结构由上游至下游依次包括：
-折叠机 ──► 外循环 ──► 内循环 ──► 裁切机 ──► 小包机 ──► 存包架 ──► 中包机
 
+![单通道结构图](single_layout.png){#fig:single_layout width=80%}
 
 ---
 
@@ -178,6 +178,8 @@
 * **裁切机为四条通道共用设备**，所有通道的物料均需经过同一台裁切机；
 * 每条通道配置 **独立的小包机**，通道之间互不共享小包工序。
 
+![4通道结构图](multi_layout.png){#fig:multi_layout width=80%}
+
 ---
 
 ### 仿真结果
@@ -193,6 +195,8 @@
 
 总体来看，多通道结构下外循环首次沾满时间与**故障设备数量和呈明显负相关关系**：故障设备越多，缓冲区域被消耗的速度越快。该结果符合实际工业生产中的运行特性，验证了仿真模型在多通道条件下对设备故障的刻画能力。
 
+## 附件
 
+![仿真动画](sim_ui.png){#fig:sim_ui width=80%}
 
-pandoc evaluation.md   --toc --toc-depth=3  --standalone --css table.css -o evaluation.html
+pandoc evaluation.md --toc --toc-depth=3  --standalone --css table.css -o evaluation.html
