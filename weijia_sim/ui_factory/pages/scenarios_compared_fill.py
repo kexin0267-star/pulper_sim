@@ -6,7 +6,7 @@ import streamlit as st
 import time
 from pathlib import Path
 import shutil
-import json  # ✅ 新增：用于读取 JSON 获取 meta.id
+import json
 
 from weijia_sim.common.data_config import SimManagerConfig
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
