@@ -165,7 +165,3 @@ figure {
   text-align: center;
 }
 
-figcaption::before {
-  content: "Figure " counter(figure) ": ";
-  font-weight: bold;
-}
