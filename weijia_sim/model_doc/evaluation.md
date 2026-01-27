@@ -240,16 +240,30 @@ figPrefix: "Fig."
 
 附件展示了用于生成配置文件，仿真动画及数据分析的工具。
 
+### 仿真场景创建
+
 ![仿真场景创建示例](sim_setup.png){#fig:sim_setup width=80%}
 
 [@fig:sim_setup]:该界面用于构建与配置仿真场景，包括设备类型选择、参数配置及产线结构定义。用户可通过该界面快速搭建单通道或多通道产线模型，为后续仿真运行提供输入条件。
 
+### 仿真结果UI界面
 ![设备占有率UI示例](sim_st.png){#fig:sim_st width=80%}
 
 [@fig:sim_st]：该界面展示了仿真运行过程中各关键设备（如外循环、内循环、传送带等）的占有率与状态变化情况，用于辅助分析回压传播过程。
 
+
+### 仿真动画界面
 ![仿真动画示例](sim_ui.png){#fig:sim_ui width=80%}
 
 [@fig:sim_ui] ：该界面以动画形式展示物料在产线中的流动过程及设备运行状态，直观反映回压形成、缓冲消耗及故障影响下的系统动态行为，主要用于仿真过程验证与演示。
+
+### 仿真演示视频
+
+<video controls width="80%">
+  <source src="demo.mp4" type="video/mp4">
+  当前浏览器不支持视频播放。
+</video>
+
+
 
 pandoc evaluation.md  --toc --toc-depth=3  --filter pandoc-crossref --embed-resources --standalone --css table.css -o evaluation.html
