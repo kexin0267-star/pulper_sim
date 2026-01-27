@@ -383,6 +383,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_rec.setStyleSheet("color:#666; font-size:11px;")
         l3.addWidget(self.lbl_rec)
 
+        self.chk_simplified = QtWidgets.QCheckBox("Simplified View")
+        self.chk_simplified.setChecked(True)
+        self.chk_simplified.stateChanged.connect(self.on_toggle_simplified_view)
+
+        l3.addWidget(self.chk_simplified)
+
 
         row_btns = QtWidgets.QHBoxLayout()
         self.btn_play = self._create_styled_btn("▶ Play", "#66BB6A")
@@ -413,8 +419,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.view_container.setStyleSheet("border: 1px solid #DDD; border-radius: 4px;")
         self.vc_layout = QtWidgets.QVBoxLayout(self.view_container)
 
-        self.phys_panel = QtWidgets.QLabel("Loading layout...")
-        self.vc_layout.addWidget(self.phys_panel)
+        # ---- physical panel ----
+        self.phys_panel = PhysicalPanel({})
+
+        # ---- scroll area ----
+        self.scroll_area = QtWidgets.QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroll_area.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroll_area.setWidget(self.phys_panel)
+        self.vc_layout.addWidget(self.scroll_area)
 
         bottom_bar = QtWidgets.QWidget()
         bottom_bar.setFixedHeight(50)
@@ -450,7 +464,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.frame_slider.valueChanged.connect(self.on_seek)
         self.btn_rec_start.clicked.connect(self.on_rec_start)
         self.btn_rec_stop.clicked.connect(self.on_rec_stop)
+
+        QtCore.QTimer.singleShot(0, lambda: self.on_toggle_simplified_view(0))
+
         return wrapper
+
+    def on_toggle_simplified_view(self, _state: int):
+        flag = self.chk_simplified.isChecked()
+        self.phys_panel.set_simplified_view(flag)  # 你已有
+
+        # ✅ 关键：让 scrollarea 立刻更新内容大小/滚动条
+        self.phys_panel.adjustSize()
+        self.phys_panel.updateGeometry()
 
     def on_rec_start(self):
         # 默认输出到当前工作目录，也可以改成 DEFAULT_CSV_DIR / "demo_frames"
@@ -568,11 +593,16 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             new_config = json.loads(json_path.read_text(encoding="utf-8"))
             self.current_scenario_config = new_config
-            if self.phys_panel:
-                self.vc_layout.removeWidget(self.phys_panel)
-                self.phys_panel.deleteLater()
-            self.phys_panel = PhysicalPanel(new_config)
-            self.vc_layout.addWidget(self.phys_panel)
+            # ✅ 1) new 一个 panel
+            new_panel = PhysicalPanel(new_config)
+
+            # ✅ 2) 把 scroll_area 的内容换成 new_panel
+            self.scroll_area.takeWidget()  # 解除旧 widget（避免泄漏/引用残留）
+            self.phys_panel.deleteLater()  # 删除旧 panel（如果存在）
+            self.phys_panel = new_panel
+            self.scroll_area.setWidget(self.phys_panel)
+            self.phys_panel.set_simplified_view(self.chk_simplified.isChecked())
+
             self.lbl_status.setText(f"Layout Updated: {scenario_name}")
             self.on_reset()
         except Exception as e:

@@ -13,7 +13,7 @@ from typing import List, Dict, Optional, Any, Set
 from pathlib import Path
 
 import pandas as pd
-from PyQt6.QtCore import Qt, QPointF, QRectF
+from PyQt6.QtCore import Qt, QPointF, QRectF, QSize
 from PyQt6.QtGui import QPainter, QPen, QBrush, QColor, QFont, QPolygonF
 from PyQt6.QtWidgets import QWidget, QApplication, QMainWindow, QScrollArea
 
@@ -596,7 +596,56 @@ class RackSlotsWidget(BaseDeviceWidget):
         self.radius = 8
         self.gap = 8
         self.row_gap = 40
+
+        self._simplified_view = False
+        self._full_size = QSize(0, 0)      # 运行时算
+        self._simple_size = QSize(180, 80) # 固定卡片
+
         self.update_geometry_size()
+
+    def set_simplified_view(self, flag: bool):
+        flag = bool(flag)
+        if flag == self._simplified_view:
+            return
+
+        self._simplified_view = flag
+
+        if self._simplified_view:
+            # ✅ 简化：锁成小卡片
+            self.setFixedSize(self._simple_size)
+        else:
+            # ✅ 恢复：回到完整几何尺寸
+            self.update_geometry_size()
+
+        self.updateGeometry()
+        self.update()
+
+    def sizeHint(self):
+        return self._simple_size if self._simplified_view else self._calc_full_size()
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def _slot_pitch(self) -> int:
+        """slot 的中心间距（画图 & layout 共用）"""
+        return 4  # ⬅️ 和你 paintEvent 里的 i*14 完全一致
+
+    def _calc_full_size(self) -> QSize:
+        pitch = self._slot_pitch()
+        margin = 2
+
+        # 横向：slot 数
+        w = self.total_slots * pitch + margin
+
+        # 纵向：上/下层
+        rows = 1
+        if hasattr(self, "upper_layers"):
+            rows = self.upper_layers
+        elif hasattr(self, "lower_level"):
+            rows = 2
+
+        h = rows * pitch + 30
+        return QSize(w, h)
 
     def update_geometry_size(self):
         ball_area_w = self.total_slots * (2 * self.radius + self.gap)
@@ -657,10 +706,48 @@ class RackSlotsWidget(BaseDeviceWidget):
         self._drop_ttl = 1.0
         self.update()
 
+    def _paint_simplified(self, p: QPainter):
+        # 背景卡片
+        p.setPen(QPen(QColor("#B0BEC5"), 1))
+        p.setBrush(QColor("#FAFAFA"))
+        r = self.rect().adjusted(1, 1, -1, -1)
+        p.drawRoundedRect(r, 8, 8)
+
+        # ID + 状态灯
+        self.paint_id(p)
+
+        total = int(self.upper_cap)
+        occ = int(self.upper_level)
+
+        # 大字显示
+        p.setPen(QColor("#263238"))
+        f = p.font()
+        f.setBold(True)
+        f.setPointSize(12)
+        p.setFont(f)
+
+        txt = f"OCC  {occ} / {total}"
+        p.drawText(r.adjusted(10, 26, -10, -10), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, txt)
+
+        # 右下角：STALL 提示（可选）
+        p.setPen(Qt.PenStyle.NoPen)
+        color = QColor("#F44336") if self.is_stalled else QColor("#4CAF50")
+        p.setBrush(color)
+        p.drawEllipse(QPointF(r.right() - 14, r.bottom() - 14), 6, 6)
+
+
     def paintEvent(self, _):
         try:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+            # ✅ simplified mode
+            if self._simplified_view:
+                self._paint_simplified(p)
+                p.end()
+                return
+
+
             self.paint_id(p)
 
             y_up0 = self.margin_y + self.radius
@@ -1322,9 +1409,20 @@ class PhysicalPanel(QWidget):
         self.inner_widget: Optional[InnerRackWidget] = None
         self.outer2_widget: Optional[RackSlotsWidget] = None
         self.cutter_conveyors: set[str] = set()  # 👈 新增：哪些 conveyor 挂了裁切机
-
+        self._simplified_view = False
         if config_data:
             self.build_from_config(config_data)
+
+    def set_simplified_view(self, flag: bool):
+        self._simplified_view = bool(flag)
+        # 把开关广播给所有设备 widget（只要它实现了 set_simplified_view）
+        for w in self.devices.values():
+            if hasattr(w, "set_simplified_view"):
+                w.set_simplified_view(self._simplified_view)
+        self.perform_auto_layout()
+        self.updateGeometry()
+        self.adjustSize()
+        self.update()
 
     def build_from_config(self, config: Dict):
         try:
@@ -1435,6 +1533,8 @@ class PhysicalPanel(QWidget):
         return sources
 
     def perform_auto_layout(self):
+        lane2_dx = 220 if getattr(self, "_simplified_view", False) else 0
+
         placed_ids = set()
         x_start = 5
         y_top = 5
@@ -1523,7 +1623,7 @@ class PhysicalPanel(QWidget):
         outer2_x = inner_right_edge + 0
         outer2_y = y_top
         if self.outer2_widget:
-            self.outer2_widget.move(int(outer2_x), int(outer2_y))
+            self.outer2_widget.move(int(outer2_x) + lane2_dx, int(outer2_y))
             self.outer2_widget.show()
             placed_ids.add(self.outer2_widget.dev_id)
 
@@ -1545,7 +1645,7 @@ class PhysicalPanel(QWidget):
                     if w_dev and cid not in placed_ids:
                         if isinstance(w_dev, ContinuousConveyorWidget):
                             w_dev.set_orientation("vertical")
-                        w_dev.move(int(pos_x), int(current_col_y))
+                        w_dev.move(int(pos_x) + lane2_dx, int(current_col_y))
                         w_dev.show()
                         placed_ids.add(cid)
                         current_col_y += w_dev.height() + 10
@@ -1557,9 +1657,27 @@ class PhysicalPanel(QWidget):
         orphan_y = 800
         for dev_id, dev in self.devices.items():
             if dev_id not in placed_ids:
-                dev.move(int(orphan_x), int(orphan_y))
+                dev.move(int(orphan_x) + lane2_dx, int(orphan_y))
                 dev.show()
                 orphan_x += dev.width() + 20
+        # ---- [ADD] let QScrollArea know real content size ----
+        max_r = 0
+        max_b = 0
+        for w in self.devices.values():
+            if not w.isVisible():
+                continue
+            g = w.geometry()
+            max_r = max(max_r, g.right())
+            max_b = max(max_b, g.bottom())
+
+        pad = 40  # 留点边距，避免贴边
+        need_w = max(800, max_r + pad)
+        need_h = max(600, max_b + pad)
+
+        self.setMinimumSize(need_w, need_h)
+        # 这一句很关键：有时 minimumSize 变了但 widget 没扩到位
+        self.resize(need_w, need_h)
+
 
     def paintEvent(self, event):
         super().paintEvent(event)
