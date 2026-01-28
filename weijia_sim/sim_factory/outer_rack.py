@@ -105,7 +105,7 @@ class OuterRack(PutGetDevice):
             "action": action,
             "upper_level": upper,
             "upper_cap": cap,
-            "fill_ratio": upper / cap,
+            "fill_ratio": (upper - self.upper_min)/ (cap - self.upper_min),
             "status": note,
         })
 

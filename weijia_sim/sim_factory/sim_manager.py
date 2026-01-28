@@ -205,6 +205,7 @@ class SimManager:
 
         self._apply_effective_breaks()
         self._apply_rate_changes()
+        self._apply_occupancy_sets()
 
         ctrl = LinkRateController(
             self.env,
@@ -432,6 +433,57 @@ class SimManager:
         except Exception:
             pass
 
+    def _apply_occupancy_sets(self) -> None:
+        """
+        Schedule occupancy_set events for this run_id.
+
+        Source:
+            scenario_cfg.event_manager.occupancy_set_events[run_id][device_id] -> List[OccupancySetEvent]
+
+        Each OccupancySetEvent uses:
+            start: trigger time
+            params: arbitrary dict interpreted by device.apply_state(params)
+        """
+        if self.run_id is None:
+            return
+
+        em = getattr(self.scenario_cfg, "event_manager", None)
+        if em is None:
+            return
+
+        run_map = em.occupancy_set_events.get(self.run_id, {}) or {}
+
+        for dev_id, evs in run_map.items():
+            dev = self.device_registry.all().get(dev_id)
+            if dev is None:
+                raise KeyError(f"occupancy_set references unknown device_id: {dev_id}")
+
+            # 必须支持 apply_state
+            if not hasattr(dev, "apply_state"):
+                raise ValueError(
+                    f"Device does not support apply_state (required for occupancy_set): {dev_id}"
+                )
+
+            for ev in (evs or []):
+                self.env.process(self._run_occupancy_set_event(dev_id, dev, ev))
+
+    def _run_occupancy_set_event(self, dev_id: str, dev: object, ev):
+        """
+        One scheduled occupancy_set event (one-shot).
+        """
+        delay = float(ev.start) - float(self.env.now)
+        if delay > 0:
+            yield self.env.timeout(delay)
+
+        # apply state override
+        dev.apply_state(dict(ev.params or {}))
+
+        # optional log
+        try:
+            self.log(f"[{self.env.now:0.2f}] occupancy_set | {dev_id} params={ev.params}")
+        except Exception:
+            pass
+
     def run(self, until: Optional[float] = None):
         t = until if until is not None else self.manager_cfg.until
         self.env.run(until=t)
@@ -442,11 +494,11 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 's_base_4'
+    file_name = 's_multi_4_real_k_broken'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(
-        until=150.0,
+        until=900.0,
         run_id='r001',
     )
     # 2️⃣ pass dataclass into manager

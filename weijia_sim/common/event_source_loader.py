@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 import csv
 import json
-from weijia_sim.common.event import BreakEvent, RateChangeEvent, EventManager
+from weijia_sim.common.event import BreakEvent, RateChangeEvent, OccupancySetEvent, EventManager
 
 
 # -----------------------------
@@ -125,6 +125,17 @@ def load_events_csv(
                         note=note,
                     ))
 
+                elif et == "occupancy_set":
+                    # 允许 params 是任意 dict，由设备自己解释
+                    # 但至少得是一个 dict（_parse_params 已保证）
+                    mgr.add_occupancy_set(OccupancySetEvent(
+                        run_id=run_id,
+                        device_id=device_id,
+                        start=start,
+                        end=end_opt,
+                        params=params,
+                        note=note,
+                    ))
                 else:
                     raise ValueError(f"unknown event_type={et!r}")
 
@@ -135,3 +146,7 @@ def load_events_csv(
 
     mgr.finalize()
     return mgr
+
+if __name__ == "__main__":
+    mgr = load_events_csv("../input/k_broken_real.csv")
+    print(mgr.occupancy_set_events["r001"]["inner_1"])

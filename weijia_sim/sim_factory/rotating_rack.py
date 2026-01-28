@@ -208,6 +208,180 @@ class RotatingRack(PutGetDevice):
             f"slots=[{slot_states}])"
         )
 
+
+    # =========================
+    # NEW: occupancy_set support
+    # =========================
+    def apply_state(self, params: dict) -> None:
+        """
+        Apply one-shot state override (used by occupancy_set event).
+
+        Supported params:
+          A) {"occupied_slots": [0,2,5]}
+             - incremental fill: only fill these slot_ids if empty (do NOT clear others)
+
+          B) {"occupied_slots": N}
+             - incremental fill: fill first N slots [0..N-1] if empty (do NOT clear others)
+
+          C) {"slots": [{"slot_id": 0, "roll": "R1"}, {"slot_id": 3, "parent_roll": "R2"}]}
+             - override fill: CLEAR ALL then set exactly these slots (explicit roll ids)
+
+          D) {"clear": true}
+             - override clear: CLEAR ALL slots
+
+        Notes:
+          - Does NOT change slot.position (physical rotation continues)
+        """
+        params = params or {}
+
+        # D) clear all
+        if bool(params.get("clear", False)):
+            self._force_clear_all_slots()
+            self.cal_full(action="occupancy_set_clear")
+            return
+
+        # C) override explicit slots (clear + set)
+        if "slots" in params and params["slots"] is not None:
+            self._force_set_slots_override(params["slots"])
+            self.cal_full(action="occupancy_set_slots_override")
+            return
+
+        # A/B) incremental fill by occupied_slots
+        if "occupied_slots" in params and params["occupied_slots"] is not None:
+            self._fill_occupied_slots_incremental(params["occupied_slots"])
+            self.cal_full(action="occupancy_set_occupied_slots")
+            return
+
+        raise ValueError(
+            f"RotatingRack.apply_state: unsupported params for {self.id}: {params}"
+        )
+
+    def _force_clear_all_slots(self) -> None:
+        """Clear all items from all slots (override semantics)."""
+        for s in self.slots:
+            s.store.items.clear()
+
+    def _force_set_slots_override(self, slots_spec) -> None:
+        """
+        Override semantics: CLEAR ALL then set given slot occupancy.
+
+        slots_spec accepted formats:
+          - [{"slot_id": 1, "roll": "R1"}, ...]
+          - [{"slot_id": 1, "parent_roll": "R1"}, ...]
+          - [(slot_id, roll_id), ...]
+          - [slot_id, ...]  (auto roll_id)
+        """
+        if slots_spec is None:
+            self._force_clear_all_slots()
+            return
+
+        if not isinstance(slots_spec, list):
+            raise ValueError(f"slots must be a list, got {type(slots_spec)}")
+
+        self._force_clear_all_slots()
+
+        t = int(float(self.env.now) * 1000)
+
+        def _place(slot_id: int, roll_id: str):
+            if not (0 <= slot_id < self.n):
+                raise ValueError(f"RotatingRack '{self.id}' slot_id out of range: {slot_id}")
+            slot = self.slots[slot_id]
+            if slot.has_item():
+                raise ValueError(f"RotatingRack '{self.id}' duplicate slot_id in override: {slot_id}")
+
+            it = Item(
+                id=str(roll_id),
+                payload={
+                    "parent_roll": str(roll_id),
+                    f"put_to_{self.id}": float(self.env.now),
+                    "source": "occupancy_set",
+                    "mode": "override",
+                },
+            )
+            slot.store.items.append(it)
+
+        for rec in slots_spec:
+            # int slot_id
+            if isinstance(rec, int):
+                slot_id = int(rec)
+                roll_id = f"{self.id}_occ_{slot_id}_{t}"
+                _place(slot_id, roll_id)
+                continue
+
+            # tuple/list: (slot_id, roll_id?)
+            if isinstance(rec, (tuple, list)):
+                if len(rec) < 1:
+                    raise ValueError(f"bad tuple/list element in slots_spec: {rec!r}")
+                slot_id = int(rec[0])
+                roll_id = str(rec[1]) if len(rec) >= 2 else f"{self.id}_occ_{slot_id}_{t}"
+                _place(slot_id, roll_id)
+                continue
+
+            # dict: {"slot_id": x, "roll": "..."} etc
+            if isinstance(rec, dict):
+                if "slot_id" not in rec:
+                    raise ValueError(f"slots_spec dict missing slot_id: {rec!r}")
+                slot_id = int(rec.get("slot_id"))
+                roll_id = rec.get("roll") or rec.get("parent_roll") or rec.get("id")
+                if roll_id is None:
+                    roll_id = f"{self.id}_occ_{slot_id}_{t}"
+                _place(slot_id, str(roll_id))
+                continue
+
+            raise ValueError(f"Unsupported slots_spec element: {rec!r}")
+
+    def _fill_occupied_slots_incremental(self, occ) -> None:
+        """
+        Incremental fill (do NOT clear existing items)
+
+        occ formats:
+          - [slot_id, ...] : for each slot_id, if empty -> fill
+          - N (int/float)  : fill first N slots [0..N-1], only if empty
+        """
+        t = int(float(self.env.now) * 1000)
+
+        def _place_if_empty(slot_id: int, roll_id: str):
+            if not (0 <= slot_id < self.n):
+                raise ValueError(f"RotatingRack '{self.id}' slot_id out of range: {slot_id}")
+            slot = self.slots[slot_id]
+            if slot.has_item():
+                return  # already occupied -> leave as-is
+
+            it = Item(
+                id=str(roll_id),
+                payload={
+                    "parent_roll": str(roll_id),
+                    f"put_to_{self.id}": float(self.env.now),
+                    "source": "occupancy_set",
+                    "mode": "incremental",
+                },
+            )
+            slot.store.items.append(it)
+
+        # Case A: list of slot_ids
+        if isinstance(occ, list):
+            for sid in occ:
+                slot_id = int(sid)
+                roll_id = f"{self.id}_occ_{slot_id}_{t}"
+                _place_if_empty(slot_id, roll_id)
+            return
+
+        # Case B: count
+        if isinstance(occ, (int, float)):
+            count = int(occ)
+            if count < 0:
+                raise ValueError(f"occupied_slots count must be >= 0, got {occ}")
+            count = min(count, int(self.n))
+            for slot_id in range(count):
+                roll_id = f"{self.id}_occ_{slot_id}_{t}"
+                _place_if_empty(slot_id, roll_id)
+            return
+
+        raise ValueError(
+            f"RotatingRack '{self.id}' occupied_slots must be list[int] or count(int), "
+            f"got {type(occ)}: {occ!r}"
+        )
+
     def __repr__(self):
         return self.__str__()
 

@@ -26,6 +26,12 @@ scenarios_compared_fill_page = st.Page(
     icon="🧰",
 )
 
+conv_page = st.Page(
+    "pages/page_conveyor_dropped_counter.py",
+    title = "Conveyor Dropped Counter",
+    icon = "📊",
+)
+
 
 # 你后面还可以继续加别的页面
 navigation = st.navigation(
@@ -33,7 +39,8 @@ navigation = st.navigation(
         "🧱 WeijiaSim": [
             app_generate_scenario_page,
             fill_ratio_page,
-            scenarios_compared_fill_page
+            scenarios_compared_fill_page,
+            conv_page
         ],
     }
 )

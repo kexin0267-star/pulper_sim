@@ -718,6 +718,7 @@ class RackSlotsWidget(BaseDeviceWidget):
 
         total = int(self.upper_cap)
         occ = int(self.upper_level)
+        ratio = (self.upper_level - self.upper_min) / (self.upper_cap - self.upper_min)
 
         # 大字显示
         p.setPen(QColor("#263238"))
@@ -726,7 +727,7 @@ class RackSlotsWidget(BaseDeviceWidget):
         f.setPointSize(12)
         p.setFont(f)
 
-        txt = f"OCC  {occ} / {total}"
+        txt = f"OCC  {occ} / {total}, {ratio:.2f}"
         p.drawText(r.adjusted(10, 26, -10, -10), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, txt)
 
         # 右下角：STALL 提示（可选）
