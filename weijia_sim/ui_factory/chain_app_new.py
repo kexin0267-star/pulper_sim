@@ -655,7 +655,26 @@ class MainWindow(QtWidgets.QMainWindow):
         loaded_list = []
 
         # 1. 获取所有 CSV 文件
-        all_csvs = list(DEFAULT_CSV_DIR.glob("*.csv"))
+        # 1. 获取所有 CSV 文件（优先 out_1/<scenario_name>/，否则 fallback 到 output/）
+        scenario_name = self.combo_scenarios.currentText().strip()
+
+        OUT_1_DIR = DEFAULT_CSV_DIR.parent / "out_1"
+        scenario_out_dir = OUT_1_DIR / scenario_name
+
+        if scenario_out_dir.exists() and scenario_out_dir.is_dir():
+            all_csvs = list(scenario_out_dir.glob("*.csv"))
+        else:
+            all_csvs = list(DEFAULT_CSV_DIR.glob("*.csv"))
+
+        if not all_csvs:
+            QtWidgets.QMessageBox.warning(
+                self, "警告",
+                f"未找到任何 CSV 文件。\n"
+                f"优先路径: {scenario_out_dir}\n"
+                f"fallback: {DEFAULT_CSV_DIR}\n"
+                f"请先运行仿真或确认归档目录存在。"
+            )
+            return
         if not all_csvs:
             QtWidgets.QMessageBox.warning(self, "警告", "输出目录下没有找到任何 CSV 文件。\n请先运行仿真。")
             return

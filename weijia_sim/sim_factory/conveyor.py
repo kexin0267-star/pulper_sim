@@ -32,8 +32,32 @@ class Conveyor(PutGetDevice):
 
         self._push_in_progress = False
         params = cfg.params or {}
-        self.init_filled_slots = list(params.get("init_filled_slots", []))
-        self.allow_change_interval = params.get("allow_change_interval", False)
+        raw_init = params.get("init_filled_slots", None)
+        if raw_init is None:
+            init_slots: list[int] = []
+
+        elif isinstance(raw_init, int):
+            if raw_init < 0:
+                raise ValueError(
+                    f"init_filled_slots must be >= 0, got {raw_init} for conveyor {self.id}"
+                )
+            if raw_init > self.n:
+                raise ValueError(
+                    f"init_filled_slots={raw_init} exceeds n_slots={self.n} for conveyor {self.id}"
+                )
+            # 👉 fill first n slots: 0..n-1
+            init_slots = list(range(raw_init))
+
+        elif isinstance(raw_init, (list, tuple)):
+            init_slots = list(raw_init)
+
+        else:
+            raise TypeError(
+                f"init_filled_slots must be int or list[int], "
+                f"got {type(raw_init)} for conveyor {self.id}"
+            )
+        self.init_filled_slots = init_slots
+        self.allow_change_interval = params.get("allow_change_interval", True)
 
 
         self.is_span_get = bool(params.get("is_span_get", False))

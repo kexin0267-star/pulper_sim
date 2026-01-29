@@ -75,8 +75,8 @@ class SimManager:
         )
 
         self.run_id = manager_cfg.run_id
-        if self.run_id and scenario_cfg.event_manager is not None:
-            if self.run_id not in scenario_cfg.event_manager.break_events:
+        if self.run_id and scenario_cfg.event_manager:
+            if  scenario_cfg.event_manager.break_events and self.run_id not in scenario_cfg.event_manager.break_events:
                 raise KeyError(f"run_id not found in break_events: {self.run_id}")
 
         # ============================================================
@@ -221,7 +221,7 @@ class SimManager:
                 max_interval=5.0,
             )
         )
-        ctrl.start()
+        #ctrl.start()
 
         # ============================================================
         # 启动所有设备
@@ -430,6 +430,7 @@ class SimManager:
         # optional log
         try:
             self.log(f"[{self.env.now:0.2f}] rate_change | {dev_id}.interval = {new_interval}")
+            print(f"[{self.env.now:0.2f}] rate_change | {dev_id}.interval = {new_interval}")
         except Exception:
             pass
 
@@ -494,7 +495,7 @@ class SimManager:
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    file_name = 's_multi_4_real_k_broken'
+    file_name = 's_multi_4_real'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(

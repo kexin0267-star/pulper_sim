@@ -124,6 +124,17 @@ def _archive_output_for_scenario(base_output_dir: Path, archive_root: Path, scen
             dst_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dst_path)
 
+def _value_at_time(df: pd.DataFrame, t: float):
+    """
+    返回最接近 t 的 (actual_time, fill_ratio)
+    """
+    if df.empty:
+        return None, None
+
+    idx = (df["time"] - t).abs().idxmin()
+    row = df.loc[idx]
+    return float(row["time"]), float(row["fill_ratio"])
+
 
 def _load_sim_manager():
     """
@@ -314,6 +325,39 @@ with tab_Fill:
                     .sort_index()
                 )
                 st.line_chart(series)
+
+        st.subheader("📌 Snapshot @ fixed times")
+
+        t1, t2 = 100, 580
+
+        time_200, fr_200 = _value_at_time(fdf, t1)
+        time_260, fr_260 = _value_at_time(fdf, t2)
+
+        if fr_200 is None or fr_260 is None:
+            st.info("数据不足，无法计算 200 / 260 时刻的指标。")
+        else:
+            drop_rate = (fr_260 - fr_200)  * 100 / ((t2-t1)/60.0)  # 每个时间单位的 drop 百分比
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric(
+                label=f"Fill ratio @ {t1}",
+                value=f"{fr_200:.3f}",
+                delta=f"t={time_200:.1f}",
+            )
+
+            c2.metric(
+                label=f"Fill ratio @ {t2}",
+                value=f"{fr_260:.3f}",
+                delta=f"t={time_260:.1f}",
+            )
+
+            c3.metric(
+                label="Drop rate",
+                value=f"{drop_rate:.2f}%",
+                delta="per time unit",
+            )
+
 
         # ========= table =========
         st.subheader("Table")
@@ -658,6 +702,38 @@ with tab_Fill:
             height=min(300, 60 + 30 * len(stat_df)),
             hide_index=True  # 👈 加上这一行即可隐藏索引
         )
+
+        st.subheader("📉 Drop rate (200 → 260)")
+
+        t1, t2 = 100, 580
+
+        drop_records = []
+
+        for name, s in series_map.items():
+            # s: Series(index=time, value=fill_ratio)
+            df_tmp = s.reset_index().rename(columns={"index": "time"})
+
+            time_200, fr_200 = _value_at_time(df_tmp, t1)
+            time_260, fr_260 = _value_at_time(df_tmp, t2)
+
+            if fr_200 is None or fr_260 is None:
+                drop_rate = None
+            else:
+                drop_rate = (fr_260 - fr_200) * 100 / ((t2-t1)/60.0)  # 与单场景一致
+
+            drop_records.append({
+                "场景": display_name_map.get(name, scenario_id_map.get(name, name)),
+                "fill@200": fr_200,
+                "fill@260": fr_260,
+                "drop_rate_200_260(%)": drop_rate,
+            })
+
+            drop_df = pd.DataFrame(drop_records)
+            st.dataframe(
+                drop_df,
+                use_container_width=True,
+                hide_index=True,
+            )
 
         # 12. 对比数据明细表（列名用“图例名称”，便于阅读）
         st.subheader("对比数据")
