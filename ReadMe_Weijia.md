@@ -23,6 +23,7 @@ For newcomers, copy data from 'archive_data/weijia_sim_input' to 'weijia_sim/inp
    ```bash
    python weijia_sim/ui_factory/chain_app_new.py
    ```
+   select json sim file. first click, run. then click '一键LOAD'
 
 
 
