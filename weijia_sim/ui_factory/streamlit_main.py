@@ -32,7 +32,11 @@ conv_page = st.Page(
     icon = "📊",
 )
 
-
+run_id_compard= st.Page(
+    "pages/run_id_compard.py",
+    title="run_id_compard",
+    icon="✅",
+)
 # 你后面还可以继续加别的页面
 navigation = st.navigation(
     {
@@ -40,7 +44,8 @@ navigation = st.navigation(
             app_generate_scenario_page,
             fill_ratio_page,
             scenarios_compared_fill_page,
-            conv_page
+            conv_page,
+            run_id_compard
         ],
     }
 )
