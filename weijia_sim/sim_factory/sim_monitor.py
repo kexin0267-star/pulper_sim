@@ -114,15 +114,31 @@ class SimMonitor:
 
         return paths
 
-    def save_info(self):
-        from weijia_sim.common.paths import WEIJIA_BASE_DIR
-        out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
+    # --- sim_monitor.py ---
+
+    def save_info_to(self, out_dir: str, *, clear_first: bool = True):
+        """
+        Save all monitor outputs into a specified folder.
+
+        Args:
+            out_dir: target folder
+            clear_first: whether to clear existing files under out_dir
+        """
         os.makedirs(out_dir, exist_ok=True)
-        self._clear_output_dir(out_dir)
+        if clear_first:
+            self._clear_output_dir(out_dir)
+
         self.save_csv_per_target(out_dir)
         self.save_fill_ratio(out_dir)
         self.save_rate_change(out_dir)
         self.save_made_records(out_dir)
+
+    def save_info(self):
+        """
+        Backward-compatible default behavior: save to WEIJIA_BASE_DIR/output (and clear it first).
+        """
+        out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
+        self.save_info_to(out_dir, clear_first=True)
 
     def save_csv_per_target(self, out_dir) -> dict[str, str]:
         """

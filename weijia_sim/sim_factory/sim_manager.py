@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import time
-
+import os
 import simpy
-from typing import Optional, Dict
+from typing import Optional, Dict, Set
 from weijia_sim.common.config_loader import load_scenario, ScenarioConfig
 from weijia_sim.common.break_utils import merge_break_windows
 from weijia_sim.common.data_config import BreakWindow
@@ -18,6 +18,7 @@ from weijia_sim.sim_factory.sim_monitor import SimMonitor
 import weijia_sim.sim_factory.logger as logger
 from weijia_sim.sim_factory.end_device import PackageEnd
 from weijia_sim.sim_factory.logger import get_logger
+from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
 
 from weijia_sim.common.data_config import (
@@ -399,6 +400,14 @@ class SimManager:
         run_map = em.rate_change_events.get(self.run_id, {}) or {}
 
         for dev_id, evs in run_map.items():
+
+            if dev_id == 'all':
+                # all converyors change rate
+                for conv in self.conveyors.values():
+                    for ev in (evs or []):
+                        self.env.process(self._run_rate_change_event(conv.id, conv, ev))
+                continue
+
             # 找到设备实例
             dev = self.device_registry.all().get(dev_id)
             if dev is None:
@@ -489,12 +498,92 @@ class SimManager:
         t = until if until is not None else self.manager_cfg.until
         self.env.run(until=t)
 
-    def save_info(self):
-        self.monitor.save_info()
+        # --- sim_manager.py ---
+    def save_info(self, out_dir: Optional[str] = None):
+        if out_dir is None:
+            self.monitor.save_info()
+        else:
+            self.monitor.save_info_to(out_dir, clear_first=True)
 
 
-if __name__ == "__main__":
-    # 1️⃣ load from input/
+
+
+def _collect_run_ids_from_event_manager(scfg: ScenarioConfig) -> list[str]:
+    """
+    Collect run_ids from scenario_cfg.event_manager.
+    If no event_manager / no keys exist, fallback to ['r001'].
+    """
+    em = getattr(scfg, "event_manager", None)
+    if em is None:
+        return ["r001"]
+
+    keys: Set[str] = set()
+
+    for m in [
+        getattr(em, "break_events", None),
+        getattr(em, "rate_change_events", None),
+        getattr(em, "occupancy_set_events", None),
+    ]:
+        if isinstance(m, dict):
+            keys.update(m.keys())
+
+    if not keys:
+        return ["r001"]
+
+    return sorted(keys)
+
+
+def run_montecarlo_for_scenario(
+    scenario_id: str,
+    *,
+    until: Optional[float] = None,
+    out_base_dir: Optional[str] = None,
+    log_fn=print,
+):
+    """
+    Run simulation for each run_id (rxxx) in a loop and dump outputs to:
+      <out_base_dir>/<scenario_id>/<run_id>/
+
+    Default out_base_dir:
+      WEIJIA_BASE_DIR/ui_factory/montecarlo
+    """
+    scfg = load_scenario(scenario_id)
+
+    run_ids = _collect_run_ids_from_event_manager(scfg)
+
+    if out_base_dir is None:
+        out_base_dir = os.path.join(WEIJIA_BASE_DIR, "montecarlo")
+
+    scenario_out_dir = os.path.join(out_base_dir, scenario_id)
+    os.makedirs(scenario_out_dir, exist_ok=True)
+
+    for rid in run_ids:
+        # per-run output folder
+        run_out_dir = os.path.join(scenario_out_dir, rid)
+        os.makedirs(run_out_dir, exist_ok=True)
+
+        manager_cfg_override = SimManagerConfig(
+            run_id=rid,
+        )
+
+        mgr = SimManager(
+            scenario_cfg=scfg,
+            log_fn=log_fn,
+            manager_cfg_override=manager_cfg_override,
+        )
+
+        mgr.run()
+
+        # save to run_out_dir
+        mgr.save_info(out_dir=run_out_dir)
+
+        try:
+            log_fn(f"[MonteCarlo] scenario={scenario_id} run_id={rid} -> {run_out_dir}")
+        except Exception:
+            pass
+
+
+def single_run():
     file_name = 's_multi_4_real'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
@@ -513,3 +602,11 @@ if __name__ == "__main__":
     end_time = time.time()
     print(f"Simulation finished in {end_time - start_time:0.2f} seconds.")
     print("records head:", manager.save_info())
+
+
+if __name__ == "__main__":
+    # 1️⃣ load from input/
+    #single_run()
+    run_montecarlo_for_scenario(
+        "s_multi_4_real_rate_change",
+    )
