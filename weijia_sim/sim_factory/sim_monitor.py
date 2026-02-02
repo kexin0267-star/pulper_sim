@@ -116,7 +116,7 @@ class SimMonitor:
 
     # --- sim_monitor.py ---
 
-    def save_info_to(self, out_dir: str, *, clear_first: bool = True):
+    def save_info_to(self, out_dir: str, *, clear_first: bool = True, output_others = False):
         """
         Save all monitor outputs into a specified folder.
 
@@ -128,10 +128,13 @@ class SimMonitor:
         if clear_first:
             self._clear_output_dir(out_dir)
 
-        self.save_csv_per_target(out_dir)
         self.save_fill_ratio(out_dir)
-        self.save_rate_change(out_dir)
-        self.save_made_records(out_dir)
+
+        if output_others:
+            self.save_csv_per_target(out_dir)
+
+            self.save_rate_change(out_dir)
+            self.save_made_records(out_dir)
 
     def save_info(self):
         """
