@@ -1,0 +1,447 @@
+{
+  "meta": {
+    "id": "22多通道裁切机故障",
+    "description": "inner split (4 paths, 3 conveyors each) -> batch merge -> outer_2 split (4 paths)",
+    "sim_time": {
+      "until": 700.0,
+      "dt": 1.0
+    },
+    "log_option": {
+      "enable_console": false,
+      "enable_file": false
+    }
+  },
+  "event_source": {
+    "file": "k_broken_real.csv"
+  },
+  "outer_rack": [
+    {
+      "id": "outer_1",
+      "total_slots": 200,
+      "init_upper": 97,
+      "upper_cap": 171,
+      "upper_min": 97,
+      "params": {
+        "explode_rows": true
+      }
+    }
+  ],
+  "inner_rack": [
+    {
+      "id": "inner_1",
+      "total_slots": 19,
+      "rotate_interval": 2.0,
+      "params": {
+        "roll_length_slots": 25,
+        "init_filled_slots": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+      }
+    }
+  ],
+  "storage_rack": [
+    {
+      "id": "outer_2",
+      "total_slots": 2000,
+      "init_upper": 80,
+      "upper_cap": 1500,
+      "upper_min": 50,
+      "params": {
+        "batch_size": 15
+      }
+    }
+  ],
+  "conveyors": [
+    {
+      "id": "i_1_1",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_1_2",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_1_3",
+      "n_slots": 30,
+      "interval": 0.5,
+      "params": {
+        "init_filled_slots": [0, 1, 2, 3, 4, 5]
+      }
+    },
+    {
+      "id": "i_2_1",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_2_2",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_2_3",
+      "n_slots": 30,
+      "interval": 0.5,
+      "params": {
+        "init_filled_slots": [0, 1, 2, 3, 4, 5]
+      }
+    },
+    {
+      "id": "i_3_1",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_3_2",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_3_3",
+      "n_slots": 30,
+      "interval": 0.5,
+      "params": {
+        "init_filled_slots": [0, 1, 2, 3, 4, 5]
+      }
+    },
+    {
+      "id": "i_4_1",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_4_2",
+      "n_slots": 25,
+      "interval": 0.5
+    },
+    {
+      "id": "i_4_3",
+      "n_slots": 30,
+      "interval": 0.5,
+      "params": {
+        "init_filled_slots": [0, 1, 2, 3, 4, 5]
+      }
+    },
+    {
+      "id": "o_1_1",
+      "n_slots": 20,
+      "interval": 1.0
+    },
+    {
+      "id": "o_2_1",
+      "n_slots": 20,
+      "interval": 1.0
+    },
+    {
+      "id": "o_3_1",
+      "n_slots": 20,
+      "interval": 1.0
+    },
+    {
+      "id": "o_4_1",
+      "n_slots": 20,
+      "interval": 1.0
+    }
+  ],
+  "batchputgetdevices": [
+    {
+      "id": "b_1",
+      "capacity": 15
+    },
+    {
+      "id": "b_2",
+      "capacity": 15
+    },
+    {
+      "id": "b_3",
+      "capacity": 15
+    },
+    {
+      "id": "b_4",
+      "capacity": 15
+    },
+    {
+      "id": "f_1",
+      "capacity": 500
+    },
+    {
+      "id": "f_2",
+      "capacity": 500
+    },
+    {
+      "id": "f_3",
+      "capacity": 500
+    },
+    {
+      "id": "f_4",
+      "capacity": 500
+    }
+  ],
+  "end_devices": [
+    {
+      "id": "k_1",
+      "type": "KnifeEnd",
+      "hook_device_ids": [
+        "i_1_2",
+        "i_2_2",
+        "i_3_2",
+        "i_4_2"
+      ],
+      "params": {
+        "action": "cut",
+        "hook_port": "drop"
+      }
+    },
+    {
+      "id": "p_1",
+      "type": "PackageEnd",
+      "hook_device_ids": [
+        "i_1_3"
+      ],
+      "params": {
+        "action": "pack",
+        "hook_port": "drop"
+      }
+    },
+    {
+      "id": "p_2",
+      "type": "PackageEnd",
+      "hook_device_ids": [
+        "i_2_3"
+      ],
+      "params": {
+        "action": "pack",
+        "hook_port": "drop"
+      }
+    },
+    {
+      "id": "p_3",
+      "type": "PackageEnd",
+      "hook_device_ids": [
+        "i_3_3"
+      ],
+      "params": {
+        "action": "pack",
+        "hook_port": "drop"
+      }
+    },
+    {
+      "id": "p_4",
+      "type": "PackageEnd",
+      "hook_device_ids": [
+        "i_4_3"
+      ],
+      "params": {
+        "action": "pack",
+        "hook_port": "drop"
+      }
+    }
+  ],
+  "folder_machine": [
+    {
+      "id": "folder_1",
+      "interval": 4.0,
+      "start_index": 0,
+      "params": {
+        "target_rack_id": "outer_1"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from_id": "folder_1",
+      "from_port": "drop",
+      "to_id": "outer_1",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "outer_1",
+      "from_port": "drop",
+      "to_id": "inner_1",
+      "to_port": "upstream",
+      "params": {
+        "pickup_position": 15
+      }
+    },
+    {
+      "from_id": "inner_1",
+      "from_port": "drop",
+      "to_id": "i_1_1",
+      "to_port": "upstream",
+      "params": {
+        "rack_drop_pos": 8
+      }
+    },
+    {
+      "from_id": "inner_1",
+      "from_port": "drop",
+      "to_id": "i_2_1",
+      "to_port": "upstream",
+      "params": {
+        "rack_drop_pos": 7
+      }
+    },
+    {
+      "from_id": "inner_1",
+      "from_port": "drop",
+      "to_id": "i_3_1",
+      "to_port": "upstream",
+      "params": {
+        "rack_drop_pos": 6
+      }
+    },
+    {
+      "from_id": "inner_1",
+      "from_port": "drop",
+      "to_id": "i_4_1",
+      "to_port": "upstream",
+      "params": {
+        "rack_drop_pos": 5
+      }
+    },
+    {
+      "from_id": "i_1_1",
+      "from_port": "drop",
+      "to_id": "i_1_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_1_2",
+      "from_port": "drop",
+      "to_id": "i_1_3",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_1_3",
+      "from_port": "drop",
+      "to_id": "b_1",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_2_1",
+      "from_port": "drop",
+      "to_id": "i_2_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_2_2",
+      "from_port": "drop",
+      "to_id": "i_2_3",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_2_3",
+      "from_port": "drop",
+      "to_id": "b_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_3_1",
+      "from_port": "drop",
+      "to_id": "i_3_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_3_2",
+      "from_port": "drop",
+      "to_id": "i_3_3",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_3_3",
+      "from_port": "drop",
+      "to_id": "b_3",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_4_1",
+      "from_port": "drop",
+      "to_id": "i_4_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_4_2",
+      "from_port": "drop",
+      "to_id": "i_4_3",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "i_4_3",
+      "from_port": "drop",
+      "to_id": "b_4",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "b_1",
+      "from_port": "drop",
+      "to_id": "outer_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "b_2",
+      "from_port": "drop",
+      "to_id": "outer_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "b_3",
+      "from_port": "drop",
+      "to_id": "outer_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "b_4",
+      "from_port": "drop",
+      "to_id": "outer_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "outer_2",
+      "from_port": "drop",
+      "to_id": "o_1_1",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "outer_2",
+      "from_port": "drop",
+      "to_id": "o_2_1",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "outer_2",
+      "from_port": "drop",
+      "to_id": "o_3_1",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "outer_2",
+      "from_port": "drop",
+      "to_id": "o_4_1",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "o_1_1",
+      "from_port": "drop",
+      "to_id": "f_1",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "o_2_1",
+      "from_port": "drop",
+      "to_id": "f_2",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "o_3_1",
+      "from_port": "drop",
+      "to_id": "f_3",
+      "to_port": "upstream"
+    },
+    {
+      "from_id": "o_4_1",
+      "from_port": "drop",
+      "to_id": "f_4",
+      "to_port": "upstream"
+    }
+  ]
+}

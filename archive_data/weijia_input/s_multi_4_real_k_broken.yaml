@@ -1,0 +1,165 @@
+meta:
+  id: 22多通道裁切机故障
+  description: Streamlit Generated
+  sim_time:
+    until: 700.0
+    dt: 1.0
+  log_option:
+    enable_console: false
+    enable_file: false
+event_source:
+  file: k_broken_real.csv
+devices:
+  outer_1:
+    type: outer_rack
+    params: { total_slots: 200, init_upper: 97, upper_cap: 171, upper_min: 97, explode_rows: true }
+  inner_1:
+    type: inner_rack
+    params: { total_slots:  19, rotate_interval: 2, roll_length_slots: 25, init_filled_slots: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18] }
+  outer_2:
+    type: storage_rack
+    params: { total_slots: 2000, init_upper: 80, upper_cap: 1500, upper_min: 50, batch_size: 15 }
+  folder_1:
+    type: folder_machine
+    params: { target_rack_id: outer_1, interval: 4, start_index: 0 }
+  b_1:
+    type: batch
+    params: { capacity: 15 }
+  b_2:
+    type: batch
+    params: { capacity: 15 }
+  b_3:
+    type: batch
+    params: { capacity: 15 }
+  b_4:
+    type: batch
+    params: { capacity: 15 }
+  f_1:
+    type: batch
+    params: { capacity: 500 }
+  f_2:
+    type: batch
+    params: { capacity: 500 }
+  f_3:
+    type: batch
+    params: { capacity: 500 }
+  f_4:
+    type: batch
+    params: { capacity: 500 }
+  k_1:
+    type: end_device
+    params:
+      end_type: KnifeEnd
+      hook_device_ids: ['i_1_2', 'i_2_2', 'i_3_2', 'i_4_2']
+      action: cut
+      hook_port: drop
+  p_1:
+    type: end_device
+    params:
+      end_type: PackageEnd
+      hook_device_ids: ["i_1_3"]
+      action: pack
+      hook_port: drop
+  p_2:
+    type: end_device
+    params:
+      end_type: PackageEnd
+      hook_device_ids: ["i_2_3"]
+      action: pack
+      hook_port: drop
+  p_3:
+    type: end_device
+    params:
+      end_type: PackageEnd
+      hook_device_ids: ["i_3_3"]
+      action: pack
+      hook_port: drop
+  p_4:
+    type: end_device
+    params:
+      end_type: PackageEnd
+      hook_device_ids: ["i_4_3"]
+      action: pack
+      hook_port: drop
+  # ---- Inner Conveyors (i_row_col) ----
+  i_1_1:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_1_2:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_1_3:
+    type: conveyor
+    params: { n_slots: 30, interval: 0.5, init_filled_slots: [0,1,2,3,4,5] }
+  i_2_1:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_2_2:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_2_3:
+    type: conveyor
+    params: { n_slots: 30, interval: 0.5, init_filled_slots: [0,1,2,3,4,5] }
+  i_3_1:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_3_2:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_3_3:
+    type: conveyor
+    params: { n_slots: 30, interval: 0.5, init_filled_slots: [0,1,2,3,4,5] }
+  i_4_1:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_4_2:
+    type: conveyor
+    params: { n_slots: 25, interval: 0.5 }
+  i_4_3:
+    type: conveyor
+    params: { n_slots: 30, interval: 0.5, init_filled_slots: [0,1,2,3,4,5] }
+  # ---- Outer 2 Split Conveyors (o_row_col) ----
+  o_1_1:
+    type: conveyor
+    params: { n_slots: 20, interval: 1.0 }
+  o_2_1:
+    type: conveyor
+    params: { n_slots: 20, interval: 1.0 }
+  o_3_1:
+    type: conveyor
+    params: { n_slots: 20, interval: 1.0 }
+  o_4_1:
+    type: conveyor
+    params: { n_slots: 20, interval: 1.0 }
+
+links:
+  - { from: folder_1, to: outer_1 }
+  - { from: outer_1, to: inner_1, params: { pickup_position: 15 } }
+  - { from: inner_1, to: i_1_1, params: { rack_drop_pos: 8 } }
+  - { from: inner_1, to: i_2_1, params: { rack_drop_pos: 7 } }
+  - { from: inner_1, to: i_3_1, params: { rack_drop_pos: 6 } }
+  - { from: inner_1, to: i_4_1, params: { rack_drop_pos: 5 } }
+  - { from: i_1_1, to: i_1_2 }
+  - { from: i_1_2, to: i_1_3 }
+  - { from: i_1_3, to: b_1 }
+  - { from: i_2_1, to: i_2_2 }
+  - { from: i_2_2, to: i_2_3 }
+  - { from: i_2_3, to: b_2 }
+  - { from: i_3_1, to: i_3_2 }
+  - { from: i_3_2, to: i_3_3 }
+  - { from: i_3_3, to: b_3 }
+  - { from: i_4_1, to: i_4_2 }
+  - { from: i_4_2, to: i_4_3 }
+  - { from: i_4_3, to: b_4 }
+  - { from: b_1, to: outer_2 }
+  - { from: b_2, to: outer_2 }
+  - { from: b_3, to: outer_2 }
+  - { from: b_4, to: outer_2 }
+  - { from: outer_2, to: o_1_1 }
+  - { from: outer_2, to: o_2_1 }
+  - { from: outer_2, to: o_3_1 }
+  - { from: outer_2, to: o_4_1 }
+  - { from: o_1_1, to: f_1 }
+  - { from: o_2_1, to: f_2 }
+  - { from: o_3_1, to: f_3 }
+  - { from: o_4_1, to: f_4 }

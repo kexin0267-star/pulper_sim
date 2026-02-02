@@ -1,0 +1,10 @@
+{
+  "pulper_runs": [
+    {
+      "pulper_id": "CQSJ",
+      "start": "00:00:00",
+      "routing_plan": "plan_both_11_12",
+      "process_time": 1
+    }
+  ]
+}
