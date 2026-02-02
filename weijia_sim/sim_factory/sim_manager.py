@@ -19,6 +19,8 @@ import weijia_sim.sim_factory.logger as logger
 from weijia_sim.sim_factory.end_device import PackageEnd
 from weijia_sim.sim_factory.logger import get_logger
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
+import traceback
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 
 from weijia_sim.common.data_config import (
@@ -558,6 +560,8 @@ def run_montecarlo_for_scenario(
     os.makedirs(scenario_out_dir, exist_ok=True)
 
     for rid in run_ids:
+        start_time = time.time()
+        print(f"Starting simulation {rid}...")
         # per-run output folder
         run_out_dir = os.path.join(scenario_out_dir, rid)
         os.makedirs(run_out_dir, exist_ok=True)
@@ -573,6 +577,8 @@ def run_montecarlo_for_scenario(
         )
 
         mgr.run()
+        end_time = time.time()
+        print(f"Simulation {rid} finished in {end_time - start_time:0.2f} seconds.")
 
         # save to run_out_dir
         mgr.save_info(out_dir=run_out_dir)
@@ -604,9 +610,139 @@ def single_run():
     print("records head:", manager.save_info())
 
 
+def _mc_worker_one_run(
+    scenario_id: str,
+    run_id: str,
+    *,
+    until: Optional[float],
+    out_base_dir: str,
+    enable_console_log: bool = False,
+) -> dict:
+    """
+    Worker: run ONE (scenario_id, run_id) in an isolated process.
+
+    Returns:
+        {"run_id": ..., "out_dir": ..., "elapsed": ..., "ok": True/False, "error": "..."}
+    """
+    start_time = time.time()
+    try:
+        scfg = load_scenario(scenario_id)
+
+        # (optional) override sim_time.until if caller provides until
+        if until is not None:
+            # keep same structure as your cfg usage; be defensive
+            scfg.meta.setdefault("sim_time", {})
+            scfg.meta["sim_time"]["until"] = float(until)
+
+        # per-run output folder
+        scenario_out_dir = os.path.join(out_base_dir, scenario_id)
+        run_out_dir = os.path.join(scenario_out_dir, run_id)
+        os.makedirs(run_out_dir, exist_ok=True)
+
+        # IMPORTANT: do not print too much in worker; parallel console is messy
+        if enable_console_log:
+            print(f"[MC] start scenario={scenario_id} run_id={run_id}")
+
+        mgr = SimManager(
+            scenario_cfg=scfg,
+            log_fn=(print if enable_console_log else (lambda *a, **k: None)),
+            manager_cfg_override=SimManagerConfig(run_id=run_id),
+        )
+
+        mgr.run()
+        mgr.save_info(out_dir=run_out_dir)
+
+        elapsed = time.time() - start_time
+        return {"run_id": run_id, "out_dir": run_out_dir, "elapsed": elapsed, "ok": True, "error": ""}
+    except Exception as e:
+        elapsed = time.time() - start_time
+        return {
+            "run_id": run_id,
+            "out_dir": "",
+            "elapsed": elapsed,
+            "ok": False,
+            "error": f"{type(e).__name__}: {e}\n{traceback.format_exc()}",
+        }
+
+def run_montecarlo_parallel_for_scenario(
+    scenario_id: str,
+    *,
+    until: Optional[float] = None,
+    out_base_dir: Optional[str] = None,
+    max_workers: Optional[int] = None,
+    enable_console_log: bool = False,
+):
+    """
+    Parallel MonteCarlo: run each run_id in its own process.
+
+    Output:
+      <out_base_dir>/<scenario_id>/<run_id>/
+
+    Notes:
+    - Uses ProcessPoolExecutor, safe for SimPy isolation.
+    - On Windows, MUST be called under: if __name__ == "__main__": ...
+    """
+    scfg = load_scenario(scenario_id)
+    run_ids = _collect_run_ids_from_event_manager(scfg)  # same logic you already use
+    # your sequential runner is here: :contentReference[oaicite:1]{index=1}
+
+    if out_base_dir is None:
+        out_base_dir = os.path.join(WEIJIA_BASE_DIR, "montecarlo")
+
+    scenario_out_dir = os.path.join(out_base_dir, scenario_id)
+    os.makedirs(scenario_out_dir, exist_ok=True)
+
+    # build tasks
+    tasks = []
+    for rid in run_ids:
+        tasks.append((scenario_id, rid, until, out_base_dir, enable_console_log))
+
+    results: list[dict] = []
+    t0 = time.time()
+
+    with ProcessPoolExecutor(max_workers=max_workers) as ex:
+        fut_map = {
+            ex.submit(
+                _mc_worker_one_run,
+                scenario_id,
+                rid,
+                until=until,
+                out_base_dir=out_base_dir,
+                enable_console_log=enable_console_log,
+            ): rid
+            for (_, rid, _, _, _) in tasks
+        }
+
+        for fut in as_completed(fut_map):
+            rid = fut_map[fut]
+            try:
+                r = fut.result()
+            except Exception as e:
+                r = {"run_id": rid, "out_dir": "", "elapsed": 0.0, "ok": False, "error": f"{type(e).__name__}: {e}"}
+
+            results.append(r)
+
+            if r["ok"]:
+                print(f"[MC][OK]   {rid} -> {r['out_dir']} ({r['elapsed']:.2f}s)")
+            else:
+                print(f"[MC][FAIL] {rid} ({r['elapsed']:.2f}s)\n{r['error']}")
+
+    elapsed_all = time.time() - t0
+    ok_n = sum(1 for r in results if r["ok"])
+    print(f"[MC] done scenario={scenario_id} ok={ok_n}/{len(results)} elapsed={elapsed_all:.2f}s")
+
+    return results
+
+
 if __name__ == "__main__":
     # 1️⃣ load from input/
     #single_run()
-    run_montecarlo_for_scenario(
+    #run_montecarlo_for_scenario(
+    #    "s_multi_4_real_rate_change",
+    #)
+
+    run_montecarlo_parallel_for_scenario(
         "s_multi_4_real_rate_change",
+        max_workers=4,          # 不填就默认=CPU核数
+        enable_console_log=True
     )
