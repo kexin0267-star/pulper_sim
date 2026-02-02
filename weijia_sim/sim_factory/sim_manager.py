@@ -640,6 +640,7 @@ def _mc_worker_one_run(
         os.makedirs(run_out_dir, exist_ok=True)
 
         # IMPORTANT: do not print too much in worker; parallel console is messy
+        start_time = time.time()
         if enable_console_log:
             print(f"[MC] start scenario={scenario_id} run_id={run_id}")
 
@@ -650,10 +651,12 @@ def _mc_worker_one_run(
         )
 
         mgr.run()
+        sim_elapsed = time.time() - start_time
+
         mgr.save_info(out_dir=run_out_dir)
 
         elapsed = time.time() - start_time
-        return {"run_id": run_id, "out_dir": run_out_dir, "elapsed": elapsed, "ok": True, "error": ""}
+        return {"run_id": run_id, "out_dir": run_out_dir, "sim_elapsed": sim_elapsed, "elapsed": elapsed, "ok": True, "error": ""}
     except Exception as e:
         elapsed = time.time() - start_time
         return {
@@ -723,7 +726,7 @@ def run_montecarlo_parallel_for_scenario(
             results.append(r)
 
             if r["ok"]:
-                print(f"[MC][OK]   {rid} -> {r['out_dir']} ({r['elapsed']:.2f}s)")
+                print(f"[MC][OK]   {rid} -> {r['out_dir']}  sim_time:{r['sim_elapsed']:.2f} (total time {r['elapsed']:.2f}s)")
             else:
                 print(f"[MC][FAIL] {rid} ({r['elapsed']:.2f}s)\n{r['error']}")
 
@@ -744,5 +747,4 @@ if __name__ == "__main__":
     run_montecarlo_parallel_for_scenario(
         "s_multi_4_real_rate_change",
         max_workers=4,          # 不填就默认=CPU核数
-        enable_console_log=True
     )
