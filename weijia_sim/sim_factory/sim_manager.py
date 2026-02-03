@@ -591,7 +591,7 @@ def single_run():
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(
-        run_id='r001',
+        run_id='r006',
     )
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
