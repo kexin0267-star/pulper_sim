@@ -167,29 +167,34 @@ class OuterRack(PutGetDevice):
         Only supported:
           {"occupied_slots": N}
 
-        Rule:
-          - if N <= current upper_level: IGNORE
-          - if N  > current upper_level: ADD (append) items until upper_level == N
+        Semantics (OVERRIDE):
+          - ALWAYS clear current items then set upper_level to N (clamped).
+
+        Why:
+          - OuterRack "slots" are virtual (items index). To support N < current, we must remove items.
         """
         params = params or {}
-        if "occupied_slots" not in params:
-            raise ValueError(f"OuterRack.apply_state: missing 'occupied_slots' for {self.id}: {params}")
+        if "occupied_slots" not in params or params["occupied_slots"] is None:
+            raise ValueError(
+                f"OuterRack.apply_state: missing 'occupied_slots' for {self.id}: {params}"
+            )
 
         target = int(params["occupied_slots"])
-        cur = int(self.upper_level)
 
-        # ignore decrease or equal
-        if target <= cur:
-            return
-
-        # clamp to capacity
+        # clamp to legal range: [upper_min, capacity]
+        upper_min = int(self.cfg.upper_min)
         cap = int(self.store.capacity)
+
+        if target < upper_min:
+            target = upper_min
         if target > cap:
             target = cap
 
-        # add items incrementally
+        # override: clear + rebuild
+        self.store.items.clear()
+
         t = int(float(self.env.now) * 1000)
-        for i in range(cur, target):
+        for i in range(target):
             rid = f"{self.id}_occ_{i}_{t}"
             self.store.items.append(
                 Item(
@@ -197,13 +202,12 @@ class OuterRack(PutGetDevice):
                     payload={
                         f"put_to_{self.id}": float(self.env.now),
                         "parent_roll": rid,
+                        "source": "occupancy_set",
                     },
                 )
             )
 
-        self.cal_full(action="occupancy_set_upper_level")
-
-
+        self.cal_full(action="occupancy_set_occupied_slots")
 
     # ---------- debug helper ----------
     def snapshot(self):
