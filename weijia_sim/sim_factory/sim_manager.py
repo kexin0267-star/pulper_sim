@@ -78,9 +78,6 @@ class SimManager:
         )
 
         self.run_id = manager_cfg.run_id
-        if self.run_id and scenario_cfg.event_manager:
-            if  scenario_cfg.event_manager.break_events and self.run_id not in scenario_cfg.event_manager.break_events:
-                raise KeyError(f"run_id not found in break_events: {self.run_id}")
 
         # ============================================================
         # 1) 初始化多个 OuterRack
@@ -590,11 +587,10 @@ def run_montecarlo_for_scenario(
 
 
 def single_run():
-    file_name = 's_multi_4_real'
+    file_name = 's_multi_4_real_rate_change'
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(
-        until=900.0,
         run_id='r001',
     )
     # 2️⃣ pass dataclass into manager
@@ -739,12 +735,12 @@ def run_montecarlo_parallel_for_scenario(
 
 if __name__ == "__main__":
     # 1️⃣ load from input/
-    #single_run()
+    single_run()
     #run_montecarlo_for_scenario(
     #    "s_multi_4_real_rate_change",
     #)
 
-    run_montecarlo_parallel_for_scenario(
-        "s_multi_4_real_rate_change",
-        max_workers=4,          # 不填就默认=CPU核数
-    )
+    #run_montecarlo_parallel_for_scenario(
+    #    "s_multi_4_real_rate_change",
+    #    max_workers=4,          # 不填就默认=CPU核数
+    #)
