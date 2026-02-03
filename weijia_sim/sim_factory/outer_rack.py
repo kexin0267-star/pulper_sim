@@ -160,6 +160,51 @@ class OuterRack(PutGetDevice):
 
         return item
 
+    def apply_state(self, params: dict) -> None:
+        """
+        Apply one-shot state override for OuterRack.
+
+        Only supported:
+          {"occupied_slots": N}
+
+        Rule:
+          - if N <= current upper_level: IGNORE
+          - if N  > current upper_level: ADD (append) items until upper_level == N
+        """
+        params = params or {}
+        if "occupied_slots" not in params:
+            raise ValueError(f"OuterRack.apply_state: missing 'occupied_slots' for {self.id}: {params}")
+
+        target = int(params["occupied_slots"])
+        cur = int(self.upper_level)
+
+        # ignore decrease or equal
+        if target <= cur:
+            return
+
+        # clamp to capacity
+        cap = int(self.store.capacity)
+        if target > cap:
+            target = cap
+
+        # add items incrementally
+        t = int(float(self.env.now) * 1000)
+        for i in range(cur, target):
+            rid = f"{self.id}_occ_{i}_{t}"
+            self.store.items.append(
+                Item(
+                    id=rid,
+                    payload={
+                        f"put_to_{self.id}": float(self.env.now),
+                        "parent_roll": rid,
+                    },
+                )
+            )
+
+        self.cal_full(action="occupancy_set_upper_level")
+
+
+
     # ---------- debug helper ----------
     def snapshot(self):
         assert self.upper_level + self.lower_level == self.cfg.total_slots
