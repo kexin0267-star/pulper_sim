@@ -437,7 +437,7 @@ class SimManager:
 
         # optional log
         try:
-            self.log(f"[{self.env.now:0.2f}] rate_change | {dev_id}.interval = {new_interval}")
+            #self.log(f"[{self.env.now:0.2f}] rate_change | {dev_id}.interval = {new_interval}")
             print(f"[{self.env.now:0.2f}] rate_change | {dev_id}.interval = {new_interval}")
         except Exception:
             pass
