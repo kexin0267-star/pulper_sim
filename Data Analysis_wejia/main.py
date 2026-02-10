@@ -43,7 +43,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 # =========================
 base_dir = os.path.dirname(os.path.abspath(__file__))
 
-folder = os.path.join(base_dir, "数据")
+folder = os.path.join(base_dir,"iot_data")
 output_dir = os.path.join(base_dir, "result")
 
 filenames = [

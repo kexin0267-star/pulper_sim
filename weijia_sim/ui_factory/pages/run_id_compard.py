@@ -979,7 +979,7 @@ with tab_fill:
 
         df_ok = stat_df.dropna(subset=["rate_pct_per_min"]).copy()
         if df_ok.empty:
-            st.info("没有可用的 rate 数据，无法计算 Δrate。")
+            st.info("没有可用的 rate iot_data，无法计算 Δrate。")
         else:
             df_ok["run_id_str"] = df_ok["run_id"].astype(str)
             df_ok = df_ok.sort_values("run_id_str").reset_index(drop=True)

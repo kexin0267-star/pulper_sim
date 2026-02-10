@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -5,11 +6,12 @@ import numpy as np
 # =========================
 # 0) 配置区（你只需要改这里）
 # =========================
-ROOT_DIR = Path(r"C:\Users\msr\Desktop\软抽数据分析\数据")  # （Parquet 根目录）
-OUT_DIR = ROOT_DIR                                       # （输出目录：同目录输出）
-RECURSIVE = True                                         # （是否递归扫描子目录 True/False）
-OVERWRITE = True                                         # （是否覆盖已有 CSV True/False）
-KEEP_TEMP_CSV = False                                    # （是否保留临时 CSV True/False）
+base_dir = Path(__file__).resolve().parent
+ROOT_DIR = base_dir / "iot_data"                # （输入目录）
+OUT_DIR  = ROOT_DIR                              # （输出目录：同目录输出）
+RECURSIVE = True                                 # （是否递归扫描子目录 True/False）
+OVERWRITE = True                                 # （是否覆盖已有 CSV True/False）
+KEEP_TEMP_CSV = False                            # （是否保留临时 CSV True/False）
 
 # 点位 -> 中文名称（文件名 & 第二列列名都用这个）
 POINT_TO_CN = {
@@ -24,7 +26,6 @@ POINT_TO_CN = {
 
 # =========================
 # 1) 时间戳判定 + 转换（北京时间，自动判定 s/ms/us/ns）
-#    规则：根据数值量级判断单位
 # =========================
 def parse_beijing_unix_timestamp(ts: pd.Series) -> pd.Series:
     """
@@ -36,7 +37,6 @@ def parse_beijing_unix_timestamp(ts: pd.Series) -> pd.Series:
     if x.notna().sum() == 0:
         raise ValueError("时间戳列无法转换为数值（可能不是时间戳）")
 
-    # 用中位数判断数量级（抗异常值）
     m = float(np.nanmedian(np.abs(x.to_numpy(dtype=float))))
 
     if 1e9 <= m < 1e11:
@@ -52,7 +52,6 @@ def parse_beijing_unix_timestamp(ts: pd.Series) -> pd.Series:
 
     print(f"🕒 判定时间戳单位为：{unit}")
 
-    # ★关键：不做时区转换（因为你明确就是北京时间）
     dt = pd.to_datetime(x, unit=unit, origin="unix", errors="coerce")
     return dt
 
@@ -79,6 +78,9 @@ def fix_csv_time_first_col(csv_in: Path, csv_out: Path, value_col_name: str) -> 
         value_col_name: val
     }).dropna(subset=["时间"])
 
+    # ✅ 常见需求：按时间排序（避免原数据乱序）
+    out_df = out_df.sort_values("时间")
+
     out_df.to_csv(csv_out, index=False, encoding="utf-8-sig")
 
 
@@ -86,7 +88,7 @@ def fix_csv_time_first_col(csv_in: Path, csv_out: Path, value_col_name: str) -> 
 # 3) 单文件：parquet -> 临时csv -> 修正时间 -> 中文csv
 # =========================
 def process_one(parquet_path: Path) -> bool:
-    stem = parquet_path.stem  # e.g. root.L22.XBJ1.196_D0050
+    stem = parquet_path.stem
 
     if stem not in POINT_TO_CN:
         print(f"跳过（未在映射表中）: {parquet_path.name}")
@@ -101,12 +103,15 @@ def process_one(parquet_path: Path) -> bool:
         return False
 
     try:
-        # Step 1: parquet -> 原样临时 CSV
         df = pd.read_parquet(parquet_path)
+
+        # ✅ 防呆：如果 parquet 不是“前两列=时间+值”，这里会更早暴露问题
+        if df.shape[1] < 2:
+            raise ValueError(f"Parquet 列数不足 2 列：{df.shape[1]}")
+
         df.to_csv(temp_csv, index=False, encoding="utf-8-sig")
         print(f"① 原样导出: {parquet_path.name} -> {temp_csv.name}")
 
-        # Step 2: 临时 CSV 第一列 -> 正常时间，并输出最终中文 CSV
         fix_csv_time_first_col(temp_csv, final_csv, cn_name)
         print(f"② 完成输出: {final_csv.name}")
 
