@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
-
 import time
 import json as _json
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-
+import numpy as np
 import pandas as pd
 import streamlit as st
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit.components.v1 as components
 
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
@@ -417,6 +417,48 @@ def _calc_rate_pct_per_min(f1: float, f2: float, dt_seconds: float) -> Optional[
     return ((f2 - f1) / dt_min) * 100.0
 
 
+def _fit_linear_rate_pct_per_min(
+    s: pd.Series,
+    t_start: float,
+    t_end: float,
+    min_points: int = 5,
+) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[int], Optional[float]]:
+    """
+    对选中时间段内的 (time, fill_ratio) 做直线拟合：
+      fill_ratio = slope*time + intercept
+    返回：
+      fit_rate_pct_per_min, slope_per_sec, r2, n_points, intercept
+    """
+    if s is None or s.empty:
+        return None, None, None, None, None
+
+    a = float(min(t_start, t_end))
+    b = float(max(t_start, t_end))
+
+    try:
+        dfw = s.loc[(s.index >= a) & (s.index <= b)]
+    except Exception:
+        dfw = s.copy()
+
+    dfw = dfw.dropna()
+    n = int(len(dfw))
+    if n < int(min_points):
+        return None, None, None, n, None
+
+    x = dfw.index.to_numpy(dtype=float)
+    y = dfw.to_numpy(dtype=float)
+
+    slope, intercept = np.polyfit(x, y, 1)
+
+    y_hat = slope * x + intercept
+    ss_res = float(np.sum((y - y_hat) ** 2))
+    ss_tot = float(np.sum((y - float(np.mean(y))) ** 2))
+    r2 = None if ss_tot <= 1e-12 else (1.0 - ss_res / ss_tot)
+
+    fit_rate_pct_per_min = float(slope) * 60.0 * 100.0
+    return fit_rate_pct_per_min, float(slope), (None if r2 is None else float(r2)), n, float(intercept)
+
+
 # ==========================================================
 # UI
 # ==========================================================
@@ -426,14 +468,9 @@ st.set_page_config(page_title="MonteCarlo Fill Ratio Monitor", layout="wide")
 top_c1, top_c2, top_c3 = st.columns([1.2, 1.2, 2.6])
 
 with top_c1:
-    if st.button("🔄 手动刷新（清缓存后重读）（刷新）", use_container_width=True):
-        st.cache_data.clear()   # 清空 cache_data（清缓存）
-        st.rerun()              # 立即重跑（重跑）
-
-with top_c2:
     auto_refresh = st.toggle("⏱️ 自动刷新（需要组件）（自动）", value=False)
 
-with top_c3:
+with top_c2:
     refresh_sec = st.number_input("自动刷新间隔（秒）（间隔）", min_value=2, max_value=120, value=5, step=1)
 
 # 自动刷新（优先使用 streamlit-autorefresh；没装也不影响运行）
@@ -475,7 +512,7 @@ with tab_sim:
     st.subheader("运行参数（运行设置）")
     p1, p2, p3, p4 = st.columns([1, 1, 1, 1])
     with p1:
-        max_workers = st.number_input("并行进程数 max_workers（并行数）", 1, 64, 4, 1)
+        max_workers = st.number_input("并行进程数 max_workers（并行数）", 1, 64, 10, 1)
     with p2:
         override_until = st.number_input(
             "覆盖 until（覆盖仿真时长）",
@@ -631,11 +668,10 @@ with tab_fill:
         st.plotly_chart(fig, use_container_width=True)
 
         st.subheader("📌 Snapshot（定点指标）")
-        t1, t2 = 100, 580
+        t1, t2 = 300, 500
         time_1, fr_1 = _value_at_time_numeric(df, t1)
         time_2, fr_2 = _value_at_time_numeric(df, t2)
         if fr_1 is not None and fr_2 is not None:
-            # 这里假设 time 单位是秒：Δt(min)=Δt(s)/60
             rate = _calc_rate_pct_per_min(fr_1, fr_2, dt_seconds=float(time_2 - time_1))
             m1, m2, m3 = st.columns(3)
             m1.metric(f"Fill@{t1}", f"{fr_1:.4f}", f"t={time_1:.1f}")
@@ -725,9 +761,9 @@ with tab_fill:
         st.subheader("选择仿真时间窗口（时间选择）")
         c_t1, c_t2, c_t3 = st.columns([1, 1, 1])
         with c_t1:
-            t_start = st.number_input("t_start（前时间点）", float(min_t), float(max_t), float(100), 1.0)
+            t_start = st.number_input("t_start（前时间点）", float(min_t), float(max_t), float(300), 1.0)
         with c_t2:
-            t_end = st.number_input("t_end（后时间点）", float(min_t), float(max_t), float(580), 1.0)
+            t_end = st.number_input("t_end（后时间点）", float(min_t), float(max_t), float(500), 1.0)
         with c_t3:
             if st.button("交换前后（swap）（交换）", use_container_width=True):
                 st.session_state["__swap__"] = True
@@ -784,35 +820,59 @@ with tab_fill:
                 st.error(f"读取事件表失败: {type(e).__name__}: {e}")
 
         # ========= 计算每个 run 的变化率（%/min） =========
+        use_linear_fit = st.toggle("用直线拟合计算变化率（更稳）（拟合）", value=True)
+        min_fit_points = st.number_input("拟合最少点数（太少不拟合）（点数）", 3, 200, 8, 1)
+
         records = []
         for rid, s in series_map.items():
-            df_tmp = s.reset_index().rename(columns={"index": "time"})
+            rid = str(rid)
+
+            # A) 直线拟合（推荐）
+            fit_rate, fit_slope, fit_r2, fit_n, fit_intercept = _fit_linear_rate_pct_per_min(
+                s, float(t_start), float(t_end), min_points=int(min_fit_points)
+            )
+
+            # B) 两点差分（兜底/对照）
+            df_tmp = s.reset_index()
+            df_tmp.columns = ["time", "fill_ratio"]
             t1_real, f1 = _value_at_time_numeric(df_tmp, float(t_start))
             t2_real, f2 = _value_at_time_numeric(df_tmp, float(t_end))
-            if f1 is None or f2 is None or t1_real is None or t2_real is None:
-                records.append(
-                    {"run_id": rid, "interval": None, "rate_pct_per_min": None, "f1": None, "f2": None,
-                     "t1": None, "t2": None}
-                )
-                continue
 
+            diff_rate = None
+            if f1 is not None and f2 is not None and t1_real is not None and t2_real is not None:
+                dt_sec = float(t2_real - t1_real)
+                diff_rate = _calc_rate_pct_per_min(float(f1), float(f2), dt_seconds=dt_sec)
+
+            # interval
             interval_val = None
             if run_param_map:
-                info = run_param_map.get(str(rid), {})
+                info = run_param_map.get(rid, {})
                 interval_val = info.get("interval", None)
 
-            dt_sec = float(t2_real - t1_real)
-            rate = _calc_rate_pct_per_min(float(f1), float(f2), dt_seconds=dt_sec)
+            # 最终采用哪一个 rate
+            final_rate = fit_rate if (use_linear_fit and fit_rate is not None) else diff_rate
 
             records.append(
                 {
-                    "run_id": str(rid),
+                    "run_id": rid,
                     "interval": interval_val,
-                    "rate_pct_per_min": rate,
-                    "f1": float(f1),
-                    "f2": float(f2),
-                    "t1": float(t1_real),
-                    "t2": float(t2_real),
+
+                    # 最终用于展示的变化率
+                    "rate_pct_per_min": final_rate,
+
+                    # 拟合信息（用于检查）
+                    "fit_rate_pct_per_min": fit_rate,
+                    "fit_slope_per_sec": fit_slope,
+                    "fit_intercept": fit_intercept,
+                    "fit_r2": fit_r2,
+                    "fit_n": fit_n,
+
+                    # 两点信息（保留）
+                    "f1": (None if f1 is None else float(f1)),
+                    "f2": (None if f2 is None else float(f2)),
+                    "t1": (None if t1_real is None else float(t1_real)),
+                    "t2": (None if t2_real is None else float(t2_real)),
+                    "diff_rate_pct_per_min": diff_rate,
                 }
             )
 
@@ -845,9 +905,45 @@ with tab_fill:
         run_str = ", ".join(sorted(series_map.keys()))
         title = f"{scen} | {device_file} | runs: {run_str}"
 
+        # ✅ 开关：显示/隐藏拟合直线
+        show_fit_line_on_curve = st.toggle("在曲线上叠加拟合直线（显示/隐藏）（拟合线）", value=False)
+
         fig = px.line(long_df, x="time", y="fill_ratio", color="legend_label", title=title)
         fig.add_vline(x=float(t_start), line_dash="dash")
         fig.add_vline(x=float(t_end), line_dash="dash")
+
+        # ✅ 叠加拟合线段：只画 [t_start, t_end] 这一段
+        if show_fit_line_on_curve:
+            a = float(min(t_start, t_end))
+            b = float(max(t_start, t_end))
+
+            for _, row in stat_df.iterrows():
+                rid = str(row["run_id"])
+                slope = row.get("fit_slope_per_sec", None)
+                intercept = row.get("fit_intercept", None)
+                nfit = row.get("fit_n", None)
+
+                if slope is None or intercept is None:
+                    continue
+                if nfit is None or int(nfit) < int(min_fit_points):
+                    continue
+
+                y_a = float(slope) * a + float(intercept)
+                y_b = float(slope) * b + float(intercept)
+
+
+                fig.add_trace(
+                    go.Scatter(
+                        x=[a, b],
+                        y=[y_a, y_b],
+                        mode="lines",
+                        name=None,  # 不需要名字（不进legend）（可省略）
+                        line=dict(color="black", dash="dash", width=2),  # 黑色虚线（统一样式）
+                        showlegend=False,  # 不显示在图例（不进legend）
+                        hoverinfo="skip",  # 可选：鼠标悬停不显示信息（更干净）
+                    )
+                )
+
         fig.update_layout(title={"x": 0.5, "xanchor": "center"}, margin=dict(t=80))
         st.plotly_chart(fig, use_container_width=True)
 
@@ -877,6 +973,28 @@ with tab_fill:
                     )
                     st.caption(f"time: {t1r:.1f}s → {t2r:.1f}s（Δt={(t2r - t1r)/60.0:.2f} min）")
 
+        # ========= run_id（场景）之间：变化率增量（以上一个 run 为基准）（增量） =========
+        st.subheader("变化率增量")
+        st.caption("规则：按 run_id 排序后，Δrate(i)=rate(i)-rate(i-1)。（说明）")
+
+        df_ok = stat_df.dropna(subset=["rate_pct_per_min"]).copy()
+        if df_ok.empty:
+            st.info("没有可用的 rate 数据，无法计算 Δrate。")
+        else:
+            df_ok["run_id_str"] = df_ok["run_id"].astype(str)
+            df_ok = df_ok.sort_values("run_id_str").reset_index(drop=True)
+
+            df_ok["prev_run_id"] = df_ok["run_id_str"].shift(1)
+            df_ok["prev_rate"] = df_ok["rate_pct_per_min"].shift(1)
+            df_ok["delta_rate"] = df_ok["rate_pct_per_min"] - df_ok["prev_rate"]
+
+            first_as_zero = st.toggle("第一个 run 的 Δrate 设为 0（否则显示空）（首个）", value=True)
+            if first_as_zero:
+                df_ok.loc[df_ok.index == 0, "delta_rate"] = 0.0
+
+            show_cols = ["run_id_str", "rate_pct_per_min", "delta_rate"]
+            st.dataframe(df_ok[show_cols], use_container_width=True, hide_index=True)
+
         # ========= 首次满仓时间 =========
         st.subheader("首次满仓时间统计（fill_ratio ≥ 1.0）（满仓时间）")
         show_decimal = st.toggle("显示小数点（显示小数）", value=True)
@@ -886,14 +1004,19 @@ with tab_fill:
             mask = s >= 1.0
             if mask.any():
                 first_t = float(s.index[mask][0])
-                first_val = first_t if show_decimal else int(round(first_t))
+                if show_decimal:
+                    first_val = f"{first_t:.3f}"  # 字符串（保留小数）
+                else:
+                    first_val = str(int(round(first_t)))  # 字符串（整数）
             else:
                 first_val = "无"
-            full_records.append({"run_id": rid, "首次满仓时间": first_val})
-        st.dataframe(pd.DataFrame(full_records), use_container_width=True, hide_index=True)
+            full_records.append({"run_id": str(rid), "首次满仓时间": first_val})
+
+        df_full = pd.DataFrame(full_records)
+        st.dataframe(df_full, width="stretch", hide_index=True)
 
         # ==========================================================
-        # IOT 真实数据（HTML）——嵌入显示 +（可选）解析 time/fill_ratio
+        # IOT 真实数据（HTML）——嵌入显示
         # ==========================================================
         st.subheader("📡 IOT 真实数据（HTML）（真实数据）")
 
@@ -901,6 +1024,7 @@ with tab_fill:
         if not html_files:
             st.warning(f"未找到 IOT HTML：{IOT_HTML_DIR}（请确认目录/文件）（提示）")
         else:
+            # ✅ 修复：你这里原来写成 c_i，后面用不到也会看着别扭，统一成 c_i4
             c_i1, c_i2, c_i3, c_i4 = st.columns([2.2, 0.9, 0.9, 1.0])
             with c_i1:
                 picked_html = st.selectbox(
@@ -909,18 +1033,13 @@ with tab_fill:
                     format_func=lambda p: p.name,
                 )
             with c_i2:
-                height = st.number_input("展示高度（高度）", 300, 1600, 700, 50)
+                height = st.number_input("展示高度（高度）", 300, 1600, 850, 50)
             with c_i3:
                 show_in_expander = st.toggle("折叠显示（折叠）", value=True)
-            with c_i4:
-                parse_plotly = st.toggle("解析HTML曲线（解析）", value=False)
 
             if picked_html:
-                # 1) 先嵌入显示（原图）
                 if show_in_expander:
                     with st.expander("展开查看 IOT HTML（展开）", expanded=False):
                         _render_html_file(picked_html, height=int(height))
                 else:
                     _render_html_file(picked_html, height=int(height))
-
-
