@@ -114,8 +114,14 @@ def run_rate_sweeps(
 
 # ----------------- example -----------------
 if __name__ == "__main__":
-    sweeps = {
-        "r001": {"base": 0.6, "changes": [(240, 1)]},
-        "r002": {"base": 0.6, "changes": [(240, 1.5)]},
-    }
+    sweeps = {}
+
+    values = [0.6,0.6,0.6]  # 0.1 ~ 1.0
+
+    for i, val in enumerate(values, start=1):
+        run_id = f"r{i:03d}"
+        sweeps[run_id] = {
+            "base": 0.6,
+            "changes": [(0, val)]
+        }
     run_rate_sweeps("s_multi_4_real_rates_loop", sweeps, until=700, out_base_dir=None)

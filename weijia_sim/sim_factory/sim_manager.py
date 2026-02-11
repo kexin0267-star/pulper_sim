@@ -498,11 +498,11 @@ class SimManager:
         self.env.run(until=t)
 
         # --- sim_manager.py ---
-    def save_info(self, out_dir: Optional[str] = None):
+    def save_info(self, out_dir: Optional[str] = None, output_others=False):
         if out_dir is None:
-            self.monitor.save_info()
+            self.monitor.save_info(output_others=output_others)
         else:
-            self.monitor.save_info_to(out_dir, clear_first=True)
+            self.monitor.save_info_to(out_dir, clear_first=True, output_others=output_others)
 
 
 

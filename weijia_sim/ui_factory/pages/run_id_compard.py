@@ -948,7 +948,7 @@ with tab_fill:
         st.plotly_chart(fig, use_container_width=True)
 
         # ========= 指标卡（%/min） =========
-        st.subheader("每分钟存纸率变化率（%/min）（变化率）")
+        st.subheader("每分钟存纸率变化率（%/min）（斜率）")
         st.caption("说明：real_time 为实际取值点（取离你输入时间最近的采样点）（说明）")
 
         cols = st.columns(min(4, len(stat_df))) if len(stat_df) > 0 else []

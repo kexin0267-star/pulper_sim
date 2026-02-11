@@ -676,7 +676,7 @@ class SimulationWorker(QtCore.QThread):
                 manager.run()
                 self.log_signal.emit("仿真完成，正在保存数据到 output/ ...")
                 print()
-                save_path = manager.save_info()
+                save_path = manager.save_info(output_others=True)
                 print("records saved:", save_path)
                 self.log_signal.emit(f.getvalue())
                 self.finished_signal.emit()

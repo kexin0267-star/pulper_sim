@@ -136,12 +136,12 @@ class SimMonitor:
             self.save_rate_change(out_dir)
             self.save_made_records(out_dir)
 
-    def save_info(self):
+    def save_info(self, output_others=False):
         """
         Backward-compatible default behavior: save to WEIJIA_BASE_DIR/output (and clear it first).
         """
         out_dir = os.path.join(WEIJIA_BASE_DIR, "output")
-        self.save_info_to(out_dir, clear_first=True)
+        self.save_info_to(out_dir, clear_first=True, output_others=output_others)
 
     def save_csv_per_target(self, out_dir) -> dict[str, str]:
         """
