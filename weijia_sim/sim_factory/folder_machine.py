@@ -25,7 +25,7 @@ class FolderMachine:
 
         self._i = cfg.start_index
         params = cfg.params or {}
-        self.allow_change_interval = params.get("allow_change_interval", False)
+        self.allow_change_interval = params.get("allow_change_interval", True)
 
         self._running = True
         # 列式存储，便于 pandas.DataFrame(self.made_history)
