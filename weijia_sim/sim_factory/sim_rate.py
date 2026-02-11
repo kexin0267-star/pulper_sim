@@ -116,7 +116,7 @@ def run_rate_sweeps(
 if __name__ == "__main__":
     sweeps = {}
 
-    values = [0.6,0.6,0.6]  # 0.1 ~ 1.0
+    values = [0.6,0.3,0.6,0.6]  # 0.1 ~ 1.0
 
     for i, val in enumerate(values, start=1):
         run_id = f"r{i:03d}"
