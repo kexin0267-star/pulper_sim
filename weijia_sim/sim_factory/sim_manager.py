@@ -613,6 +613,7 @@ def _mc_worker_one_run(
     until: Optional[float],
     out_base_dir: str,
     enable_console_log: bool = False,
+    output_others = False
 ) -> dict:
     """
     Worker: run ONE (scenario_id, run_id) in an isolated process.
@@ -649,7 +650,7 @@ def _mc_worker_one_run(
         mgr.run()
         sim_elapsed = time.time() - start_time
 
-        mgr.save_info(out_dir=run_out_dir)
+        mgr.save_info(out_dir=run_out_dir, output_others=output_others)
 
         elapsed = time.time() - start_time
         return {"run_id": run_id, "out_dir": run_out_dir, "sim_elapsed": sim_elapsed, "elapsed": elapsed, "ok": True, "error": ""}
@@ -670,6 +671,7 @@ def run_montecarlo_parallel_for_scenario(
     out_base_dir: Optional[str] = None,
     max_workers: Optional[int] = None,
     enable_console_log: bool = False,
+    output_others = False
 ):
     """
     Parallel MonteCarlo: run each run_id in its own process.
@@ -708,6 +710,7 @@ def run_montecarlo_parallel_for_scenario(
                 until=until,
                 out_base_dir=out_base_dir,
                 enable_console_log=enable_console_log,
+                output_others=output_others
             ): rid
             for (_, rid, _, _, _) in tasks
         }

@@ -510,7 +510,8 @@ with tab_sim:
     st.caption(f"输出目录（输出位置）: {MONTECARLO_ROOT}/{scenario_id}/<run_id>/")
 
     st.subheader("运行参数（运行设置）")
-    p1, p2, p3, p4 = st.columns([1, 1, 1, 1])
+    p1, p2, p3, p4, p5 = st.columns([1, 1, 1, 1, 1])
+
     with p1:
         max_workers = st.number_input("并行进程数 max_workers（并行数）", 1, 64, 10, 1)
     with p2:
@@ -523,7 +524,12 @@ with tab_sim:
         enable_console_log = st.toggle("子进程打印日志（会很乱）（日志）", value=False)
     with p4:
         dry_run = st.toggle("只解析 run_id（不运行）（仅解析）", value=False)
-
+    with p5:
+        output_others = st.toggle(
+            "输出其他监控文件（output_others）",
+            value=False,
+            help="True 时会保存所有监控对象，不仅是 fill_ratio"
+        )
     run_btn = st.button("🔥 开始并行仿真（Start Parallel MC）（开始）", type="primary", use_container_width=True)
 
     if run_btn:
@@ -568,6 +574,7 @@ with tab_sim:
             out_base_dir=str(MONTECARLO_ROOT),
             max_workers=int(max_workers),
             enable_console_log=bool(enable_console_log),
+            output_others=bool(output_others),
         )
         elapsed_all = time.time() - t_all
 

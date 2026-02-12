@@ -114,6 +114,80 @@ def extract_parent_roll(payload: Any) -> Optional[str]:
 
     return None
 
+def pagenav_df(df: pd.DataFrame, *, key: str, page_size_default: int = 50):
+    """
+    Simple PageNav for Streamlit dataframe preview.
+    - Keeps page index in st.session_state
+    - Default page size = 50
+    """
+    if df is None or df.empty:
+        st.info("DataFrame 为空。")
+        return
+
+    total = len(df)
+    page_size = st.number_input(
+        "Rows per page",
+        min_value=10,
+        max_value=500,
+        value=int(page_size_default),
+        step=10,
+        key=f"{key}_page_size",
+    )
+
+    max_page = max(1, (total + page_size - 1) // page_size)
+
+    # init state
+    state_key = f"{key}_page"
+    if state_key not in st.session_state:
+        st.session_state[state_key] = 1
+
+    c1, c2, c3, c4 = st.columns([1, 1, 2, 2])
+
+    with c1:
+        if st.button("⬅ Prev", key=f"{key}_prev", disabled=st.session_state[state_key] <= 1):
+            st.session_state[state_key] -= 1
+
+    with c2:
+        if st.button("Next ➡", key=f"{key}_next", disabled=st.session_state[state_key] >= max_page):
+            st.session_state[state_key] += 1
+
+    with c3:
+        page = st.number_input(
+            "Page",
+            min_value=1,
+            max_value=max_page,
+            value=int(st.session_state[state_key]),
+            step=1,
+            key=f"{key}_page_input",
+        )
+        # sync input -> state
+        st.session_state[state_key] = int(page)
+
+    with c4:
+        st.caption(f"Total rows: {total} | Pages: {max_page}")
+
+    p = int(st.session_state[state_key])
+    start = (p - 1) * page_size
+    end = min(total, start + page_size)
+
+    st.dataframe(df.iloc[start:end], use_container_width=True, height=320)
+
+
+def compute_arrival_rate_per_min(uniq_df, t1, t2):
+    if uniq_df.empty:
+        return 0.0, 0
+
+    # count items inside window
+    mask = (uniq_df["first_time"] >= t1) & (uniq_df["first_time"] <= t2)
+    n_items = int(mask.sum())
+
+    duration_min = (t2 - t1) / 60.0
+    if duration_min <= 0:
+        return 0.0, n_items
+
+    rate = n_items / duration_min
+    return rate, n_items
+
 
 def count_received_items_from_first_slot(
     df: pd.DataFrame,
@@ -177,6 +251,12 @@ def count_received_items_from_first_slot(
         .rename(columns={"time": "first_time"})
         .sort_values("first_time", kind="mergesort")
         .reset_index(drop=True)
+    )
+
+    # -------- NEW COLUMNS --------
+    uniq_df["next_first_time"] = uniq_df["first_time"].shift(-1)
+    uniq_df["time_to_next_item"] = (
+            uniq_df["next_first_time"] - uniq_df["first_time"]
     )
 
     n_items = int(uniq_df["parent_roll"].nunique())
@@ -254,7 +334,8 @@ if df_raw is None or df_raw.empty:
 
 with st.expander("CSV Columns / Preview", expanded=False):
     st.write(list(df_raw.columns))
-    st.dataframe(df_raw.head(50), use_container_width=True, height=300)
+    pagenav_df(df_raw, key="csv_preview", page_size_default=50)
+
 
 df = df_raw.copy()
 df["time"] = pd.to_numeric(df["time"], errors="coerce")
@@ -311,7 +392,47 @@ except Exception as e:
     st.error(f"统计失败：{e}")
     st.stop()
 
+import plotly.express as px
+
+st.subheader("Inter-arrival: time to next item (Plotly)")
+
+plot_df = uniq_df.copy()
+
+# drop last NaN (no next item)
+plot_df = plot_df.dropna(subset=["time_to_next_item"]).reset_index(drop=True)
+
+# x = sorted index
+plot_df["idx"] = plot_df.first_time.astype(int)
+
+fig = px.line(
+    plot_df,
+    x="idx",
+    y="time_to_next_item",
+    hover_data=["parent_roll", "first_time", "next_first_time", "time_to_next_item"],
+    title="Time to next item (by sorted index)",
+)
+fig.update_layout(xaxis_title="Sorted index", yaxis_title="Time to next item")
+st.plotly_chart(fig, use_container_width=True)
+
+
 st.subheader("Result")
+st.subheader("Sampling Arrival Rate")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    sample_t1 = st.number_input("Sample start (t1)", value=float(t_start))
+
+with col2:
+    sample_t2 = st.number_input("Sample end (t2)", value=float(t_end))
+
+rate_per_min, n_sample = compute_arrival_rate_per_min(
+    uniq_df, sample_t1, sample_t2
+)
+
+st.metric("Items received in window", n_sample)
+st.metric("Arrival rate (items / min)", round(rate_per_min, 2))
+
 st.metric("Received items (distinct parent_roll on first slot)", n_items)
 
 c1, c2 = st.columns([1, 1])

@@ -325,6 +325,14 @@ class MainWindow(QtWidgets.QMainWindow):
         time_layout.addWidget(self.spin_duration)
         l1.addLayout(time_layout)
 
+        runid_layout = QtWidgets.QHBoxLayout()
+        runid_layout.addWidget(QtWidgets.QLabel("Run ID:"))
+        self.edit_run_id = QtWidgets.QLineEdit()
+        self.edit_run_id.setPlaceholderText("e.g. r001 / test_A / mc_01")
+        self.edit_run_id.setText("r001")
+        runid_layout.addWidget(self.edit_run_id)
+        l1.addLayout(runid_layout)
+
         self.btn_run_sim = QtWidgets.QPushButton("🚀 Run Simulation")
         self.btn_run_sim.setFixedHeight(40)
         self.btn_run_sim.setStyleSheet(
@@ -615,8 +623,15 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.btn_run_sim.setEnabled(False)
         self.btn_run_sim.setText("Running...")
-        print()
-        self.sim_worker = SimulationWorker(name, self.spin_duration.value())
+        run_id = self.edit_run_id.text().strip()
+        if not run_id:
+            run_id = "r001"
+
+        self.sim_worker = SimulationWorker(
+            name,
+            self.spin_duration.value(),
+            run_id
+        )
         self.sim_worker.log_signal.connect(self.update_sim_log)
         self.sim_worker.finished_signal.connect(self.on_sim_finished)
         self.sim_worker.error_signal.connect(self.on_sim_error)

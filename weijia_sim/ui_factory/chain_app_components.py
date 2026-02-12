@@ -643,10 +643,11 @@ class SimulationWorker(QtCore.QThread):
     finished_signal = QtCore.pyqtSignal()
     error_signal = QtCore.pyqtSignal(str)
 
-    def __init__(self, scenario_name: str, duration: int):
+    def __init__(self, scenario_name: str, duration: int, run_id: str = 'r001'):
         super().__init__()
         self.scenario_name = scenario_name
         self.duration = duration
+        self.run_id = run_id.strip()
 
     def run(self):
         try:
@@ -661,12 +662,12 @@ class SimulationWorker(QtCore.QThread):
 
             f = io.StringIO()
             with redirect_stdout(f):
-                self.log_signal.emit(f"🚀 开始运行场景: {self.scenario_name} (时长: {self.duration}s)")
+                self.log_signal.emit(f"🚀 开始运行场景: {self.scenario_name} (时长: {self.duration}s)， id: {self.run_id}")
                 scenario = load_scenario(self.scenario_name)
                 get_logger(filename=self.scenario_name)
 
                 manager_cfg_override = SimManagerConfig(
-                    run_id='r001',
+                    run_id=self.run_id,
                 )
                 manager = SimManager(
                     scenario_cfg=scenario,
