@@ -435,6 +435,24 @@ st.metric("Arrival rate (items / min)", round(rate_per_min, 2))
 
 st.metric("Received items (distinct parent_roll on first slot)", n_items)
 
+
+capacity = st.number_input(
+    "Capacity (OuterRack slots)",
+    min_value=1,
+    value=74,
+    step=1,
+    help=(
+        "把 arrival rate (items/min) 换算成 OuterRack 的 fill-ratio 上升斜率："
+        "slope = arrival_rate / capacity (fill_ratio per min)。"
+    ),
+)
+
+slope_fr_per_min = float(rate_per_min) / float(capacity) if capacity else 0.0
+slope_pct_per_min = slope_fr_per_min * 100.0
+
+st.metric("OuterRack fill-ratio slope (% / min)", round(slope_pct_per_min, 2))
+
+
 c1, c2 = st.columns([1, 1])
 
 with c1:
