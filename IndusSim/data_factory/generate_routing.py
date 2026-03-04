@@ -28,12 +28,12 @@ import json
 import time
 from pathlib import Path
 from typing import Dict, List, Tuple, Any
-
+from IndusSim.common.paths import PULP_BASE_DIR
 # ================== 配置区域 ==================
 
 BASE_DIR = Path(__file__).resolve().parent
 # 请确保这个路径是你电脑上真实存在的路径
-JSON_PATH = Path(r"C:\Users\msr\Desktop\working\pulper_sim_new\IndusSim\input\device_info.json")
+JSON_PATH = PULP_BASE_DIR / "input" / "device_info.json"
 OUTPUT_HTML = BASE_DIR / "routing_flowchart_v10_ui.html"
 
 
@@ -135,7 +135,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-<title>路由交互 V10.0 (UI美化)</title>
+<title>工作流构建器</title>
 <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
 
 <style>
@@ -298,7 +298,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <body>
 <div class="main-layout">
     <div class="sidebar">
-        <h3>🚀 路由拼装器</h3>
+        <h3>🚀 工作流构建器</h3>
         <div class="sub-title">最后更新: __TIMESTAMP__</div>
 
         <div class="form-group">

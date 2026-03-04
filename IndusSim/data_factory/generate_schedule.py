@@ -1,5 +1,5 @@
 import sys
-import os
+from IndusSim.common.paths import PULP_BASE_DIR
 from pathlib import Path
 # ==================  路径自动修复 (保持不变) ==================
 current_path = Path(__file__).resolve()
@@ -42,7 +42,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-DEFAULT_JSON_PATH = Path(r"C:\Users\msr\Desktop\working_Codex\pulper_sim_new\IndusSim\input\device_info.json")
+DEFAULT_JSON_PATH = Path(PULP_BASE_DIR) / "input" / "device_info.json"
 
 # ================== 数据处理 ==================
 def process_raw_data(raw_json_dict):
