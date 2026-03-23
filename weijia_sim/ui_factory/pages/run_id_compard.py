@@ -1,9 +1,11 @@
+
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 import time
 import json as _json
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -255,18 +257,15 @@ def _filter_events_by_window(df_ev: pd.DataFrame, t_start: float, t_end: float) 
     return df_ev[(df_ev["start"] <= b) & (df_ev["end"] >= a)].copy()
 
 
-def _summarize_run_params(df_ev: pd.DataFrame) -> Dict[str, Dict[str, Optional[float]]]:
-    """
-    给每个 run_id 摘要一个 interval（如果存在）（run摘要）
-    规则：优先 event_type == 'rate_change' 且 device_id == 'all' 的 interval，否则取该run第一条 interval。
-    """
-    out: Dict[str, Dict[str, Optional[float]]] = {}
+def _summarize_run_params(df_ev: pd.DataFrame):
+    out = {}
     if df_ev is None or df_ev.empty or "run_id" not in df_ev.columns:
         return out
 
     for rid in sorted(df_ev["run_id"].astype(str).unique().tolist()):
         sub = df_ev[df_ev["run_id"].astype(str) == rid].copy()
         interval_val = None
+        device_val = None
 
         if "interval" in sub.columns:
             pick = sub
@@ -278,16 +277,20 @@ def _summarize_run_params(df_ev: pd.DataFrame) -> Dict[str, Dict[str, Optional[f
                         pick = pick2
 
             if not pick.empty:
-                vals = pick["interval"].dropna().tolist()
-                if vals:
-                    interval_val = float(vals[0])
+                pick = pick[pick["interval"].notna()]
+                if not pick.empty:
+                    interval_val = float(pick.iloc[0]["interval"])
+                    if "device_id" in pick.columns and pd.notna(pick.iloc[0]["device_id"]):
+                        device_val = str(pick.iloc[0]["device_id"])
 
             if interval_val is None:
-                vals = sub["interval"].dropna().tolist()
-                if vals:
-                    interval_val = float(vals[0])
+                sub2 = sub[sub["interval"].notna()]
+                if not sub2.empty:
+                    interval_val = float(sub2.iloc[0]["interval"])
+                    if "device_id" in sub2.columns and pd.notna(sub2.iloc[0]["device_id"]):
+                        device_val = str(sub2.iloc[0]["device_id"])
 
-        out[str(rid)] = {"interval": interval_val}
+        out[str(rid)] = {"interval": interval_val, "device_id": device_val}
 
     return out
 
@@ -486,10 +489,10 @@ tab_sim, tab_fill = st.tabs(["▶️ 仿真运行（并行 MonteCarlo）", "🏭
 
 
 # ==========================================================
-# Tab 1: 仿真运行（并行）
+# Tab 1: 仿真运行（并行）——只改这里：支持多场景批量运行
 # ==========================================================
 with tab_sim:
-    st.header("▶️ 仿真运行（并行 MonteCarlo：r001/r002… 并行跑）")
+    st.header("▶️ 仿真运行（并行 MonteCarlo：支持多场景批量运行）")
 
     if not INPUT_DIR.exists():
         st.error(f"JSON 目录不存在：{INPUT_DIR}")
@@ -502,12 +505,23 @@ with tab_sim:
 
     c1, c2 = st.columns([3, 1])
     with c1:
-        picked_json = st.selectbox("选择 JSON（选择场景配置文件）", options=json_files, format_func=lambda p: p.name)
+        picked_jsons = st.multiselect(
+            "选择 JSON（可多选场景配置文件）",
+            options=json_files,
+            default=json_files[:1],
+            format_func=lambda p: p.name,
+        )
     with c2:
         st.metric("JSON 数量", len(json_files))
 
-    scenario_id = picked_json.stem
-    st.caption(f"输出目录（输出位置）: {MONTECARLO_ROOT}/{scenario_id}/<run_id>/")
+    if not picked_jsons:
+        st.info("请至少选择一个 JSON 场景文件。")
+        st.stop()
+
+    scenario_ids = [p.stem for p in picked_jsons]
+    st.caption("输出目录（输出位置）:")
+    for sid in scenario_ids:
+        st.write(f"- {MONTECARLO_ROOT}/{sid}/<run_id>/")
 
     st.subheader("运行参数（运行设置）")
     p1, p2, p3, p4, p5 = st.columns([1, 1, 1, 1, 1])
@@ -530,79 +544,163 @@ with tab_sim:
             value=False,
             help="True 时会保存所有监控对象，不仅是 fill_ratio"
         )
-    run_btn = st.button("🔥 开始并行仿真（Start Parallel MC）（开始）", type="primary", use_container_width=True)
+
+    run_btn = st.button("🔥 开始并行仿真（多场景批量运行）（开始）", type="primary", use_container_width=True)
 
     if run_btn:
         load_scenario, run_montecarlo_parallel_for_scenario, collect_run_ids = _load_sim_apis()
         if load_scenario is None:
             st.stop()
 
-        scfg = load_scenario(scenario_id)
-        try:
-            run_ids = collect_run_ids(scfg)
-        except Exception:
-            run_ids = ["r001"]
+        st.subheader("场景摘要（run_id 预览）")
+        scenario_run_map: Dict[str, List[str]] = {}
 
-        st.info(f"本次将运行 run_id（本次 run 列表）: {', '.join(map(str, run_ids))}")
+        for scenario_id in scenario_ids:
+            try:
+                scfg = load_scenario(scenario_id)
+                try:
+                    run_ids = collect_run_ids(scfg)
+                except Exception:
+                    run_ids = ["r001"]
+                scenario_run_map[scenario_id] = list(map(str, run_ids))
+            except Exception as e:
+                scenario_run_map[scenario_id] = []
+                st.warning(f"场景 {scenario_id} 加载失败：{e}")
 
-        # 展示 event_source 信息
-        ev_csv = _find_event_csv_from_json(scenario_id)
-        if ev_csv is not None:
+        for scenario_id in scenario_ids:
+            run_ids = scenario_run_map.get(scenario_id, [])
+            if run_ids:
+                st.write(f"- {scenario_id}: {', '.join(run_ids)}")
+            else:
+                st.write(f"- {scenario_id}: 无法解析 run_id")
+
+        st.subheader("📄 event_source 参数摘要（按场景）")
+        for scenario_id in scenario_ids:
+            ev_csv = _find_event_csv_from_json(scenario_id)
+            if ev_csv is None:
+                st.warning(f"{scenario_id}: 未找到 event_source CSV")
+                continue
+
             try:
                 ev_all = _load_event_table(ev_csv, _stable_mtime(ev_csv))
-                ev_cur = _events_for_run_ids(ev_all, list(map(str, run_ids)))
+                run_ids = scenario_run_map.get(scenario_id, [])
+                ev_cur = _events_for_run_ids(ev_all, run_ids)
                 run_params = _summarize_run_params(ev_cur)
-                with st.expander("📄 run_id 参数摘要（来自 event_source）（展开）", expanded=False):
-                    for rid in run_ids:
-                        info = run_params.get(str(rid), {})
-                        st.write(f"- {rid}: interval={info.get('interval', None)}")
-            except Exception:
-                pass
+
+                with st.expander(f"{scenario_id} | run_id 参数摘要", expanded=False):
+                    if run_ids:
+                        for rid in run_ids:
+                            info = run_params.get(str(rid), {})
+                            st.write(f"- {rid}: device={info.get('device_id')}, interval={info.get('interval', None)}")
+                    else:
+                        st.write("无可显示 run_id")
+            except Exception as e:
+                st.warning(f"{scenario_id}: 读取 event_source 失败：{e}")
 
         if dry_run:
-            st.success("✅ dry-run：已解析 run_id（仅解析，不执行）")
+            st.success("✅ dry-run：已解析所选场景的 run_id（仅解析，不执行）")
             st.stop()
 
         st.subheader("运行状态（运行进度）")
         status_box = st.empty()
-        status_box.info("正在启动并行任务...（正在开始）")
+        status_box.info("正在启动多场景并行任务...（场景之间串行，场景内部 run 并行）")
 
+        all_results = []
+        summary_records = []
         t_all = time.time()
-        results = run_montecarlo_parallel_for_scenario(
-            scenario_id,
-            until=(float(override_until) if override_until > 0 else None),
-            out_base_dir=str(MONTECARLO_ROOT),
-            max_workers=int(max_workers),
-            enable_console_log=bool(enable_console_log),
-            output_others=bool(output_others),
-        )
+
+        # 场景之间串行；每个场景内部 run 仍由 sim_manager 并行
+        for idx, scenario_id in enumerate(scenario_ids, start=1):
+            status_box.info(f"正在运行第 {idx}/{len(scenario_ids)} 个场景：{scenario_id}")
+
+            t_one = time.time()
+            try:
+                results = run_montecarlo_parallel_for_scenario(
+                    scenario_id,
+                    until=(float(override_until) if override_until > 0 else None),
+                    out_base_dir=str(MONTECARLO_ROOT),
+                    max_workers=int(max_workers),
+                    enable_console_log=bool(enable_console_log),
+                    output_others=bool(output_others),
+                )
+                elapsed_one = time.time() - t_one
+
+                ok_n = sum(1 for r in results if r.get("ok"))
+                fail_n = len(results) - ok_n
+
+                for r in results:
+                    rr = dict(r)
+                    rr["scenario"] = scenario_id
+                    all_results.append(rr)
+
+                summary_records.append(
+                    {
+                        "scenario": scenario_id,
+                        "run_count": len(results),
+                        "ok_count": ok_n,
+                        "fail_count": fail_n,
+                        "elapsed": elapsed_one,
+                    }
+                )
+
+            except Exception as e:
+                elapsed_one = time.time() - t_one
+                summary_records.append(
+                    {
+                        "scenario": scenario_id,
+                        "run_count": 0,
+                        "ok_count": 0,
+                        "fail_count": 1,
+                        "elapsed": elapsed_one,
+                    }
+                )
+                all_results.append(
+                    {
+                        "scenario": scenario_id,
+                        "run_id": None,
+                        "ok": False,
+                        "out_dir": None,
+                        "sim_elapsed": None,
+                        "elapsed": elapsed_one,
+                        "error": str(e),
+                    }
+                )
+
         elapsed_all = time.time() - t_all
-
-        ok_n = sum(1 for r in results if r.get("ok"))
-        fail_n = len(results) - ok_n
-
         status_box.empty()
-        if fail_n == 0:
-            st.success(f"🎉 全部完成：{ok_n}/{len(results)}（总耗时 {elapsed_all:.2f}s）")
+
+        total_ok = sum(1 for r in all_results if r.get("ok"))
+        total_fail = len(all_results) - total_ok
+
+        if total_fail == 0:
+            st.success(f"🎉 全部完成：成功 {total_ok}/{len(all_results)}（总耗时 {elapsed_all:.2f}s）")
         else:
-            st.warning(f"⚠️ 部分失败：成功 {ok_n}，失败 {fail_n}（总耗时 {elapsed_all:.2f}s）")
+            st.warning(f"⚠️ 批量运行完成：成功 {total_ok}，失败 {total_fail}（总耗时 {elapsed_all:.2f}s）")
 
-        df_res = pd.DataFrame(results)
-        show_cols = [c for c in ["run_id", "ok", "out_dir", "sim_elapsed", "elapsed", "error"] if c in df_res.columns]
-        st.dataframe(df_res[show_cols], use_container_width=True, height=360)
+        st.subheader("场景汇总（按场景统计）")
+        df_summary = pd.DataFrame(summary_records)
+        if not df_summary.empty:
+            st.dataframe(df_summary, use_container_width=True, hide_index=True)
 
-        fails = [r for r in results if not r.get("ok")]
+        st.subheader("详细结果（所有场景所有 run）")
+        df_res = pd.DataFrame(all_results)
+        show_cols = [c for c in ["scenario", "run_id", "ok", "out_dir", "sim_elapsed", "elapsed", "error"] if c in df_res.columns]
+        st.dataframe(df_res[show_cols], use_container_width=True, height=420)
+
+        fails = [r for r in all_results if not r.get("ok")]
         if fails:
             st.subheader("失败详情（错误日志）")
             for r in fails:
-                with st.expander(f"❌ {r.get('run_id')} 失败原因（展开查看）（错误）", expanded=False):
+                scen = r.get("scenario", "unknown")
+                rid = r.get("run_id", "unknown")
+                with st.expander(f"❌ {scen}/{rid} 失败原因（展开查看）（错误）", expanded=False):
                     st.code(r.get("error", ""), language="text")
 
         st.caption("完成后请切换到『满仓监控』页，从磁盘读取结果（读取输出目录）。")
 
 
 # ==========================================================
-# Tab 2: 满仓监控（从磁盘读取）
+# Tab 2: 满仓监控（从磁盘读取）——保持你原来的逻辑，不做跨场景改动
 # ==========================================================
 with tab_fill:
     st.header("🏭 满仓监控（从磁盘读取 MonteCarlo 输出）")
@@ -705,7 +803,7 @@ with tab_fill:
         st.dataframe(_paginate_df(df, int(page), int(page_size)), use_container_width=True, height=520)
 
     # -----------------------
-    # 同场景多 run 对比
+    # 同场景多 run 对比（保持原样）
     # -----------------------
     elif mode == "同场景多 run 对比":
         scen = st.selectbox("选择场景（scenario）（选择场景）", options=list(monte_map.keys()))
@@ -938,16 +1036,15 @@ with tab_fill:
                 y_a = float(slope) * a + float(intercept)
                 y_b = float(slope) * b + float(intercept)
 
-
                 fig.add_trace(
                     go.Scatter(
                         x=[a, b],
                         y=[y_a, y_b],
                         mode="lines",
-                        name=None,  # 不需要名字（不进legend）（可省略）
-                        line=dict(color="black", dash="dash", width=2),  # 黑色虚线（统一样式）
-                        showlegend=False,  # 不显示在图例（不进legend）
-                        hoverinfo="skip",  # 可选：鼠标悬停不显示信息（更干净）
+                        name=None,
+                        line=dict(color="black", dash="dash", width=2),
+                        showlegend=False,
+                        hoverinfo="skip",
                     )
                 )
 
@@ -1012,9 +1109,9 @@ with tab_fill:
             if mask.any():
                 first_t = float(s.index[mask][0])
                 if show_decimal:
-                    first_val = f"{first_t:.3f}"  # 字符串（保留小数）
+                    first_val = f"{first_t:.3f}"
                 else:
-                    first_val = str(int(round(first_t)))  # 字符串（整数）
+                    first_val = str(int(round(first_t)))
             else:
                 first_val = "无"
             full_records.append({"run_id": str(rid), "首次满仓时间": first_val})
@@ -1031,7 +1128,6 @@ with tab_fill:
         if not html_files:
             st.warning(f"未找到 IOT HTML：{IOT_HTML_DIR}（请确认目录/文件）（提示）")
         else:
-            # ✅ 修复：你这里原来写成 c_i，后面用不到也会看着别扭，统一成 c_i4
             c_i1, c_i2, c_i3, c_i4 = st.columns([2.2, 0.9, 0.9, 1.0])
             with c_i1:
                 picked_html = st.selectbox(

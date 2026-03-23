@@ -41,11 +41,9 @@ run_id_compard= st.Page(
 navigation = st.navigation(
     {
         "🧱 WeijiaSim": [
-            app_generate_scenario_page,
-            fill_ratio_page,
             scenarios_compared_fill_page,
-            conv_page,
-            run_id_compard
+            run_id_compard,
+            conv_page
         ],
     }
 )

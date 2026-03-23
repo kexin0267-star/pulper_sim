@@ -673,7 +673,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # 1. 获取所有 CSV 文件（优先 out_1/<scenario_name>/，否则 fallback 到 output/）
         scenario_name = self.combo_scenarios.currentText().strip()
 
-        OUT_1_DIR = DEFAULT_CSV_DIR.parent / "out_1"
+        OUT_1_DIR = DEFAULT_CSV_DIR.parent / "out"
         scenario_out_dir = OUT_1_DIR / scenario_name
 
         if scenario_out_dir.exists() and scenario_out_dir.is_dir():

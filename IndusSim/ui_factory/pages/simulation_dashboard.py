@@ -24,7 +24,7 @@ def main():
             在左侧选择仿真输出文件，然后在这里查看：
             - 静态液位曲线（Static Line）
             - 柱状动画（Bar Animation）
-            - 原始 Tank Recorder 数据（Raw Data）
+            - 原始 Tank Recorder iot_data（Raw Data）
             """
         )
 
