@@ -866,9 +866,9 @@ with tab_fill:
         st.subheader("选择仿真时间窗口（时间选择）")
         c_t1, c_t2, c_t3 = st.columns([1, 1, 1])
         with c_t1:
-            t_start = st.number_input("t_start（前时间点）", float(min_t), float(max_t), float(300), 1.0)
+            t_start = st.number_input("t_start（前时间点）", float(min_t), float(max_t), float(200), 1.0)
         with c_t2:
-            t_end = st.number_input("t_end（后时间点）", float(min_t), float(max_t), float(500), 1.0)
+            t_end = st.number_input("t_end（后时间点）", float(min_t), float(max_t), float(300), 1.0)
         with c_t3:
             if st.button("交换前后（swap）（交换）", use_container_width=True):
                 st.session_state["__swap__"] = True

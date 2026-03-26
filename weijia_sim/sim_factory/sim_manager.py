@@ -591,7 +591,7 @@ def single_run():
     scfg = load_scenario(file_name)
     get_logger(filename=file_name)
     manager_cfg_override = SimManagerConfig(
-        run_id='r006',
+        run_id='r001',
     )
     # 2️⃣ pass dataclass into manager
     manager = SimManager(
@@ -603,7 +603,7 @@ def single_run():
     manager.run()
     end_time = time.time()
     print(f"Simulation finished in {end_time - start_time:0.2f} seconds.")
-    print("records head:", manager.save_info())
+    print("records head:", manager.save_info(output_others=True))
 
 
 def _mc_worker_one_run(
