@@ -30,6 +30,47 @@ INPUT_DIR = Path(save_path)
 IOT_HTML_DIR = Path(WEIJIA_BASE_DIR) / "iot_data"
 
 
+def _install_page_focus_rerun():
+    """
+    当用户切回这个页面/标签页时，自动触发一次 rerun。
+    防抖，避免死循环刷新。
+    """
+    components.html(
+        """
+        <script>
+        (function () {
+            const KEY = "__run_compare_last_focus_reload_ts__";
+            const MIN_GAP_MS = 1200;
+
+            function triggerReload() {
+                try {
+                    const now = Date.now();
+                    const last = Number(sessionStorage.getItem(KEY) || "0");
+                    if (now - last < MIN_GAP_MS) return;
+                    sessionStorage.setItem(KEY, String(now));
+
+                    const url = new URL(window.parent.location.href);
+                    url.searchParams.set("_page_focus_reload", String(now));
+                    window.parent.location.href = url.toString();
+                } catch (e) {
+                    console.log("focus reload failed", e);
+                }
+            }
+
+            document.addEventListener("visibilitychange", function () {
+                if (document.visibilityState === "visible") {
+                    triggerReload();
+                }
+            });
+
+            window.addEventListener("focus", triggerReload);
+            window.addEventListener("pageshow", triggerReload);
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
 # ==========================
 # 导入仿真入口（并行）
 # ==========================
@@ -196,7 +237,6 @@ def _find_event_csv_from_json(scenario_id: str) -> Optional[Path]:
     return None
 
 
-@st.cache_data(show_spinner=False)
 def _load_event_table(event_csv: Path, mtime: float) -> pd.DataFrame:
     """
     读取 event_source CSV，并解析 params（JSON字符串）里的 interval。（解析事件表）
@@ -347,7 +387,6 @@ def _extract_balanced(s: str, start: int, open_ch: str, close_ch: str) -> Tuple[
     return None, None
 
 
-@st.cache_data(show_spinner=False)
 def _extract_time_fill_from_plotly_html(html_path: Path, mtime: float) -> Tuple[pd.DataFrame, List[str]]:
     """
     从 Plotly 导出的 HTML 中解析出 time(x) 和 fill_ratio(y)。
@@ -466,24 +505,8 @@ def _fit_linear_rate_pct_per_min(
 # UI
 # ==========================================================
 st.set_page_config(page_title="MonteCarlo Fill Ratio Monitor", layout="wide")
+_install_page_focus_rerun()
 
-# ========= 顶部刷新区（全局） =========
-top_c1, top_c2, top_c3 = st.columns([1.2, 1.2, 2.6])
-
-with top_c1:
-    auto_refresh = st.toggle("⏱️ 自动刷新（需要组件）（自动）", value=False)
-
-with top_c2:
-    refresh_sec = st.number_input("自动刷新间隔（秒）（间隔）", min_value=2, max_value=120, value=5, step=1)
-
-# 自动刷新（优先使用 streamlit-autorefresh；没装也不影响运行）
-if auto_refresh:
-    try:
-        from streamlit_autorefresh import st_autorefresh  # type: ignore
-        st_autorefresh(interval=int(refresh_sec * 1000), key="auto_refresh_key")
-        st.caption(f"自动刷新已开启：每 {int(refresh_sec)} 秒刷新一次。（已开启）")
-    except Exception:
-        st.info("你没安装 streamlit-autorefresh。安装命令：pip install streamlit-autorefresh （提示）")
 
 tab_sim, tab_fill = st.tabs(["▶️ 仿真运行（并行 MonteCarlo）", "🏭 满仓监控（磁盘读取）"])
 
@@ -868,7 +891,7 @@ with tab_fill:
         with c_t1:
             t_start = st.number_input("t_start（前时间点）", float(min_t), float(max_t), float(200), 1.0)
         with c_t2:
-            t_end = st.number_input("t_end（后时间点）", float(min_t), float(max_t), float(300), 1.0)
+            t_end = st.number_input("t_end（后时间点）", float(min_t), float(max_t), float(240), 1.0)
         with c_t3:
             if st.button("交换前后（swap）（交换）", use_container_width=True):
                 st.session_state["__swap__"] = True
