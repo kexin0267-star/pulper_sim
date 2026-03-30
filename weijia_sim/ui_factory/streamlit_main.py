@@ -20,9 +20,9 @@ fill_ratio_page = st.Page(
     icon="📈",
 )
 
-scenarios_compared_fill_page = st.Page(
-    "pages/scenarios_compared_fill.py",
-    title="Fill ratio compared with scenarios ",
+scenarios_generate_page = st.Page(
+    "pages/scenarios_generatel.py",
+    title="scenarios_generate ",
     icon="🧰",
 )
 
@@ -41,7 +41,7 @@ run_id_compard= st.Page(
 navigation = st.navigation(
     {
         "🧱 WeijiaSim": [
-            scenarios_compared_fill_page,
+            scenarios_generate_page,
             run_id_compard,
             conv_page
         ],
