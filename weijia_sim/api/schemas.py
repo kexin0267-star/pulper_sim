@@ -26,7 +26,7 @@ class SimulateRequest(BaseModel):
     output_others: bool = Field(False, description="Whether to also export per-target CSVs and other optional outputs")
     out_dir: Optional[str] = Field(
         None,
-        description="Optional absolute output directory. If omitted, a unique folder under WEIJIA_BASE_DIR/api_output is created.",
+        description="Optional absolute output directory.",
     )
 
 
