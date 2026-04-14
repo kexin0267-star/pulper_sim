@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
 
 from weijia_sim.api.schemas import (
     HealthResponse,
@@ -13,6 +14,11 @@ from weijia_sim.api.service import list_scenarios, list_run_ids, run_simulation
 
 
 app = FastAPI(title="Weijia Simulation API", version="0.1.0")
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/health", response_model=HealthResponse)
