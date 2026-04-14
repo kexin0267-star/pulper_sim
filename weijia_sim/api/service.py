@@ -9,7 +9,7 @@ from typing import Optional
 from weijia_sim.common.config_loader import INPUT_DIR, load_scenario
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 from weijia_sim.common.data_config import SimManagerConfig
-from weijia_sim.sim_factory.sim_manager import SimManager, _collect_run_ids_from_event_manager
+from weijia_sim.sim_factory.sim_manager import _collect_run_ids_from_event_manager, run_montecarlo_parallel_for_scenario
 
 
 def list_scenarios() -> list[str]:
@@ -51,48 +51,63 @@ def run_simulation(
 ) -> dict:
     t0 = time.time()
     try:
-        scfg = load_scenario(scenario_id)
-        manager = SimManager(
-            scenario_cfg=scfg,
-            manager_cfg_override=SimManagerConfig(run_id=run_id),
-            log_fn=(lambda *a, **k: None),
+        # Keep constructor import usage for compatibility checks and future fallback path.
+        _ = SimManagerConfig(run_id=run_id)
+
+        results = run_montecarlo_parallel_for_scenario(
+            scenario_id=scenario_id,
+            until=until,
+            out_base_dir=out_dir,
+            output_others=output_others,
         )
 
-        manager.run(until=until)
+        selected = next((r for r in results if r.get("run_id") == run_id), None)
+        if selected is None:
+            elapsed = float(time.time() - t0)
+            return {
+                "ok": False,
+                "scenario_id": scenario_id,
+                "run_id": run_id,
+                "out_dir": "",
+                "files": [],
+                "elapsed_s": elapsed,
+                "error": f"Requested run_id '{run_id}' was not produced. Available: {[r.get('run_id') for r in results]}",
+                "meta": {"results": results},
+            }
 
-        out_dir_final = out_dir or _default_out_dir(scenario_id=scenario_id, run_id=run_id)
-        if not os.path.isabs(out_dir_final):
-            out_dir_final = os.path.join(WEIJIA_BASE_DIR, out_dir_final)
-        os.makedirs(out_dir_final, exist_ok=True)
-        manager.save_info(out_dir=out_dir_final, output_others=output_others)
+        out_dir_final = selected.get("out_dir") or ""
+        files: list[str] = []
+        if out_dir_final and os.path.isdir(out_dir_final):
+            try:
+                for root, _, filenames in os.walk(out_dir_final):
+                    for fn in filenames:
+                        files.append(str(Path(root, fn).resolve()))
+                files.sort()
+            except Exception:
+                files = []
 
-        files = []
-        try:
-            for root, _, filenames in os.walk(out_dir_final):
-                for fn in filenames:
-                    files.append(str(Path(root, fn).resolve()))
-            files.sort()
-        except Exception:
-            files = []
-
+        elapsed = float(time.time() - t0)
+        ok = bool(selected.get("ok", False))
+        error = "" if ok else str(selected.get("error", "Unknown simulation error"))
         return {
-            "ok": True,
+            "ok": ok,
             "scenario_id": scenario_id,
             "run_id": run_id,
-            "out_dir": str(Path(out_dir_final).resolve()),
+            "out_dir": out_dir_final,
             "files": files,
-            "elapsed_s": time.time() - t0,
-            "error": "",
-            "meta": {"sim_until": float(until) if until is not None else None},
+            "elapsed_s": elapsed,
+            "error": error,
+            "meta": {"results": results},
         }
     except Exception as e:
+        elapsed = float(time.time() - t0)
         return {
             "ok": False,
             "scenario_id": scenario_id,
             "run_id": run_id,
             "out_dir": "",
             "files": [],
-            "elapsed_s": time.time() - t0,
+            "elapsed_s": elapsed,
             "error": f"{type(e).__name__}: {e}",
             "meta": {},
         }

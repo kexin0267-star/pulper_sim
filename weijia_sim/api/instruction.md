@@ -43,7 +43,7 @@ python -m uvicorn weijia_sim.api.main:app --host 0.0.0.0 --port 8000
 ```powershell
 Invoke-RestMethod -Method Post "http://127.0.0.1:8000/simulate" `
   -ContentType "application/json" `
-  -Body '{"scenario_id":"s_multi_4_real_rate_change","run_id":"r001","until":60,"output_others":false}'
+  -Body '{"scenario_id":"s_multi_4_real_rate_change"}'
 ```
 
 快速烟测（更短的仿真时间）：

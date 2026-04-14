@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -34,9 +34,3 @@ class SimulateRequest(BaseModel):
 class SimulateResponse(BaseModel):
     ok: bool
     scenario_id: str
-    run_id: str
-    out_dir: str
-    files: list[str] = Field(default_factory=list)
-    elapsed_s: float
-    error: str = ""
-    meta: dict[str, Any] = Field(default_factory=dict)

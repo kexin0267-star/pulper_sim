@@ -45,4 +45,4 @@ def simulate(req: SimulateRequest) -> SimulateResponse:
     )
     if not res["ok"]:
         raise HTTPException(status_code=400, detail=res["error"])
-    return SimulateResponse(**res)
+    return SimulateResponse(ok=res["ok"], scenario_id=res["scenario_id"])
