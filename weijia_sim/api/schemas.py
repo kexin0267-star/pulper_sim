@@ -22,7 +22,6 @@ class RunIdListResponse(BaseModel):
 
 class SimulateRequest(BaseModel):
     scenario_id: str = Field(..., description="Scenario file name without extension, e.g. 's_multi_4_real_rate_change'")
-    run_id: str = Field("r001", description="Run id key used for event_manager maps, e.g. 'r001'")
     until: Optional[float] = Field(None, description="Override sim end time (same unit as scenario sim_time.until)")
     output_others: bool = Field(False, description="Whether to also export per-target CSVs and other optional outputs")
     out_dir: Optional[str] = Field(
