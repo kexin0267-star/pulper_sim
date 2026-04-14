@@ -49,7 +49,7 @@ Invoke-RestMethod -Method Post "http://127.0.0.1:8000/simulate" `
 快速烟测（更短的仿真时间）：
 
 ```powershell
-Invoke-RestMethod -Method Post "http://127.0.0.1:8000/simulate" -ContentType "application/json" -Body '{"scenario_id":"s_multi_4_real_rate_change","run_id":"r001","until":1}'
+Invoke-RestMethod -Method Post "http://127.0.0.1:8000/simulate" -ContentType "application/json" -Body '{"scenario_id":"s_multi_4_real_rate_change"}'
 ```
 
 返回值里包含 `out_dir` 和 `files`；默认输出目录：
