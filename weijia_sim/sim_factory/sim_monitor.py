@@ -8,17 +8,25 @@ from typing import Any, Dict, List, Optional, Protocol, Callable
 import pandas as pd
 import simpy
 from weijia_sim.common.data_config import SimMonitorConfig
-from weijia_sim.common.paths import WEIJIA_BASE_DIR
-import pandas as pd
-from sqlalchemy import create_engine
-
+from abc import ABC, abstractmethod
 import os
 import pandas as pd
 from sqlalchemy import create_engine
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
+class BaseFillRatioDB(ABC):
+    @abstractmethod
+    def write_fill_ratio(self, target: str, df: pd.DataFrame) -> None:
+        raise NotImplementedError
 
-class SQLiteFillRatioDB:
+    @abstractmethod
+    def read_fill_ratio(self, target: str) -> pd.DataFrame:
+        raise NotImplementedError
+
+    def clear(self) -> None:
+        pass
+
+class SQLiteFillRatioDB(BaseFillRatioDB):
     def __init__(self, db_path: str | None = None):
 
         db_path = os.path.join(WEIJIA_BASE_DIR, "output", "monitor.db")
@@ -42,27 +50,6 @@ class SQLiteFillRatioDB:
         except Exception:
             return pd.DataFrame()
 
-class InMemoryFillRatioDB:
-    def __init__(self):
-        self.tables: dict[str, pd.DataFrame] = {}
-
-    def write_fill_ratio(self, target: str, df: pd.DataFrame) -> None:
-        if df is None or df.empty:
-            return
-
-        if target not in self.tables:
-            self.tables[target] = df.copy()
-        else:
-            self.tables[target] = pd.concat(
-                [self.tables[target], df],
-                ignore_index=True,
-            )
-
-    def read_fill_ratio(self, target: str) -> None:
-        return self.tables.get(target, pd.DataFrame()).copy()
-
-    def clear(self) -> None:
-        self.tables.clear()
 
 class Snapshotable(Protocol):
     def snapshot(self) -> Dict[str, Any]: ...
@@ -82,7 +69,7 @@ class SimMonitor:
     proc: Optional[simpy.Process] = None
     _running: bool = True
     convert_batch_to_con_v1: bool = True
-    fill_ratio_db_writer: Optional["SQLiteFillRatioDB"] =  SQLiteFillRatioDB("monitor.db")
+    fill_ratio_db_writer: Optional[BaseFillRatioDB] =  SQLiteFillRatioDB("monitor.db")
 
 
     # ----------------------------
