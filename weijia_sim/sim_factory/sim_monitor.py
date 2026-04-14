@@ -9,9 +9,60 @@ import pandas as pd
 import simpy
 from weijia_sim.common.data_config import SimMonitorConfig
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
-from weijia_sim.sim_factory.batch_device import BatchPutGetDevice
-from weijia_sim.sim_factory.folder_machine import FolderMachine
+import pandas as pd
+from sqlalchemy import create_engine
 
+import os
+import pandas as pd
+from sqlalchemy import create_engine
+from weijia_sim.common.paths import WEIJIA_BASE_DIR
+
+
+class SQLiteFillRatioDB:
+    def __init__(self, db_path: str | None = None):
+
+        db_path = os.path.join(WEIJIA_BASE_DIR, "output", "monitor.db")
+
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+
+        self.db_path = db_path
+        self.engine = create_engine(f"sqlite:///{db_path}")
+
+    def write_fill_ratio(self, target: str, df: pd.DataFrame) -> None:
+        if df is None or df.empty:
+            return
+
+        table_name = f"fill_ratio__{target}"
+        df.to_sql(table_name, con=self.engine, if_exists="append", index=False)
+
+    def read_fill_ratio(self, target: str) -> pd.DataFrame:
+        table_name = f"fill_ratio__{target}"
+        try:
+            return pd.read_sql(f'SELECT * FROM "{table_name}"', con=self.engine)
+        except Exception:
+            return pd.DataFrame()
+
+class InMemoryFillRatioDB:
+    def __init__(self):
+        self.tables: dict[str, pd.DataFrame] = {}
+
+    def write_fill_ratio(self, target: str, df: pd.DataFrame) -> None:
+        if df is None or df.empty:
+            return
+
+        if target not in self.tables:
+            self.tables[target] = df.copy()
+        else:
+            self.tables[target] = pd.concat(
+                [self.tables[target], df],
+                ignore_index=True,
+            )
+
+    def read_fill_ratio(self, target: str) -> None:
+        return self.tables.get(target, pd.DataFrame()).copy()
+
+    def clear(self) -> None:
+        self.tables.clear()
 
 class Snapshotable(Protocol):
     def snapshot(self) -> Dict[str, Any]: ...
@@ -31,6 +82,9 @@ class SimMonitor:
     proc: Optional[simpy.Process] = None
     _running: bool = True
     convert_batch_to_con_v1: bool = True
+    fill_ratio_db_writer: Optional["SQLiteFillRatioDB"] =  SQLiteFillRatioDB("monitor.db")
+
+
     # ----------------------------
 
     def _clear_output_dir(self, out_dir: str) -> None:
@@ -129,6 +183,7 @@ class SimMonitor:
             self._clear_output_dir(out_dir)
 
         self.save_fill_ratio(out_dir)
+        self.save_fill_ratio_to_db()
 
         if output_others:
             self.save_csv_per_target(out_dir)
@@ -203,6 +258,34 @@ class SimMonitor:
                     self.log_fn(f"[{ts:6.1f}] {self.cfg.name} {name}: {snap}")
 
             yield self.env.timeout(self.cfg.interval)
+
+    def save_fill_ratio_to_db(self) -> None:
+        """
+        Save fill-ratio history of each target to DB via fill_ratio_db_writer.
+        """
+        if self.fill_ratio_db_writer is None:
+            return
+
+        run_id = getattr(self.cfg, "run_id", None)
+
+        for name, obj in self.targets.items():
+            hist = getattr(obj, "fill_ratio_history", None)
+            if not hist:
+                continue
+
+            try:
+                df = pd.DataFrame(hist)
+            except Exception:
+                continue
+
+            if df.empty:
+                continue
+
+            if run_id is not None:
+                df = df.copy()
+                df.insert(0, "run_id", run_id)
+
+            self.fill_ratio_db_writer.write_fill_ratio(name, df)
 
     def save_fill_ratio(self, out_dir) -> dict[str, str]:
         """

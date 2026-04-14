@@ -57,6 +57,7 @@ class SimManager:
         monitor_cfg=SimMonitorConfig(
             interval=monitor_dt,
             enable_log=True,
+            run_id= manager_cfg.run_id,
         )
 
         enable_console = scenario_cfg.meta.get("log_option", {}).get("enable_console", True)
@@ -65,7 +66,7 @@ class SimManager:
         self.env = simpy.Environment()
         self.log = log_fn
         self.scenario_cfg = scenario_cfg
-        self.manager_cfg = manager_cfg or SimManagerConfig()
+        self.manager_cfg = manager_cfg
         self.device_registry = DeviceRegistry()
 
 

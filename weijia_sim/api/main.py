@@ -38,11 +38,10 @@ def scenario_runs(scenario_id: str) -> RunIdListResponse:
 def simulate(req: SimulateRequest) -> SimulateResponse:
     res = run_simulation(
         scenario_id=req.scenario_id,
-        run_id=req.run_id,
         until=req.until,
         output_others=req.output_others,
         out_dir=req.out_dir,
     )
     if not res["ok"]:
-        raise HTTPException(status_code=400, detail=res["error"])
+        raise HTTPException(status_code=400, detail=res.get("error", "Simulation failed"))
     return SimulateResponse(ok=res["ok"], scenario_id=res["scenario_id"])
