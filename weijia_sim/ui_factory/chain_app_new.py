@@ -15,52 +15,86 @@ from typing import List, Dict, Any, Optional
 import pandas as pd
 from PyQt6 import QtCore, QtWidgets
 
-from AII_qt import (
-    PhysicalPanel,
-    Frame,
-    load_frames_unified as load_inner_frames_raw,  # unified
-    ConveyorCellState,
-)
+try:
+    from .AII_qt import (
+        PhysicalPanel,
+        Frame,
+        load_frames_unified as load_inner_frames_raw,  # unified
+        ConveyorCellState,
+    )
 
-from chain_app_components import (
-    OuterFrame,
-    load_outer_frames,
-    ConveyorFrame,
-    load_conveyor_frames,
-    pick_conveyor_frame,
-    DataFrameModel,
-    SimulationWorker,
-    JsonEditorPage,
-    CsvEditorPage,
-    load_device_rate_data,
-    KnifeStateFrame,
-    load_knife_state_frames,
-    pick_knife_state_frame,
-    SmallPackStateFrame,
-    load_smallpack_state_frames,
-    pick_smallpack_state_frame,
-)
+    from .chain_app_components import (
+        OuterFrame,
+        load_outer_frames,
+        ConveyorFrame,
+        load_conveyor_frames,
+        pick_conveyor_frame,
+        DataFrameModel,
+        SimulationWorker,
+        JsonEditorPage,
+        CsvEditorPage,
+        load_device_rate_data,
+        KnifeStateFrame,
+        load_knife_state_frames,
+        pick_knife_state_frame,
+        SmallPackStateFrame,
+        load_smallpack_state_frames,
+        pick_smallpack_state_frame,
+    )
+except ImportError:
+    from AII_qt import (
+        PhysicalPanel,
+        Frame,
+        load_frames_unified as load_inner_frames_raw,  # unified
+        ConveyorCellState,
+    )
+
+    from chain_app_components import (
+        OuterFrame,
+        load_outer_frames,
+        ConveyorFrame,
+        load_conveyor_frames,
+        pick_conveyor_frame,
+        DataFrameModel,
+        SimulationWorker,
+        JsonEditorPage,
+        CsvEditorPage,
+        load_device_rate_data,
+        KnifeStateFrame,
+        load_knife_state_frames,
+        pick_knife_state_frame,
+        SmallPackStateFrame,
+        load_smallpack_state_frames,
+        pick_smallpack_state_frame,
+    )
 
 
 # =========================================================
 # [ADD] Folder Machine import
 # =========================================================
 try:
-    from chain_app_components import (
+    from .chain_app_components import (
         FolderMachineFrame,
         load_folder_machine_frames,
         pick_folder_machine_frame,
     )
 except Exception:
-    FolderMachineFrame = None
+    try:
+        from chain_app_components import (
+            FolderMachineFrame,
+            load_folder_machine_frames,
+            pick_folder_machine_frame,
+        )
+    except Exception:
+        FolderMachineFrame = None
 
 
-    def load_folder_machine_frames(_csv_path: Path):
-        return pd.DataFrame(), [], []
+        def load_folder_machine_frames(_csv_path: Path):
+            return pd.DataFrame(), [], []
 
 
-    def pick_folder_machine_frame(_frames, _times, _t):
-        return None
+        def pick_folder_machine_frame(_frames, _times, _t):
+            return None
 
 # ==========================================
 # [配置] 路径配置

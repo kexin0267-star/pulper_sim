@@ -43,7 +43,7 @@ Important sample files already present:
 From the repository root:
 
 ```bash
-python -m venv .venv
+cd "$(git rev-parse --show-toplevel)"; python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 ```
@@ -84,7 +84,7 @@ The default CLI entry point currently calls `single_run()` inside `weijia_sim/si
 Command:
 
 ```bash
-python weijia_sim/sim_factory/sim_manager.py
+cd "$(git rev-parse --show-toplevel)"; python -m weijia_sim.sim_factory.sim_manager
 ```
 
 Expected result:
@@ -99,7 +99,7 @@ Expected result:
 Command:
 
 ```bash
-python weijia_sim/ui_factory/chain_app_new.py
+cd "$(git rev-parse --show-toplevel)"; python -m weijia_sim.ui_factory.chain_app_new
 ```
 
 Typical user flow:
@@ -117,7 +117,7 @@ Typical user flow:
 Command:
 
 ```bash
-python -m streamlit run weijia_sim/ui_factory/streamlit_main.py
+cd "$(git rev-parse --show-toplevel)"; python -m streamlit run weijia_sim/ui_factory/streamlit_main.py
 ```
 
 Main pages currently registered in the app:
@@ -130,17 +130,10 @@ These pages cover scenario generation, event CSV authoring, Monte Carlo batch ex
 
 ### 5.4 Run The API
 
-Run from the repository root 
-
 Command:
 
 ```bash
-
-cd ..
-```
-```bash
-python -m uvicorn weijia_sim.api.main:app --host 0.0.0.0 --port 8000 --reload
-
+cd "$(git rev-parse --show-toplevel)"; python -m uvicorn weijia_sim.api.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 
@@ -325,7 +318,7 @@ This is the simplest reliable workflow for a new user.
 3. Run:
 
 ```bash
-python weijia_sim/sim_factory/sim_manager.py
+cd "$(git rev-parse --show-toplevel)"; python -m weijia_sim.sim_factory.sim_manager
 ```
 
 4. Inspect generated files in `weijia_sim/output/`.
@@ -470,7 +463,7 @@ Recorded files use names like:
 You can turn a recorded sequence into a video with `ffmpeg`, for example:
 
 ```bash
-ffmpeg -framerate 30 -i demo_frames/frame_%05d.png -c:v libx264 -pix_fmt yuv420p demo.mp4
+cd "$(git rev-parse --show-toplevel)"; ffmpeg -framerate 30 -i demo_frames/frame_%05d.png -c:v libx264 -pix_fmt yuv420p demo.mp4
 ```
 
 ### 9.10 Raw Data Tables
@@ -492,7 +485,7 @@ File:
 Launch:
 
 ```bash
-python -m streamlit run weijia_sim/ui_factory/streamlit_main.py
+cd "$(git rev-parse --show-toplevel)"; python -m streamlit run weijia_sim/ui_factory/streamlit_main.py
 ```
 
 ### 10.1 `scenarios_generate`
@@ -641,14 +634,14 @@ Files:
 Launch:
 
 ```bash
-cd D:\pulper_sim_new
-python -m uvicorn weijia_sim.api.main:app --host 0.0.0.0 --port 8000 --reload
+cd "$(git rev-parse --show-toplevel)"; python -m uvicorn weijia_sim.api.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 Important:
 
-- do not launch this command from `D:\pulper_sim_new\docs`
-- if you launch from `docs`, Python cannot import the `weijia_sim` package and the server fails with `ModuleNotFoundError`
+- these commands assume you are somewhere inside the Git repository
+- `cd "$(git rev-parse --show-toplevel)"; <command>` moves the shell to the repository root and then runs the command on the same line
+- this avoids import and relative-path failures when you start from `docs` or another subfolder
 
 ### 13.1 Endpoints
 
@@ -810,30 +803,29 @@ For daily use, the most reliable workflow is:
 Single run:
 
 ```bash
-python weijia_sim/sim_factory/sim_manager.py
+cd "$(git rev-parse --show-toplevel)"; python -m weijia_sim.sim_factory.sim_manager
 ```
 
 Qt desktop app:
 
 ```bash
-python weijia_sim/ui_factory/chain_app_new.py
+cd "$(git rev-parse --show-toplevel)"; python -m weijia_sim.ui_factory.chain_app_new
 ```
 
 Streamlit app:
 
 ```bash
-python -m streamlit run weijia_sim/ui_factory/streamlit_main.py
+cd "$(git rev-parse --show-toplevel)"; python -m streamlit run weijia_sim/ui_factory/streamlit_main.py
 ```
 
 API:
 
 ```bash
-cd D:\pulper_sim_new
-python -m uvicorn weijia_sim.api.main:app --host 0.0.0.0 --port 8000 --reload
+cd "$(git rev-parse --show-toplevel)"; python -m uvicorn weijia_sim.api.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 Optional video export from recorded frames:
 
 ```bash
-ffmpeg -framerate 30 -i demo_frames/frame_%05d.png -c:v libx264 -pix_fmt yuv420p demo.mp4
+cd "$(git rev-parse --show-toplevel)"; ffmpeg -framerate 30 -i demo_frames/frame_%05d.png -c:v libx264 -pix_fmt yuv420p demo.mp4
 ```

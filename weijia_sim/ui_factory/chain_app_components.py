@@ -19,7 +19,10 @@ from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtGui import QFont
 
 # 引入 AII_qt 中的新解析器
-from AII_qt import load_frames_unified, SlotState
+try:
+    from .AII_qt import load_frames_unified, SlotState
+except ImportError:
+    from AII_qt import load_frames_unified, SlotState
 
 
 # =========================
