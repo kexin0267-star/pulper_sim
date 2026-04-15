@@ -31,7 +31,7 @@ For newcomers, copy data from 'archive_data/indussim_input' to 'IndusSim/input/'
    python IndusSim/ui_factory/tank_animation_qt.py
    ```
 3. In QT, select tank recorder csv file; load device_info_demo.json as device info file. Run sim
-![tank_ui.png](tank_ui.png)
+![tank_ui.png](../tank_ui.png)
 ## Simulation assumptions
 
 - When multiple tanks share the same source and that source does not have enough to satisfy all of them, allocation is greedy: the first scanned/linked tank draws from the source first and later tanks may receive less or none.

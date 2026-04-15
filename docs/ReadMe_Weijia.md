@@ -18,7 +18,7 @@ For newcomers, copy data from 'archive_data/weijia_sim_input' to 'weijia_sim/inp
    ```
 2. The viewer allows the user to construct ymal / json config, run simulation, and visualize results.
 3. Run simulation with the selected json file 
-![ruanchousim.png](ruanchousim.png)
+![ruanchousim.png](../ruanchousim.png)
 4. User can also launch QT app from the repository root:
    ```bash
    python weijia_sim/ui_factory/chain_app_new.py
