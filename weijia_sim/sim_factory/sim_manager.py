@@ -58,6 +58,9 @@ class SimManager:
             interval=monitor_dt,
             enable_log=True,
             run_id= manager_cfg.run_id,
+            write_to_database= scenario_cfg.write_to_database,
+            scenario_name= scenario_cfg.name,
+
         )
 
         enable_console = scenario_cfg.meta.get("log_option", {}).get("enable_console", True)

@@ -42,6 +42,7 @@ class ScenarioConfig:
     event_manager: EventManager | None = None
     batch_device_cfgs: List[BatchPutGetDeviceConfig] = field(default_factory=list)
     storage_rack_cfgs: List[StorageRackConfig] = field(default_factory=list)
+    write_to_database = False
 
 
 

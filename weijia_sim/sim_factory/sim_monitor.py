@@ -11,7 +11,7 @@ from weijia_sim.common.data_config import SimMonitorConfig
 from abc import ABC, abstractmethod
 import os
 import pandas as pd
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text, URL, inspect
 from weijia_sim.common.paths import WEIJIA_BASE_DIR
 
 class BaseFillRatioDB(ABC):
@@ -27,7 +27,7 @@ class BaseFillRatioDB(ABC):
         pass
 
 class SQLiteFillRatioDB(BaseFillRatioDB):
-    def __init__(self, db_path: str | None = None):
+    def __init__(self):
 
         db_path = os.path.join(WEIJIA_BASE_DIR, "output", "monitor.db")
 
@@ -51,6 +51,97 @@ class SQLiteFillRatioDB(BaseFillRatioDB):
             return pd.DataFrame()
 
 
+
+class PostgresFillRatioDB(BaseFillRatioDB):
+    def __init__(
+        self,
+        username: str = 'sim_user',
+        password: str = '12345678',
+        host: str = "localhost",
+        port: int = 5432,
+        database: str = "monitor_db",
+        schema: str = "public",
+    ):
+        self.schema = schema
+
+        url = URL.create(
+            drivername="postgresql+psycopg2",
+            username=username,
+            password=password,
+            host=host,
+            port=port,
+            database=database,
+        )
+        self.engine = create_engine(url)
+
+    def write_fill_ratio(self, target: str, df: pd.DataFrame) -> None:
+        if df is None or df.empty:
+            return
+
+        if "run_id" in df.columns and df["run_id"].nunique() > 1:
+            raise ValueError(f"{target}: multiple run_id values found in one batch")
+
+        if "scenario_name" in df.columns and df["scenario_name"].nunique() > 1:
+            raise ValueError(f"{target}: multiple scenario_name values found in one batch")
+
+        table_name = f"fill_ratio__{target}"
+
+        run_id = df["run_id"].iloc[0] if "run_id" in df.columns else None
+        scenario_name = df["scenario_name"].iloc[0] if "scenario_name" in df.columns else None
+
+        with self.engine.begin() as conn:
+            inspector = inspect(conn)
+            table_exists = inspector.has_table(table_name, schema=self.schema)
+
+            if table_exists:
+                if run_id is not None and scenario_name is not None:
+                    conn.execute(
+                        text(f'''
+                                   DELETE FROM "{self.schema}"."{table_name}"
+                                   WHERE run_id = :run_id
+                                     AND scenario_name = :scenario_name
+                               '''),
+                        {
+                            "run_id": run_id,
+                            "scenario_name": scenario_name,
+                        },
+                    )
+                elif run_id is not None:
+                    conn.execute(
+                        text(f'''
+                                   DELETE FROM "{self.schema}"."{table_name}"
+                                   WHERE run_id = :run_id
+                               '''),
+                        {"run_id": run_id},
+                    )
+            df.to_sql(
+                table_name,
+                con=conn,
+                schema=self.schema,
+                if_exists="append",
+                index=False,
+            )
+    def read_fill_ratio(self, target: str) -> pd.DataFrame:
+        table_name = f"fill_ratio__{target}"
+        try:
+            sql = f'SELECT * FROM "{self.schema}"."{table_name}"'
+            return pd.read_sql(sql, con=self.engine)
+        except Exception:
+            return pd.DataFrame()
+
+    def clear(self) -> None:
+        with self.engine.begin() as conn:
+            sql = text("""
+                SELECT tablename
+                FROM pg_tables
+                WHERE schemaname = :schema
+                  AND tablename LIKE 'fill_ratio__%'
+            """)
+            rows = conn.execute(sql, {"schema": self.schema}).fetchall()
+
+            for row in rows:
+                table_name = row[0]
+                conn.execute(text(f'DROP TABLE IF EXISTS "{self.schema}"."{table_name}"'))
 class Snapshotable(Protocol):
     def snapshot(self) -> Dict[str, Any]: ...
 
@@ -61,6 +152,7 @@ class SimMonitor:
     cfg: SimMonitorConfig
     log_fn: Callable[[str], None] = print
 
+
     targets: Dict[str, Snapshotable] = field(default_factory=dict)
 
     # ✅ 每个 target 单独存一份 records
@@ -69,7 +161,7 @@ class SimMonitor:
     proc: Optional[simpy.Process] = None
     _running: bool = True
     convert_batch_to_con_v1: bool = True
-    fill_ratio_db_writer: Optional[BaseFillRatioDB] =  SQLiteFillRatioDB("monitor.db")
+    fill_ratio_db_writer: Optional[BaseFillRatioDB] =  PostgresFillRatioDB()
 
 
     # ----------------------------
@@ -170,7 +262,8 @@ class SimMonitor:
             self._clear_output_dir(out_dir)
 
         self.save_fill_ratio(out_dir)
-        self.save_fill_ratio_to_db()
+        if self.cfg.write_to_database:
+            self.save_fill_ratio_to_db()
 
         if output_others:
             self.save_csv_per_target(out_dir)
@@ -254,6 +347,7 @@ class SimMonitor:
             return
 
         run_id = getattr(self.cfg, "run_id", None)
+        scenario_name = getattr(self.cfg, "scenario_name", None)
 
         for name, obj in self.targets.items():
             hist = getattr(obj, "fill_ratio_history", None)
@@ -268,9 +362,15 @@ class SimMonitor:
             if df.empty:
                 continue
 
+            df = df.copy()
+
+            insert_idx = 0
             if run_id is not None:
-                df = df.copy()
-                df.insert(0, "run_id", run_id)
+                df.insert(insert_idx, "run_id", run_id)
+                insert_idx += 1
+
+            if scenario_name is not None:
+                df.insert(insert_idx, "scenario_name", scenario_name)
 
             self.fill_ratio_db_writer.write_fill_ratio(name, df)
 

@@ -73,7 +73,9 @@ class SimMonitorConfig:
     offset = 0.1
     name: str = "monitor"
     enable_log: bool = False
+    scenario_name: str = ""
     run_id: str = ""
+    write_to_database: bool = False
 
 
 @dataclass
